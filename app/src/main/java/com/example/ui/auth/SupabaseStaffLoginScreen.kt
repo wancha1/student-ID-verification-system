@@ -1,5 +1,8 @@
 package com.example.ui.auth
 
+import android.content.Intent
+import android.net.Uri
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -40,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +94,7 @@ fun SupabaseStaffLoginScreen(
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
+    var showRecoveryDialog by remember { mutableStateOf(false) }
     var errorMessage by remember {
         mutableStateOf(
             if (authenticator == null) {
@@ -210,8 +215,16 @@ fun SupabaseStaffLoginScreen(
                         ),
                         shape = RoundedCornerShape(15.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFFB88B3B),
+                            focusedTextColor = Color(0xFF142236),
+                            unfocusedTextColor = Color(0xFF142236),
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White,
                             focusedLabelColor = Color(0xFF8D6827),
+                            unfocusedLabelColor = Color(0xFF627286),
+                            focusedPlaceholderColor = Color(0xFF627286),
+                            unfocusedPlaceholderColor = Color(0xFF627286),
+                            focusedBorderColor = Color(0xFFB88B3B),
+                            unfocusedBorderColor = Color(0xFFB8C2CC),
                             cursorColor = Color(0xFF8D6827)
                         ),
                         modifier = Modifier.fillMaxWidth()
@@ -241,12 +254,32 @@ fun SupabaseStaffLoginScreen(
                         ),
                         shape = RoundedCornerShape(15.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFFB88B3B),
+                            focusedTextColor = Color(0xFF142236),
+                            unfocusedTextColor = Color(0xFF142236),
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White,
                             focusedLabelColor = Color(0xFF8D6827),
+                            unfocusedLabelColor = Color(0xFF627286),
+                            focusedPlaceholderColor = Color(0xFF627286),
+                            unfocusedPlaceholderColor = Color(0xFF627286),
+                            focusedBorderColor = Color(0xFFB88B3B),
+                            unfocusedBorderColor = Color(0xFFB8C2CC),
                             cursorColor = Color(0xFF8D6827)
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = { showRecoveryDialog = true },
+                            enabled = !isLoading
+                        ) {
+                            Text("Forgot password?")
+                        }
+                    }
 
                     if (errorMessage != null) {
                         Surface(
@@ -344,6 +377,56 @@ fun SupabaseStaffLoginScreen(
                         )
                     }
                 }
+            }
+
+            if (showRecoveryDialog) {
+                AlertDialog(
+                    onDismissRequest = { showRecoveryDialog = false },
+                    title = { Text("Recover staff account access") },
+                    text = {
+                        Text(
+                            "Contact the Scholink administrator using your registered staff email. " +
+                                "Do not send your password. The administrator will guide you through the secure reset process.\n\n" +
+                                "Email: wanchaaaron@gmail.com\nWhatsApp / telephone: +256 772 604 777"
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showRecoveryDialog = false
+                                val body = "Hello Scholink administrator, I need help recovering access to my staff account. Registered email: " +
+                                    email.trim() + ". Please guide me through the secure password reset process."
+                                val uri = Uri.parse(
+                                    "mailto:wanchaaaron@gmail.com?subject=Scholink%20account%20recovery&body=" +
+                                        Uri.encode(body)
+                                )
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_SENDTO, uri))
+                                }.onFailure {
+                                    errorMessage = "No email application is available. Use WhatsApp at +256772604777."
+                                }
+                            }
+                        ) { Text("Email administrator") }
+                    },
+                    dismissButton = {
+                        Row {
+                            TextButton(
+                                onClick = {
+                                    showRecoveryDialog = false
+                                    val body = "Hello, I need help recovering my Scholink staff account. Registered email: " +
+                                        email.trim() + ". Please guide me through the secure password reset process."
+                                    val uri = Uri.parse("https://wa.me/256772604777?text=" + Uri.encode(body))
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                    }.onFailure {
+                                        errorMessage = "Could not open WhatsApp. Call +256772604777."
+                                    }
+                                }
+                            ) { Text("WhatsApp") }
+                            TextButton(onClick = { showRecoveryDialog = false }) { Text("Close") }
+                        }
+                    }
+                )
             }
 
             Spacer(Modifier.height(20.dp))
