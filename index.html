@@ -67,10 +67,11 @@
     const error = hash.get("error_description") || query.get("error_description") || hash.get("error") || query.get("error");
     const type = hash.get("type") || query.get("type");
     const token = hash.get("access_token") || query.get("access_token");
+    const tokenHash = query.get("token_hash");
     const code = query.get("code");
 
     // Remove recovery credentials from the visible URL and browser history immediately.
-    if (url.hash || query.has("code") || query.has("access_token") || query.has("refresh_token")) {
+    if (url.hash || query.has("code") || query.has("token_hash") || query.has("access_token") || query.has("refresh_token")) {
       window.history.replaceState({}, document.title, url.pathname);
     }
 
@@ -80,21 +81,29 @@
     }
 
     if (token && (!type || type === "recovery")) {
+      // Supabase implicit-flow links may return the short-lived access token in the URL fragment.
       accessToken = token;
-    } else if (code) {
+    } else if (tokenHash && type === "recovery") {
+      // Token-hash verification is browser-independent: unlike PKCE, it does not require
+      // a code verifier stored by the app that originally requested the recovery email.
       try {
-        const response = await fetch(SUPABASE_URL + "/auth/v1/token?grant_type=pkce", {
+        const response = await fetch(SUPABASE_URL + "/auth/v1/verify", {
           method: "POST",
           headers: {"apikey": SUPABASE_KEY, "Content-Type": "application/json"},
-          body: JSON.stringify({auth_code: code})
+          body: JSON.stringify({token_hash: tokenHash, type: "recovery"})
         });
-        const data = await response.json();
-        if (!response.ok || !data.access_token) throw new Error(data.msg || data.message || "The recovery link could not be verified.");
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.access_token) {
+          throw new Error(data.msg || data.message || data.error_description || "The recovery link could not be verified.");
+        }
         accessToken = data.access_token;
       } catch (e) {
         show((e && e.message ? e.message : "The recovery link could not be verified.") + " Request a new recovery email.", "error");
         return;
       }
+    } else if (code) {
+      show("This recovery link uses PKCE and cannot be completed in this browser because the original app's code verifier is not available. Update the Supabase password-reset email template to use the token-hash link, then request a new email.", "error");
+      return;
     } else {
       show("No valid recovery session was found. Open the latest password-reset link from your email, or request a new one.", "error");
       return;
