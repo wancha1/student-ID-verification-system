@@ -467,7 +467,7 @@ class MainViewModel(
                     )
 
                     context?.let { ctx ->
-                        if (scanResult.isPolicyPending) FeedbackHelper.playWarningSoundAndHaptic(ctx)
+                        if (scanResult.isPolicyPending) FeedbackHelper.playVerifiedSoundAndHaptic(ctx)
                         else FeedbackHelper.playFeedback(ctx, scanResult.isApproved)
                     }
                 }
@@ -504,7 +504,7 @@ class MainViewModel(
                     )
 
                     context?.let { ctx ->
-                        FeedbackHelper.playFeedback(ctx, false)
+                        FeedbackHelper.playDeniedSoundAndHaptic(ctx)
                     }
                 }
 
@@ -537,7 +537,7 @@ class MainViewModel(
                     )
 
                     context?.let { ctx ->
-                        FeedbackHelper.playFeedback(ctx, false)
+                        FeedbackHelper.playInvalidSoundAndHaptic(ctx)
                     }
                 }
 
@@ -570,7 +570,7 @@ class MainViewModel(
                     )
 
                     context?.let { ctx ->
-                        FeedbackHelper.playFeedback(ctx, false)
+                        FeedbackHelper.playInvalidSoundAndHaptic(ctx)
                     }
                 }
             }
