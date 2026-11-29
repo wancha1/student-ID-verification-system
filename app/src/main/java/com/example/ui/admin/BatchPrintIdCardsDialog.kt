@@ -134,7 +134,7 @@ private fun printStudentCards(
                 <section class="face front">
                   <header><span class="crest">LTC</span><div><strong>LIRA TOWN COLLEGE</strong><small>LIRA, UGANDA · STUDENT ID</small></div><span class="year">${html(student.academicYear)}</span></header>
                   <main>
-                    ${if (photo != null) "<img class=\\"photo\\" alt=\\"Student photograph\\" src=\\"$photo\\"/>" else "<div class=\\"photo-placeholder\\">PHOTO<br/>UNAVAILABLE</div>"}
+                    ${if (photo != null) "<img class=\"photo\" alt=\"Student photograph\" src=\"$photo\"/>" else "<div class=\"photo-placeholder\">PHOTO<br/>UNAVAILABLE</div>"}
                     <div class="identity"><strong>${html(student.fullName.uppercase())}</strong><span>CLASS: ${html(student.gradeClass)}</span><span>STUDENT NO: ${html(student.studentNumber)}</span><span>CARD: ${html(cardId)}</span></div>
                     ${if (qr != null) "<img class=\"qr\" alt=\"Student verification QR\" src=\"$qr\"/>" else "<div class=\"qr-error\">QR UNAVAILABLE</div>"}
                   </main>
