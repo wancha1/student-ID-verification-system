@@ -49,6 +49,7 @@ import com.example.util.SecurityManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -685,34 +686,44 @@ class MainViewModel(
             return
         }
         viewModelScope.launch {
-            val result = repository.addStudent(student)
-            if (result.isFailure) {
-                val msg = result.exceptionOrNull()?.message ?: "Failed to add student"
-                _userFeedbackMessage.value = msg
-                onComplete(false, msg)
-                return@launch
-            }
+            try {
+                val result = repository.addStudent(student)
+                if (result.isFailure) {
+                    val msg = result.exceptionOrNull()?.localizedMessage ?: "Failed to save the student record."
+                    _userFeedbackMessage.value = msg
+                    onComplete(false, msg)
+                    return@launch
+                }
 
-            // A successful Room write is not proof that Firestore accepted the record.
-            // Attempt a sync before claiming cloud registration, and keep the local
-            // record queued for retry if network/rules reject the upload.
-            val syncResult = repository.syncWithCloud()
-            if (syncResult.isSuccess) {
-                val msg = "Student ${student.fullName} (${student.studentNumber}) and active ID card are saved and synchronized."
-                _userFeedbackMessage.value = msg
-                onComplete(true, msg)
-            } else {
-                val detail = syncResult.exceptionOrNull()?.localizedMessage
-                    ?.takeIf { it.isNotBlank() }
-                val msg = buildString {
-                    append("Student ${student.fullName} (${student.studentNumber}) is saved on this device, but cloud sync is pending. ")
-                    append("It may not appear on other phones until synchronization succeeds.")
-                    if (detail != null) append(" Details: ").append(detail)
+                // A local Room commit is not proof of cloud synchronization.
+                // Preserve the queued write if the network or backend is unavailable.
+                val syncResult = try {
+                    repository.syncWithCloud()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+
+                val msg = if (syncResult.isSuccess) {
+                    "Student ${student.fullName} (${student.studentNumber}) was saved and synchronized. Confirm that a signed V2 ID card has been issued before printing."
+                } else {
+                    val detail = syncResult.exceptionOrNull()?.localizedMessage
+                        ?.takeIf { it.isNotBlank() }
+                    buildString {
+                        append("Student ${student.fullName} (${student.studentNumber}) was saved on this device; cloud synchronization is pending.")
+                        append(" Confirm that a signed V2 ID card has been issued before printing.")
+                        if (detail != null) append(" Details: ").append(detail)
+                    }
                 }
                 _userFeedbackMessage.value = msg
-                // Local registration succeeded; preserve the record and allow the UI
-                // to close the form while clearly disclosing that cloud sync is pending.
                 onComplete(true, msg)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val msg = "Student registration failed safely: ${error.localizedMessage ?: error.javaClass.simpleName}. No success was reported."
+                _userFeedbackMessage.value = msg
+                onComplete(false, msg)
             }
         }
     }
@@ -723,17 +734,25 @@ class MainViewModel(
             return
         }
         viewModelScope.launch {
-            val result = repository.updateStudent(student)
-            if (result.isSuccess) {
-                _userFeedbackMessage.value = "Updated details for ${student.fullName}."
-                if (_currentScannedStudent.value?.id.equals(student.id, ignoreCase = true) ||
-                    _currentScannedStudent.value?.studentNumber.equals(student.studentNumber, ignoreCase = true)
-                ) {
-                    _currentScannedStudent.value = student
+            try {
+                val result = repository.updateStudent(student)
+                if (result.isSuccess) {
+                    _userFeedbackMessage.value = "Updated details for ${student.fullName}."
+                    if (_currentScannedStudent.value?.id.equals(student.id, ignoreCase = true) ||
+                        _currentScannedStudent.value?.studentNumber.equals(student.studentNumber, ignoreCase = true)
+                    ) {
+                        _currentScannedStudent.value = student
+                    }
+                    onComplete(true, "Student updated successfully")
+                } else {
+                    val msg = result.exceptionOrNull()?.localizedMessage ?: "Failed to update student."
+                    _userFeedbackMessage.value = msg
+                    onComplete(false, msg)
                 }
-                onComplete(true, "Student updated successfully")
-            } else {
-                val msg = result.exceptionOrNull()?.message ?: "Failed to update student"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val msg = "Student update failed safely: ${error.localizedMessage ?: error.javaClass.simpleName}. The record was not reported as updated."
                 _userFeedbackMessage.value = msg
                 onComplete(false, msg)
             }
