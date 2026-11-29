@@ -707,12 +707,9 @@ object ExportManager {
                 return
             }
 
-            // Android 8/9 fallback: keep a persistent app-specific copy and expose it
-            // through the system share sheet so the user can choose a public destination.
-            val exportDir = File(
-                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir,
-                "Scholink"
-            )
+            // Android 8/9 fallback: keep a persistent private copy in the configured
+            // FileProvider files/exports path, then let the user choose a public destination.
+            val exportDir = File(context.filesDir, "exports")
             if (!exportDir.exists() && !exportDir.mkdirs()) {
                 throw IOException("Could not create the Scholink export directory.")
             }
