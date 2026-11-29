@@ -1068,7 +1068,7 @@ class MainViewModel(
                     )
                     _userFeedbackMessage.value =
                         "Student identity found. Meal eligibility remains pending school policy; no serving was recorded."
-                    FeedbackHelper.playWarningSoundAndHaptic(context)
+                    FeedbackHelper.playVerifiedSoundAndHaptic(context)
                 }
                 else -> {
                     _mealScanOutcome.value = MealVerificationResult.StudentNotFound(rawCode)
@@ -1377,7 +1377,7 @@ class MainViewModel(
                             )
                         }
                         context?.let {
-                            if (result.isPolicyPending) FeedbackHelper.playWarningSoundAndHaptic(it)
+                            if (result.isPolicyPending) FeedbackHelper.playVerifiedSoundAndHaptic(it)
                             else FeedbackHelper.playFeedback(it, result.isAllowed)
                         }
                     }
@@ -1430,7 +1430,7 @@ class MainViewModel(
                                 reason = result.reason
                             )
                         }
-                        context?.let { FeedbackHelper.playFeedback(it, false) }
+                        context?.let { FeedbackHelper.playDeniedSoundAndHaptic(it) }
                     }
                     is DepartmentVerificationResult.InvalidCredential -> {
                         _scanError.value = result.errorReason
@@ -1439,7 +1439,7 @@ class MainViewModel(
                                 rawCode = result.rawCode
                             )
                         }
-                        context?.let { FeedbackHelper.playFeedback(it, false) }
+                        context?.let { FeedbackHelper.playInvalidSoundAndHaptic(it) }
                     }
                     is DepartmentVerificationResult.StudentNotFound -> {
                         _scanError.value = result.reason
@@ -1448,7 +1448,7 @@ class MainViewModel(
                                 rawCode = result.cardId
                             )
                         }
-                        context?.let { FeedbackHelper.playFeedback(it, false) }
+                        context?.let { FeedbackHelper.playInvalidSoundAndHaptic(it) }
                     }
                 }
             } else {
