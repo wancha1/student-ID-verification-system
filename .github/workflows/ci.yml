@@ -97,31 +97,35 @@ jobs:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
           # API 34 keeps the CI smoke test on a stable, widely supported image.
-          api-level: 34
+          api-level: 30
           arch: x86_64
           emulator-boot-timeout: 900
           # Limit emulator resource pressure on shared hosted runners and always start
           # from a clean userdata image; keep software rendering for TCG-only hosts.
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -memory 4096 -cores 2
           # Avoid runner-side settings writes that previously triggered ADB broken-pipe errors.
           disable-animations: false
           script: |
             set -euo pipefail
             adb wait-for-device
-            ready=false
-            for attempt in $(seq 1 24); do
+            consecutive_ready=0
+            for attempt in $(seq 1 36); do
               if adb shell cmd package list packages >/dev/null 2>&1 \
                 && adb shell cmd activity get-current-user >/dev/null 2>&1; then
-                ready=true
-                break
+                consecutive_ready=$((consecutive_ready + 1))
+                if [ "$consecutive_ready" -ge 6 ]; then
+                  break
+                fi
+              else
+                consecutive_ready=0
               fi
               sleep 5
             done
-            if [ "$ready" != true ]; then
-              echo "Android system services did not remain available after emulator boot."
+            if [ "$consecutive_ready" -lt 6 ]; then
+              echo "Android package/activity services did not stay healthy for 30 seconds after boot."
               adb shell getprop sys.boot_completed || true
               adb shell service list || true
-              adb logcat -d -t 500 || true
+              adb logcat -d -t 1000 || true
               exit 1
             fi
             adb shell service check package
