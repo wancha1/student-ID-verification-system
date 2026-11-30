@@ -100,10 +100,33 @@ jobs:
           api-level: 34
           arch: x86_64
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          # Avoid runner-side settings writes that caused ADB broken-pipe failures.
+          # Limit emulator resource pressure on shared hosted runners and always start
+          # from a clean userdata image; keep software rendering for TCG-only hosts.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2
+          # Avoid runner-side settings writes that previously triggered ADB broken-pipe errors.
           disable-animations: false
-          script: gradle --no-daemon connectedDebugAndroidTest
+          script: |
+            set -euo pipefail
+            adb wait-for-device
+            ready=false
+            for attempt in $(seq 1 24); do
+              if adb shell cmd package list packages >/dev/null 2>&1 \
+                && adb shell cmd activity get-current-user >/dev/null 2>&1; then
+                ready=true
+                break
+              fi
+              sleep 5
+            done
+            if [ "$ready" != true ]; then
+              echo "Android system services did not remain available after emulator boot."
+              adb shell getprop sys.boot_completed || true
+              adb shell service list || true
+              adb logcat -d -t 500 || true
+              exit 1
+            fi
+            adb shell service check package
+            adb shell service check activity
+            gradle --no-daemon connectedDebugAndroidTest
       - name: Upload debug APK
         # Preserve the compiled APK even if the emulator smoke test fails.
         if: always()
