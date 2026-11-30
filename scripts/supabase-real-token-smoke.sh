@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+
+current_role="initialization"
+trap 'status=$?; echo "::error::Staging role smoke test aborted unexpectedly for ${current_role} at script line ${LINENO} (exit ${status}); no credentials or tokens were logged."' ERR
 
 : "${SUPABASE_URL:?Set SUPABASE_URL}"
 : "${SUPABASE_PUBLISHABLE_KEY:?Set SUPABASE_PUBLISHABLE_KEY}"
@@ -270,6 +273,7 @@ check_finance_boundary() {
 }
 
 run_role() {
+  current_role="$1"
   local role="$1" expected="$2" email="$3" password="$4"
   local data token uid
   data="$(login "$role" "$email" "$password")"

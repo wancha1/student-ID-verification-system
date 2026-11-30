@@ -145,6 +145,10 @@ fun StudentAccessApp(
     val isAnyScannerOpen = isScannerOpen || isMealScannerOpen
     val snackbarHostState = remember { SnackbarHostState() }
 
+    LaunchedEffect(Unit) {
+        com.example.util.FeedbackHelper.playStartupSound(context)
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context, viewModel) {
         val observer = LifecycleEventObserver { _, event ->

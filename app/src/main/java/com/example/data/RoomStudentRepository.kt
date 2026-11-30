@@ -472,37 +472,39 @@ class RoomStudentRepository(
         val studentWithTimestamp = student.copy(updatedAt = now)
         val entity = StudentEntity.fromDomain(studentWithTimestamp)
 
-        // Automatically issue first active card for the new student
-        val cleanStudentNum = student.studentNumber.removePrefix("LTC-").removePrefix("OAK-")
-        val cardId = "CRD-$cleanStudentNum-01"
-        val signedPayload = if (CardCryptoManager.hasIssuerPrivateKey()) {
-            try {
-                CardCryptoManager.signCardPayload(cardId)
-            } catch (_: Exception) {
-                ""
+        // A card is ACTIVE only when a trusted issuer has produced a valid V2 payload.
+        // Never persist an ACTIVE card with an empty/unsigned QR credential.
+        val firstCard = if (CardCryptoManager.hasIssuerPrivateKey()) {
+            val cleanStudentNum = student.studentNumber.removePrefix("LTC-").removePrefix("OAK-")
+            val cardId = "CRD-$cleanStudentNum-01"
+            val signedPayload = runCatching { CardCryptoManager.signCardPayload(cardId) }
+                .getOrNull()
+                ?.takeIf { it.startsWith("LTC:V2:") }
+            signedPayload?.let {
+                Card(
+                    id = UUID.randomUUID().toString(),
+                    cardIdentifier = cardId,
+                    studentId = student.id,
+                    studentNumber = student.studentNumber,
+                    qrPayload = it,
+                    status = CardStatus.ACTIVE,
+                    issueDate = now,
+                    activationDate = now,
+                    reason = "Initial enrollment card issuance",
+                    updatedAt = now
+                )
             }
         } else {
-            ""
+            null
         }
-        val firstCard = Card(
-            id = UUID.randomUUID().toString(),
-            cardIdentifier = cardId,
-            studentId = student.id,
-            studentNumber = student.studentNumber,
-            qrPayload = signedPayload,
-            status = CardStatus.ACTIVE,
-            issueDate = now,
-            activationDate = now,
-            reason = "Initial enrollment card issuance",
-            updatedAt = now
-        )
-        val cardEntity = CardEntity.fromDomain(firstCard)
 
         try {
             database.withTransaction {
                 database.studentDao().insertOrUpdateStudent(entity)
                 database.studentProfileDao().insertOrUpdateProfile(StudentProfileEntity.fromStudent(studentWithTimestamp))
-                database.cardDao().insertOrUpdateCard(cardEntity)
+                firstCard?.let { card ->
+                    database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(card))
+                }
 
                 testFailureInterceptor?.invoke("addStudent_afterLocalWrites")
 
@@ -516,15 +518,17 @@ class RoomStudentRepository(
                         createdAt = now
                     )
                 )
-                database.pendingChangeDao().enqueueChange(
-                    PendingChangeEntity(
-                        changeId = UUID.randomUUID().toString(),
-                        entityType = SyncEntityType.CARD,
-                        recordId = firstCard.id,
-                        operationType = SyncOperationType.CREATE,
-                        createdAt = now
+                firstCard?.let { card ->
+                    database.pendingChangeDao().enqueueChange(
+                        PendingChangeEntity(
+                            changeId = UUID.randomUUID().toString(),
+                            entityType = SyncEntityType.CARD,
+                            recordId = card.id,
+                            operationType = SyncOperationType.CREATE,
+                            createdAt = now
+                        )
                     )
-                )
+                }
             }
 
             syncManager.notifyLocalLogAdded()
