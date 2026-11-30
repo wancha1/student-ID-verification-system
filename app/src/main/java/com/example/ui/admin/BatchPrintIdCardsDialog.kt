@@ -82,6 +82,34 @@ private fun printStudentCards(
         return
     }
 
+    // Never print a legacy/unsigned identifier as though it were a valid gate credential.
+    val studentsMissingV2Cards = students.filter { student ->
+        cards.none { card ->
+            card.studentId == student.id &&
+                card.status.name == "ACTIVE" &&
+                card.qrPayload.startsWith("LTC:V2:")
+        }
+    }
+    if (studentsMissingV2Cards.isNotEmpty()) {
+        val examples = studentsMissingV2Cards.take(3).joinToString { it.studentNumber }
+        val suffix = if (studentsMissingV2Cards.size > 3) "…" else ""
+        Toast.makeText(
+            context,
+            "${studentsMissingV2Cards.size} student(s) do not have an active signed V2 card. Issue their cards before batch printing. $examples$suffix",
+            Toast.LENGTH_LONG
+        ).show()
+        return
+    }
+
+    val studentsMissingPhotos = students.count { it.photoUrl.isNullOrBlank() }
+    if (studentsMissingPhotos > 0) {
+        Toast.makeText(
+            context,
+            "$studentsMissingPhotos student(s) have no passport photo; those cards will show a photo placeholder.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
     fun html(value: String): String = value
         .replace("&", "&amp;")
         .replace("<", "&lt;")
@@ -170,7 +198,7 @@ private fun printStudentCards(
           .crest { width: 7mm; height: 7mm; border-radius: 50%; background: #e8c77a; color: #102941; font-size: 7pt; font-weight: bold; display: flex; align-items: center; justify-content: center; }
           .year { font-size: 6pt; color: #f4d78f; }
           main { height: 35mm; padding: 2mm 2.5mm; display: flex; align-items: center; gap: 2mm; }
-          .photo, .photo-placeholder { width: 17mm; height: 23mm; flex: 0 0 17mm; object-fit: cover; border: .25mm solid #cbd5e1; border-radius: 1mm; }
+          .photo, .photo-placeholder { width: 19mm; height: 25mm; flex: 0 0 19mm; object-fit: cover; border: .25mm solid #cbd5e1; border-radius: 1mm; }
           .photo-placeholder { display: flex; align-items: center; justify-content: center; text-align: center; color: #64748b; font-size: 4.5pt; }
           .identity { display: flex; flex-direction: column; gap: 1.4mm; min-width: 0; flex: 1; }
           .identity strong { font-size: 7.5pt; line-height: 1.1; overflow-wrap: anywhere; }
@@ -190,8 +218,11 @@ private fun printStudentCards(
         val webView = WebView(context)
         webView.setBackgroundColor(AndroidColor.WHITE)
         webView.settings.javaScriptEnabled = false
+        var printStarted = false
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String?) {
+                if (printStarted) return
+                printStarted = true
                 val printManager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
                 val attributes = PrintAttributes.Builder()
                     .setMediaSize(PrintAttributes.MediaSize("LTC_CR80", "LTC CR80 85.60 x 53.98 mm", 3370, 2125))
