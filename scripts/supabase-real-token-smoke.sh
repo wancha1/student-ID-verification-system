@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+
+current_role="initialization"
+trap 'status=$?; echo "::error::Staging role smoke test aborted unexpectedly for ${current_role} at script line ${LINENO} (exit ${status}); no credentials or tokens were logged."' ERR
 
 : "${SUPABASE_URL:?Set SUPABASE_URL}"
 : "${SUPABASE_PUBLISHABLE_KEY:?Set SUPABASE_PUBLISHABLE_KEY}"
@@ -38,13 +41,17 @@ login() {
     -H 'Content-Type: application/json' \
     --data "$(jq -n --arg email "$email" --arg password "$password" '{email:$email,password:$password}')")"
   if [[ "$code" != "200" ]]; then
-    echo "::error::$role Supabase password sign-in failed (HTTP $code). Check the protected test-account secrets."
+    # login() is called inside command substitution; send diagnostics to stderr
+    # so the caller does not swallow the failure reason into its token variable.
+    local reason
+    reason="$(jq -r '.msg // .message // .error_description // .error // "unspecified authentication error"' "$response" 2>/dev/null | tr '\\r\\n' '  ' | cut -c1-160)"
+    echo "::error::$role Supabase password sign-in failed (HTTP $code): ${reason:-unspecified authentication error}. Check the protected test-account secrets." >&2
     exit 1
   fi
   local token uid
   token="$(jq -r '.access_token // empty' "$response")"
   uid="$(jq -r '.user.id // empty' "$response")"
-  [[ -n "$token" && -n "$uid" ]] || { echo "::error::$role sign-in response did not contain a token and user ID."; exit 1; }
+  [[ -n "$token" && -n "$uid" ]] || { echo "::error::$role sign-in response did not contain a token and user ID." >&2; exit 1; }
   printf '%s\n%s\n' "$token" "$uid"
 }
 
@@ -241,6 +248,7 @@ check_finance_boundary() {
 
 run_role() {
   local role="$1" expected="$2" email="$3" password="$4"
+  current_role="$role"
   local data token uid
   data="$(login "$role" "$email" "$password")"
   token="$(printf '%s\n' "$data" | sed -n '1p')"

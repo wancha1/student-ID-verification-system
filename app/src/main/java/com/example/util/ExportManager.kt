@@ -1,8 +1,12 @@
 package com.example.util
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -13,6 +17,7 @@ import com.example.model.Student
 import com.example.model.StudentRequirement
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -662,26 +667,62 @@ object ExportManager {
         format: ExportFormat,
         subject: String = "LTC Report"
     ) {
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val fullFileName = baseFileName + "_" + timestamp + "." + format.extension
         try {
-            val exportDir = File(context.cacheDir, "exports")
-            if (!exportDir.exists()) {
-                exportDir.mkdirs()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                // Save directly into the user's public Downloads collection.
+                // MediaStore avoids broad storage permissions on Android 10+.
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fullFileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, format.mimeType)
+                    put(
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOWNLOADS + "/Scholink"
+                    )
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IOException("Android could not create the export file.")
+
+                try {
+                    resolver.openOutputStream(uri, "w")?.use { output ->
+                        output.write(content.toByteArray(Charsets.UTF_8))
+                    } ?: throw IOException("Android could not open the export file for writing.")
+
+                    val published = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    resolver.update(uri, published, null, null)
+                    Toast.makeText(
+                        context,
+                        "Saved to Downloads/Scholink/" + fullFileName,
+                        Toast.LENGTH_LONG
+                    ).show()
+                } catch (error: Exception) {
+                    resolver.delete(uri, null, null)
+                    throw error
+                }
+                return
             }
 
-            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val fullFileName = "${baseFileName}_$timestamp.${format.extension}"
+            // Android 8/9 fallback: keep a persistent private copy in the configured
+            // FileProvider files/exports path, then let the user choose a public destination.
+            val exportDir = File(context.filesDir, "exports")
+            if (!exportDir.exists() && !exportDir.mkdirs()) {
+                throw IOException("Could not create the Scholink export directory.")
+            }
             val exportFile = File(exportDir, fullFileName)
-
-            FileOutputStream(exportFile).use { fos ->
-                fos.write(content.toByteArray(Charsets.UTF_8))
+            FileOutputStream(exportFile).use { output ->
+                output.write(content.toByteArray(Charsets.UTF_8))
             }
 
             val contentUri: Uri = FileProvider.getUriForFile(
                 context,
-                "${context.packageName}.fileprovider",
+                context.packageName + ".fileprovider",
                 exportFile
             )
-
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = format.mimeType
                 putExtra(Intent.EXTRA_STREAM, contentUri)
@@ -690,18 +731,17 @@ object ExportManager {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-
-            val chooser = Intent.createChooser(shareIntent, "Download or Open with... ($fullFileName)").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-
-            context.startActivity(chooser)
-            Toast.makeText(context, "Export ready: $fullFileName", Toast.LENGTH_SHORT).show()
+            context.startActivity(
+                Intent.createChooser(shareIntent, "Save or share " + fullFileName).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+            Toast.makeText(context, "Export prepared: " + fullFileName, Toast.LENGTH_LONG).show()
         } catch (_: android.content.ActivityNotFoundException) {
-            Toast.makeText(context, "No compatible app found to open exported report.", Toast.LENGTH_LONG).show()
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to download and share export file", e)
-            Toast.makeText(context, "Export error: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "No compatible app found to save or open the export.", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            Log.e(TAG, "Failed to save export file", error)
+            Toast.makeText(context, "Export error: " + (error.localizedMessage ?: "unknown error"), Toast.LENGTH_LONG).show()
         }
     }
 
