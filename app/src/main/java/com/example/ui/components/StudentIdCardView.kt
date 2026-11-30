@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -64,6 +65,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import coil.compose.AsyncImage
 
 /**
  * High-fidelity Digital Student ID Card generator with authentic school branding,
@@ -180,18 +182,30 @@ fun PrintableStudentIdCard(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Student Passport Avatar
+                        // Passport photo fills a rectangular frame instead of a circular avatar.
                         Box(
                             modifier = Modifier
                                 .size(width = 82.dp, height = 102.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(2.dp, Color(0xFF1E3A8A), RoundedCornerShape(10.dp)),
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFE2E8F0))
+                                .border(2.dp, Color(0xFF1E3A8A), RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            StudentAvatar(
-                                student = student,
-                                size = 80.dp
-                            )
+                            if (!student.photoUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = student.photoUrl,
+                                    contentDescription = "Passport photograph of ${student.fullName}",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Text(
+                                    text = "${student.firstName.firstOrNull() ?: ""}${student.lastName.firstOrNull() ?: ""}".uppercase(),
+                                    color = Color(0xFF334155),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 22.sp
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.width(10.dp))
