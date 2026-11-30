@@ -96,7 +96,7 @@ jobs:
           # This runner has no KVM; Android Emulator otherwise exits before opening ADB.
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          # API 34 keeps the CI smoke test on a stable, widely supported image.
+          # Android 11 (API 30) keeps the CI smoke test on a lighter supported image.
           api-level: 30
           arch: x86_64
           emulator-boot-timeout: 900
@@ -106,7 +106,8 @@ jobs:
           # Avoid runner-side settings writes that previously triggered ADB broken-pipe errors.
           disable-animations: false
           script: |
-            set -euo pipefail
+            # The emulator runner executes this script with /bin/sh, not Bash.
+            set -eu
             adb wait-for-device
             consecutive_ready=0
             for attempt in $(seq 1 36); do
