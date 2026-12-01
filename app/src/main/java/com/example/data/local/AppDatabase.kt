@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AttendanceRecordEntity::class,
         ExamExceptionEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -174,6 +174,30 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Non-destructive migration adding the last server-confirmed meal entitlement snapshot. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `meal_entitlements` (
+                        `schoolId` TEXT NOT NULL,
+                        `studentId` TEXT NOT NULL,
+                        `mealType` TEXT NOT NULL,
+                        `isEligible` INTEGER NOT NULL,
+                        `effectiveFrom` TEXT NOT NULL,
+                        `effectiveUntil` TEXT,
+                        `updatedBy` TEXT NOT NULL,
+                        `updatedAt` TEXT NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`schoolId`, `studentId`, `mealType`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_entitlements_schoolId_studentId` ON `meal_entitlements` (`schoolId`, `studentId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_entitlements_schoolId_mealType` ON `meal_entitlements` (`schoolId`, `mealType`)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -181,7 +205,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "oakridge_student_access.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .build()
                 INSTANCE = instance
                 instance
