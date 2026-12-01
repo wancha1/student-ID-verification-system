@@ -102,6 +102,9 @@ Findings:
 - The role matrix identifies four V1 roles: Admin, Head Teacher, Gate Officer and Meal Staff.
 - The documentation correctly states that Supabase RLS and backend checks—not hidden UI controls—are the authoritative authorization boundary.
 - Membership is described as school/tenant-scoped and client-supplied role values are not trusted.
+- The canonical initial schema uses composite tenant keys for students, private student profiles, cards, gate logs and meals. Private-profile/card/meal foreign keys include the school ID, which is a sound backend tenant-integrity pattern.
+- The initial Storage policy scopes student-photo paths by the first folder segment (school ID) and requires an active membership in that school. It permits all active school staff to read photos, while only Admin/Head Teacher can upload, update or delete them. Whether Gate and Meal staff need photo access should be an explicit privacy decision.
+- The initial schema also enables RLS on the core tables and uses a server-side \`private.is_active_staff\` predicate. Later migrations expand tables and roles, so a complete policy inventory must include every subsequent migration, not only the bootstrap schema.
 - The inspected Supabase adapter explicitly scopes several reads and writes with the configured LTC `schoolId` and checks the active membership for that school.
 - The backend adapter contains role allowlists for different data paths; some paths reference legacy roles that the documented V1 Android allowlist does not enable. These boundaries need reconciliation rather than assumption.
 - This is a useful backend foundation. It is not proof that every table, RPC, Storage object, realtime channel, export and sync query has complete tenant isolation.
@@ -111,6 +114,23 @@ Required follow-up:
 - For every resource, test School A read/write against School B records using authenticated users from both schools.
 - Check indirect paths: joins, views, RPC parameters, Storage paths, signed URLs, exports, audit events, and realtime subscriptions.
 - Keep school identity server-derived from the authenticated active membership wherever possible; never trust a caller-provided school ID as authorization.
+
+### F. Migration and release-baseline integrity
+
+Evidence:
+- The integration PR #93 records 27 migration files, including the bootstrap school schema, role/policy changes, security guardrails, append-only audit events, issuer lifecycle, and LTC school seed.
+- The integration migration list includes \`20261124130000_security_integrity_guardrails.sql\`, whose own header explicitly says it is source-controlled only and has not been applied to any database.
+- PR #93's historical read-only staging inspection recorded two missing schema effects: the RLS auto-enable event trigger migration and the \`ltc_school_01\` seed row. It also recorded three migration ledger versions that had been renumbered. The PR explicitly documented an operator-only reconciliation plan and stated that no repair/up command had been executed.
+- V1.0 meal entitlement work is in separate draft PR #96, and the ID-printing work is in separate draft PR #97. Neither is part of the integration base used by this audit branch. PR #96 therefore must be reconciled into the V1.0 release baseline before claiming meal eligibility is included in that baseline.
+
+Implication:
+- Repository migration replay, staging migration ledger, and live production schema are separate sources of truth. A green empty-database replay does not prove the staging or production project has the same schema.
+- Before V1.1 feature work, establish one canonical integration base that accounts for unfinished V1.0 PRs without merging them blindly or losing their independent review history.
+
+Required follow-up:
+- Compare every migration filename and blob SHA on the target branch with the canonical migration set from PR #93.
+- Run empty-database replay and staging schema/ledger inspection as separate checks; do not execute repair/up operations as part of this audit.
+- Reconcile PR #96 and #97 status and dependency order before selecting the V1.1 development base.
 
 ## 3. Architecture decisions for V1.1
 
@@ -169,7 +189,9 @@ These are investigation items, not assumptions to code around:
 - Does every backend table and Storage object have complete school isolation, including indirect access paths?
 - Which local entities and pending-change payloads need tenant identity or tenant-bound partitioning?
 - Which Room schema versions are in actual use on deployed devices, and what is the safe upgrade path from each?
-- Which exact SQL migration files are present in the integration baseline? Several migration paths surfaced by default-branch code search returned 404 when fetched from the integration branch, so migration parity must be verified from the target branch itself.
+- Which exact SQL migration files are present in the integration baseline? PR #93 records the canonical 27-file set, but the current integration branch must be compared by exact filename and blob SHA before any migration is applied.
+- What is the current staging/production migration ledger and schema state? PR #93's staging snapshot recorded missing schema effects and ledger renumbering; no repair or migration-up action was executed in that PR.
+- What is the final V1.0 baseline after PR #96 meal entitlements and PR #97 printing are reviewed? Both are separate drafts and not included in this audit branch's base.
 - Does pending-change accounting include every entity type under every role? The inspected DAO excludes fee rows from its general count and sync handles those only under a privileged Admin path.
 - Is the pending queue intended to preserve each mutation payload or only the latest state per record? The current dispatcher reads current Room rows rather than replaying queued JSON payloads for student/card mutations.
 - What is the canonical source of truth for student profile fields duplicated across local tables?
