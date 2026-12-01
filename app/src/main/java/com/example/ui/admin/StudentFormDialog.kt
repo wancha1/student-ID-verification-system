@@ -189,10 +189,10 @@ fun StudentFormDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // Enlarged Passport Photo preview (3:4 ratio)
+                            // Passport photo preview uses a clear 3:4 rectangular frame.
                             Box(
                                 modifier = Modifier
-                                    .size(width = 84.dp, height = 104.dp)
+                                    .size(width = 84.dp, height = 112.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(MaterialTheme.colorScheme.surface)
                                     .border(
