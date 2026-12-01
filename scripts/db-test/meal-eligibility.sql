@@ -128,11 +128,37 @@ SELECT public.scholink_set_meal_eligibility(
 SELECT public.scholink_set_meal_eligibility(
   'school-test', ARRAY['student-test-1']::text[], 'DINNER', false, current_date, NULL
 );
+SELECT public.scholink_set_meal_eligibility(
+  'school-test', ARRAY['student-test-1']::text[], 'LUNCH', false, current_date, NULL
+);
 
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000706', false);
 SET ROLE authenticated;
-DO $$
+DO $
+DECLARE duplicate_retry boolean;
+BEGIN
+  duplicate_retry := public.scholink_insert_meal_once(
+    jsonb_build_object(
+      'school_id', 'school-test',
+      'id', 'meal-eligible-lunch-retry-after-revocation',
+      'student_id', 'student-test-1',
+      'student_number', 'SYN-001',
+      'student_name', 'Synthetic Student',
+      'grade_class', 'Senior 1-A',
+      'meal_type', 'LUNCH',
+      'meal_date', current_date::text,
+      'status', 'SERVED',
+      'notes', '',
+      'serving_station', 'Test Kitchen',
+      'timestamp_ms', 1700000000004
+    )
+  );
+  IF duplicate_retry THEN
+    RAISE EXCEPTION 'Previously accepted serving retry was not idempotent after revocation';
+  END IF;
+END $;
+DO $
 BEGIN
   BEGIN
     PERFORM public.scholink_insert_meal_once(
