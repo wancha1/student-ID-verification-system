@@ -5,6 +5,7 @@ import com.example.BuildConfig
 import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.local.CardEntity
+import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.PendingChangeEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
