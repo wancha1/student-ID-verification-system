@@ -167,6 +167,7 @@ These are investigation items, not assumptions to code around:
 - Does every backend table and Storage object have complete school isolation, including indirect access paths?
 - Which local entities and pending-change payloads need tenant identity or tenant-bound partitioning?
 - Which Room schema versions are in actual use on deployed devices, and what is the safe upgrade path from each?
+- Which exact SQL migration files are present in the integration baseline? Several migration paths surfaced by default-branch code search returned 404 when fetched from the integration branch, so migration parity must be verified from the target branch itself.
 - What is the canonical source of truth for student profile fields duplicated across local tables?
 - What is the approved conflict policy for simultaneous student edits and for append-only operational events?
 - Which workflows currently exist only in memory, and which are required for V1.1?
