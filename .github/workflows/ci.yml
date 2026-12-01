@@ -105,7 +105,7 @@ jobs:
           ls -l /dev/kvm
           test -r /dev/kvm
           test -w /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" -accel-check
+          echo "KVM device permissions are ready; android-emulator-runner will install/select the SDK emulator and launch it with host acceleration."
       - name: Run device smoke tests on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
