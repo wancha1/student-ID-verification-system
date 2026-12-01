@@ -71,6 +71,8 @@ Findings:
 Required follow-up:
 - Define per-entity sync contracts: stable idempotency key, server cursor, retry/backoff, terminal failure handling, deletion/tombstone semantics, and conflict policy.
 - Add tests for duplicate delivery, reordered delivery, stale clients, simultaneous edits, partial batch failure, app termination mid-sync, and account/school switching.
+- Correct pending-count/watermark accounting so every queue class—including fee changes—is visible and prevents a false fully-synced state until acknowledged or explicitly rejected.
+- Decide whether the outbox is an event log or a coalescing state queue; align stored payload semantics and idempotency keys with that decision.
 - Surface actionable sync failure state to the user; do not report a partially failed sync as fully successful.
 
 ### D. Data duplication and privacy
@@ -168,6 +170,8 @@ These are investigation items, not assumptions to code around:
 - Which local entities and pending-change payloads need tenant identity or tenant-bound partitioning?
 - Which Room schema versions are in actual use on deployed devices, and what is the safe upgrade path from each?
 - Which exact SQL migration files are present in the integration baseline? Several migration paths surfaced by default-branch code search returned 404 when fetched from the integration branch, so migration parity must be verified from the target branch itself.
+- Does pending-change accounting include every entity type under every role? The inspected DAO excludes fee rows from its general count and sync handles those only under a privileged Admin path.
+- Is the pending queue intended to preserve each mutation payload or only the latest state per record? The current dispatcher reads current Room rows rather than replaying queued JSON payloads for student/card mutations.
 - What is the canonical source of truth for student profile fields duplicated across local tables?
 - What is the approved conflict policy for simultaneous student edits and for append-only operational events?
 - Which workflows currently exist only in memory, and which are required for V1.1?
