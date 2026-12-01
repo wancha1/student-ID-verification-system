@@ -79,7 +79,7 @@ BEGIN
     RAISE EXCEPTION 'Only an active school Administrator can change meal eligibility';
   END IF;
 
-  IF p_meal_type NOT IN ('LUNCH', 'DINNER') THEN
+  IF p_meal_type IS NULL OR p_meal_type NOT IN ('LUNCH', 'DINNER') THEN
     RAISE EXCEPTION 'Meal type must be LUNCH or DINNER';
   END IF;
   IF p_student_ids IS NULL OR cardinality(p_student_ids) = 0 THEN
@@ -140,7 +140,7 @@ $$;
 
 REVOKE ALL ON FUNCTION public.scholink_set_meal_eligibility(text, text[], text, boolean, date, date)
   FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.scholink_set_meal_eligibility(text[], text, boolean, date, date)
+GRANT EXECUTE ON FUNCTION public.scholink_set_meal_eligibility(text, text[], text, boolean, date, date)
   TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.scholink_get_meal_eligibility(p_school_id text, p_student_id text)
@@ -166,7 +166,7 @@ AS $$
   ORDER BY e.meal_type;
 $$;
 REVOKE ALL ON FUNCTION public.scholink_get_meal_eligibility(text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.scholink_get_meal_eligibility(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.scholink_get_meal_eligibility(text, text) TO authenticated;
 
 CREATE OR REPLACE FUNCTION private.reject_meal_entitlement_event_mutation()
 RETURNS trigger
