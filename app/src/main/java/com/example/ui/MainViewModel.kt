@@ -1098,11 +1098,32 @@ class MainViewModel(
             return
         }
 
-        // The shared verifier keeps production scans fail-closed. The school has not
-        // approved meal periods, eligibility, exceptions or a serving fallback yet.
+        // Refresh server-confirmed entitlement immediately before an online serving
+        // decision. Offline scans may use only a recent Room snapshot; the server still
+        // revalidates every queued meal record when synchronization resumes.
         if (repository.database != null && repository.syncManagerInstance != null) {
-            _selectedDepartment.value = ScanDepartment.MEALS
-            scanUnifiedQr(rawCode, context)
+            viewModelScope.launch {
+                if (syncInfo.value.isOnline) {
+                    val refreshed = repository.refreshMealEligibility()
+                    if (refreshed.isFailure) {
+                        _userFeedbackMessage.value =
+                            "Meal eligibility could not be refreshed. No serving was recorded."
+                        _mealScanOutcome.value = MealVerificationResult.PolicyPending(
+                            student = Student(
+                                id = "unverified",
+                                studentNumber = "",
+                                firstName = "Eligibility",
+                                lastName = "Unavailable",
+                                gradeClass = ""
+                            ),
+                            reason = "The school server could not confirm current meal eligibility."
+                        )
+                        return@launch
+                    }
+                }
+                _selectedDepartment.value = ScanDepartment.MEALS
+                scanUnifiedQr(rawCode, context)
+            }
             return
         }
 
