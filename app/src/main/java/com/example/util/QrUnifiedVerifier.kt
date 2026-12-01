@@ -58,9 +58,10 @@ object QrUnifiedVerifier {
         now - entitlement.lastSyncedAt <= maxAgeMs
 
     internal fun isMealEntitlementActiveOn(
-        entitlement: MealEligibilityEntity,
+        entitlement: MealEligibilityEntity?,
         serviceDate: String
-    ): Boolean = entitlement.isEligible &&
+    ): Boolean = entitlement != null &&
+        entitlement.isEligible &&
         entitlement.effectiveFrom <= serviceDate &&
         (entitlement.effectiveUntil == null || entitlement.effectiveUntil >= serviceDate)
 
