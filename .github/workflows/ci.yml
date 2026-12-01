@@ -116,49 +116,9 @@ jobs:
           # Hardware acceleration stabilizes guest boot; keep software GPU rendering for headless CI.
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2
           disable-animations: false
+          # Keep this as one physical command: android-emulator-runner invokes each script line separately.
           script: |
-            # The emulator runner executes this script with /bin/sh, not Bash.
-            set -eu
-            adb wait-for-device
-            consecutive_ready=0
-            for attempt in $(seq 1 24); do
-              if adb shell cmd package list packages >/dev/null 2>&1 \
-                && adb shell cmd activity get-current-user >/dev/null 2>&1; then
-                consecutive_ready=$((consecutive_ready + 1))
-                if [ "$consecutive_ready" -ge 6 ]; then
-                  break
-                fi
-              else
-                consecutive_ready=0
-              fi
-              sleep 5
-            done
-            if [ "$consecutive_ready" -lt 6 ]; then
-              echo "Android package/activity services did not stay healthy for 30 seconds after boot."
-              adb shell getprop sys.boot_completed || true
-              adb shell service list || true
-              adb logcat -d -t 1500 || true
-              exit 1
-            fi
-            adb shell service check package
-            adb shell service check activity
-            gradle --no-daemon connectedDebugAndroidTest
-            python3 - <<'PY'
-            from pathlib import Path
-            import sys
-            import xml.etree.ElementTree as ET
-
-            report_dir = Path("app/build/outputs/androidTest-results/connected/debug")
-            reports = sorted(report_dir.rglob("TEST-*.xml")) if report_dir.exists() else []
-            test_count = 0
-            for report in reports:
-                root = ET.parse(report).getroot()
-                test_count += len(root.findall(".//testcase"))
-            print(f"Completed instrumentation test cases: {test_count}")
-            if test_count < 1:
-                print("::error::Instrumentation gate failed: no completed device test cases were reported.")
-                sys.exit(1)
-            PY
+            set -eu; adb wait-for-device; consecutive_ready=0; for attempt in $(seq 1 24); do if adb shell cmd package list packages >/dev/null 2>&1 && adb shell cmd activity get-current-user >/dev/null 2>&1; then consecutive_ready=$((consecutive_ready + 1)); else consecutive_ready=0; fi; if [ "$consecutive_ready" -ge 6 ]; then break; fi; sleep 5; done; if [ "$consecutive_ready" -lt 6 ]; then echo "Android package/activity services did not stay healthy for 30 seconds after boot."; adb shell getprop sys.boot_completed || true; adb shell service list || true; adb logcat -d -t 1500 || true; exit 1; fi; adb shell service check package; adb shell service check activity; gradle --no-daemon connectedDebugAndroidTest; python3 -c 'from pathlib import Path; import sys, xml.etree.ElementTree as ET; d=Path("app/build/outputs/androidTest-results/connected/debug"); rs=sorted(d.rglob("TEST-*.xml")) if d.exists() else []; n=sum(len(ET.parse(p).getroot().findall(".//testcase")) for p in rs); print(f"Completed instrumentation test cases: {n}"); sys.exit(0 if n >= 1 else 1)'
       - name: Upload debug APK
         # Preserve the compiled APK even if the emulator smoke test fails.
         if: always()
