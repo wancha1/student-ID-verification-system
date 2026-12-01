@@ -74,3 +74,19 @@ interface ExamExceptionDao {
     @Query("UPDATE exam_exceptions SET isSyncedToCloud = 1 WHERE id IN (:ids)")
     suspend fun markSynced(ids: List<String>)
 }
+
+
+@Dao
+interface MealEligibilityDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entitlements: List<MealEligibilityEntity>)
+
+    @Query("SELECT * FROM meal_entitlements WHERE schoolId = :schoolId AND studentId = :studentId ORDER BY mealType")
+    suspend fun getForStudent(schoolId: String, studentId: String): List<MealEligibilityEntity>
+
+    @Query("SELECT * FROM meal_entitlements WHERE schoolId = :schoolId ORDER BY studentId, mealType")
+    fun observeForSchool(schoolId: String): Flow<List<MealEligibilityEntity>>
+
+    @Query("DELETE FROM meal_entitlements WHERE schoolId = :schoolId")
+    suspend fun clearSchoolSnapshot(schoolId: String)
+}
