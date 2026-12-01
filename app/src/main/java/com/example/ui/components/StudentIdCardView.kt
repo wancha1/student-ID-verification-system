@@ -23,10 +23,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
@@ -333,7 +331,7 @@ fun PrintableStudentIdCard(
 fun VisualQrMatrix(
     payload: String,
     modifier: Modifier = Modifier.fillMaxSize(),
-    addLtcLogo: Boolean = false
+    addLtcLogo: Boolean = true
 ) {
     val bitmap = remember(payload, addLtcLogo) {
         QrCodeGenerator.generateQrBitmap(
@@ -384,8 +382,7 @@ private fun SecurityGuillochePattern(modifier: Modifier = Modifier) {
 fun DigitalIdCardDialog(
     student: Student,
     card: StudentCard?,
-    onDismiss: () -> Unit,
-    onPrint: () -> Unit = {}
+    onDismiss: () -> Unit
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -446,19 +443,6 @@ fun DigitalIdCardDialog(
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))
-
-                Button(
-                    onClick = onPrint,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("button_print_single_id_card")
-                ) {
-                    Icon(Icons.Default.Print, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Print ID Card")
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
 
                 OutlinedButton(
                     onClick = onDismiss,
