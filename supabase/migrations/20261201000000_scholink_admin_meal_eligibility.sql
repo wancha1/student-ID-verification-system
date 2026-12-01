@@ -220,6 +220,19 @@ BEGIN
     RAISE EXCEPTION 'Only active school Meal Staff or Administrators can record meals'
       USING ERRCODE = '42501';
   END IF;
+
+  -- Preserve idempotency for a previously accepted serving even if eligibility
+  -- is later revoked; this retry must not create a second serving or stay stuck.
+  IF EXISTS (
+    SELECT 1 FROM public.meals m
+    WHERE m.school_id = v_school_id
+      AND m.student_id = v_student_id
+      AND m.meal_type = v_meal_type
+      AND m.meal_date = v_meal_date::text
+  ) THEN
+    RETURN false;
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1
     FROM public.meal_entitlements e
