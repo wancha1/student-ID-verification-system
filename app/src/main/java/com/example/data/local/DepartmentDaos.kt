@@ -89,4 +89,10 @@ interface MealEligibilityDao {
 
     @Query("DELETE FROM meal_entitlements WHERE schoolId = :schoolId")
     suspend fun clearSchoolSnapshot(schoolId: String)
+
+    @Query("SELECT * FROM meal_entitlements ORDER BY schoolId, studentId, mealType")
+    fun observeAll(): Flow<List<MealEligibilityEntity>>
+
+    @Query("DELETE FROM meal_entitlements")
+    suspend fun clearAll()
 }
