@@ -211,3 +211,51 @@ These are investigation items, not assumptions to code around:
 ## 7. Audit limitations
 
 This document is based on static source inspection of the named integration baseline. It does not establish that the code is currently deployed, that a live database matches the repository, that all backend policies pass, or that a physical device behaves as expected. Those claims require separate CI, staging, and physical-device evidence.
+
+
+## 8. Role-by-role RLS, RPC and Storage review
+
+This pass inspected the canonical bootstrap and the later role-boundary, issuer-lifecycle, event-sync and academic-audit migrations on `integration/scholink-pr86-92-release`. This is a source-policy review, not a live-project policy simulation.
+
+### Effective V1 role matrix from the final migration sequence
+
+| Resource | Admin | Head Teacher | Gate Officer | Meal Staff | Enforcement notes |
+|---|---|---|---|---|---|
+| Schools | Read own active school | Read own active school | Read own active school | Read own active school | Membership predicate also requires active school. |
+| Staff memberships | Read own school; create/update other members | Read own profile | Read own profile | Read own profile | Admin cannot update own membership through these policies. |
+| Student roster | Read/write | Read | Read, subject to school privacy migration flag | Read, subject to school privacy migration flag | Student insert/update are Admin-only. |
+| Private student profile | Read/write | Read-only | No access | No access | Later role-hardening migration narrows writes to Admin. |
+| Cards | Read/write | Read | Read | Read | Admin update policy also prevents reactivating a non-active card. |
+| Gate logs | Read/write | Read | Read/insert | No access | Gate insert is allowed by RLS; the insert RPC is SECURITY INVOKER. |
+| Meal records | Read/insert | Read | No access | Read/insert | The base integration branch does not itself enforce meal entitlement on insert; PR #96 adds that enforcement separately. |
+| Student photos | Read; upload/update/delete | Read | Read | Read | Final V1 hardening restricts writes to Admin, while read remains available to every active staff role. |
+| Trusted issuer public keys | Read/revoke | Read | Read | Read | Admin-only lifecycle changes; client enrollment was removed in the later lifecycle migration. |
+| Issuer lifecycle events | Read | Read | No access | No access | Append-only table; server trigger records lifecycle changes. |
+| Attendance audit events | Read | Read | No access | No access | SQL also permits Teacher and Director of Studies, roles not enabled by the four-role Android V1 authenticator. |
+| Exam exception audit events | Read | Read | No access | No access | SQL also permits Bursar and Exam Staff, roles not enabled by the four-role Android V1 authenticator. |
+
+### RPC and trigger review
+
+- `scholink_insert_gate_log_once(jsonb)` and `scholink_insert_meal_once(jsonb)` are SECURITY INVOKER functions. They use conflict-safe inserts, and RLS still checks the active membership and role for the supplied `school_id`. This is preferable to a SECURITY DEFINER bypass.
+- Those two RPCs accept caller-supplied row snapshots. The inspected policies establish school/role membership, but do not independently prove that the supplied student/card identifiers and descriptive fields match the authoritative student/card records. Gate-event integrity therefore needs server-side validation or a deliberately documented trust boundary; a permitted Gate Officer could otherwise submit a fabricated same-school event snapshot. Meal row validation must likewise be checked against the entitlement enforcement added in PR #96.
+- The exam decision RPC is SECURITY INVOKER, restricts decisions to Admin/Head Teacher, locks the target row, permits an identical retry as a no-op, and rejects a second conflicting final decision. A trigger independently checks the decision actor against `auth.uid()`.
+- Attendance and exam audit rows are written by SECURITY DEFINER triggers. Authenticated clients receive SELECT only; direct INSERT/UPDATE/DELETE/TRUNCATE privileges are revoked, and UPDATE/DELETE triggers reject mutation. This is a sound append-only pattern for ordinary authenticated clients.
+- Trusted issuer lifecycle changes are Admin-only and produce immutable lifecycle events. The original authenticated enrollment policy is removed by the later lifecycle migration; the earlier UI path that assumed direct client enrollment must not be restored without a server-authorized enrollment design.
+- The student school-change trigger blocks unapproved changes to `school_id`; cross-school transfer needs an explicit privileged workflow rather than a client-side update.
+
+### Storage and privacy findings
+
+- The private `student-photos` bucket is school-path scoped: the first path segment is checked against active staff membership, and the expected filename is `photo.jpg`. The final V1 role-hardening migration permits only Admin photo writes.
+- Every active staff role can still read student photos. That includes Gate Officer and Meal Staff. This is broader than the private student-profile table's Admin/Head Teacher read policy. Decide whether operational photo access is necessary for each role and test signed-URL/object access, not just table RLS.
+- The school-exports bucket is private and has no authenticated client policy in the inspected storage hardening migration; a future export workflow needs a narrowly scoped server-side authorization path.
+- The path policy checks that a second path segment exists; it does not itself prove that the supplied student ID belongs to the school. The application should use canonical object paths, and an integrity check tying the path's student ID to a real same-school student would strengthen the policy.
+
+### Confirmed cross-role mismatch
+
+The SQL history contains additional academic roles (Teacher, Director of Studies, Bursar and Exam Staff) in academic table/event policies, while the Android V1 authenticator only accepts Admin, Head Teacher, Gate Officer and Meal Staff. Treat those SQL roles as dormant/reserved until there is a complete authentication, membership-management, UI and permission model. Do not expose them by merely expanding the Android allowlist.
+
+### Migration comparison status
+
+PR #93 documents that the integration tree retained the same 27 canonical migration paths and blob SHAs as the PR #86 base, with no historical migration edited, added, removed or renamed during that integration. The current integration tree contains the later security/seed migrations described in that PR. This audit has not independently re-fetched and recomputed all 27 base-vs-integration blob hashes in this pass; the PR #93 comparison remains the recorded evidence and must be re-run before any migration operation.
+
+The recorded staging caveats remain material: the `ensure_rls` event-trigger effect and `ltc_school_01` seed row were reported missing, and three later ledger versions were renumbered. No repair/up action is authorized or performed here.
