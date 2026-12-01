@@ -259,3 +259,39 @@ The SQL history contains additional academic roles (Teacher, Director of Studies
 PR #93 documents that the integration tree retained the same 27 canonical migration paths and blob SHAs as the PR #86 base, with no historical migration edited, added, removed or renamed during that integration. The current integration tree contains the later security/seed migrations described in that PR. This audit has not independently re-fetched and recomputed all 27 base-vs-integration blob hashes in this pass; the PR #93 comparison remains the recorded evidence and must be re-run before any migration operation.
 
 The recorded staging caveats remain material: the `ensure_rls` event-trigger effect and `ltc_school_01` seed row were reported missing, and three later ledger versions were renumbered. No repair/up action is authorized or performed here.
+
+
+## 9. V1.0 branch reconciliation and release dependency review
+
+### Branch topology
+
+Both V1.0 feature branches are direct descendants of the same integration base commit `b28c92d3bb27911e03a22eedb68b73ce71ed7fae`; neither branch is behind that base.
+
+| Work | Branch | Relationship to integration base | Current validation evidence |
+|---|---|---|---|
+| Meal eligibility PR #96 | `feat/v1-admin-meal-eligibility` | 51 commits ahead, 0 behind; feature diff currently touches 18 files | CI run #2051 passed on earlier commit `41e11a12...`; PR description explicitly says latest changes are not yet CI-verified. |
+| ID printing PR #97 | `fix/v1-student-id-printing` | 3 commits ahead, 0 behind; three printing UI files changed | CI run #2076 passed on head `635cf603...`; physical printer/CR80/duplex/photo/QR acceptance remains outstanding. |
+| V1.1 audit PR #99 | `planning/v1.1-architecture-audit` | 6 commits ahead, 0 behind; documentation-only | CI run #2083 passed on audit head `82ce09b8...`; this validates the workflow, not application release readiness. |
+
+The meal branch's 51 commits reflect its accumulated branch history, not 51 files of new functionality. The current compare reports 18 changed files. The printing branch changes a separate set of three UI files; there is no direct file overlap in the current compare results. That reduces obvious textual conflict risk, but does not replace a combined build/test after integration.
+
+### Critical meal-sync defect found during branch review
+
+The meal migration's `scholink_insert_meal_once(jsonb)` RPC returns a boolean indicating whether a new row was inserted. A duplicate is intentionally handled with `ON CONFLICT DO NOTHING`, which returns `false`.
+
+However, `SupabaseCloudBackend.pushMealRecords()` invokes that RPC and discards its returned boolean. `SyncManager` then marks every meal in the submitted batch as synced whenever the RPC call itself returns successfully.
+
+Consequence: if two devices record the same student/meal/date concurrently, the server can accept the first and ignore the second as a uniqueness conflict, while the second device is still told its record synced. The duplicate is silently treated as success rather than surfaced as an idempotent replay or rejected duplicate. This undermines audit accuracy and reconciliation. Fix this before V1.0 pilot: define the expected behavior for same event ID retry versus distinct event IDs for the same student/meal/date; inspect the RPC result; only acknowledge records whose outcome is explicitly accepted; and surface duplicate conflict distinctly. Add a two-device PostgreSQL integration test that asserts exactly one canonical serving and verifies the second client receives the intended outcome.
+
+The latest meal-branch test `MultiDeviceOfflineDuplicateAuditTest` now asserts offline scans remain `POLICY_PENDING` and do not issue unapproved claims. This is a useful fail-closed test, but it does not test concurrent duplicate submissions against PostgreSQL or the boolean result/acknowledgement path described above.
+
+### Recommended dependency order
+
+1. Keep PR #96 and #97 open and unmerged while defects are fixed and validation is refreshed.
+2. Fix the meal RPC result handling and add server-backed concurrency/duplicate tests. Run the full CI suite on the actual latest meal branch head, not the older #2051 commit.
+3. Run combined integration validation with both branches present: debug/release compile, unit tests, migration replay, PostgreSQL integration, authenticated role-boundary tests, and Android 11 emulator install/launch. Resolve any overlap or migration ordering issue discovered.
+4. Complete physical Android 11 acceptance for Admin entitlement assignment, Meal Staff eligible/ineligible scans, fresh/stale offline snapshot behavior, online sync, and printing.
+5. Complete printer acceptance separately: CR80 dimensions, duplex alignment, photos, QR scan reliability, and no blank trailing page.
+6. Only after those gates pass, select the combined V1.0 baseline for V1.1 development. Do not use the separate release-readiness branch as a shortcut: it is diverged (37 commits ahead and 227 behind this integration base) and changes a broader set of app, workflow and migration files. It requires a dedicated review/rebase plan rather than direct adoption.
+
+No merge, branch retarget, migration execution, database write, deployment, or payment action was performed in this reconciliation pass.
