@@ -48,6 +48,7 @@ CREATE POLICY meal_entitlement_events_admin_read
   USING (private.is_active_staff(school_id, ARRAY['ADMIN']::text[]));
 
 CREATE OR REPLACE FUNCTION public.scholink_set_meal_eligibility(
+  p_school_id text,
   p_student_ids text[],
   p_meal_type text,
   p_is_eligible boolean,
@@ -71,16 +72,8 @@ BEGIN
     RAISE EXCEPTION 'Authentication required';
   END IF;
 
-  v_school_id := current_setting('request.jwt.claim.school_id', true);
-  -- School scope is taken from the authenticated staff membership, never a client parameter.
-  SELECT m.school_id INTO v_school_id
-  FROM public.staff_memberships m
-  WHERE m.user_id = v_actor
-    AND m.is_active = true
-    AND m.role = 'ADMIN'
-  ORDER BY m.school_id
-  LIMIT 1;
-
+  v_school_id := p_school_id;
+  -- The supplied tenant is accepted only after checking the authenticated membership.
   IF v_school_id IS NULL
      OR NOT private.is_active_staff(v_school_id, ARRAY['ADMIN']::text[]) THEN
     RAISE EXCEPTION 'Only an active school Administrator can change meal eligibility';
@@ -145,12 +138,12 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.scholink_set_meal_eligibility(text[], text, boolean, date, date)
+REVOKE ALL ON FUNCTION public.scholink_set_meal_eligibility(text, text[], text, boolean, date, date)
   FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.scholink_set_meal_eligibility(text[], text, boolean, date, date)
   TO authenticated;
 
-CREATE OR REPLACE FUNCTION public.scholink_get_meal_eligibility(p_student_id text)
+CREATE OR REPLACE FUNCTION public.scholink_get_meal_eligibility(p_school_id text, p_student_id text)
 RETURNS TABLE (
   meal_type text,
   is_eligible boolean,
@@ -165,13 +158,14 @@ SET search_path = ''
 AS $$
   SELECT e.meal_type, e.is_eligible, e.effective_from, e.effective_until, e.updated_at
   FROM public.meal_entitlements e
-  WHERE e.student_id = p_student_id
+  WHERE e.school_id = p_school_id
+    AND e.student_id = p_student_id
     AND private.is_active_staff(e.school_id, ARRAY['ADMIN','MEAL_STAFF']::text[])
     AND current_date >= e.effective_from
     AND (e.effective_until IS NULL OR current_date <= e.effective_until)
   ORDER BY e.meal_type;
 $$;
-REVOKE ALL ON FUNCTION public.scholink_get_meal_eligibility(text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.scholink_get_meal_eligibility(text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.scholink_get_meal_eligibility(text) TO authenticated;
 
 CREATE OR REPLACE FUNCTION private.reject_meal_entitlement_event_mutation()
