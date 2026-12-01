@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.StudentRepository
+import com.example.data.local.MealEligibilityEntity
 import com.example.data.auth.SupabaseClientFactory
 import com.example.data.auth.SupabaseStaffAuthenticator
 import com.example.model.AuthUser
@@ -129,6 +130,9 @@ class MainViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Synchronization state & freshness
+    val mealEligibility: StateFlow<List<MealEligibilityEntity>> = repository.mealEligibilityFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val syncInfo: StateFlow<SyncInfo> = repository.syncInfoFlow
         .stateIn(
             viewModelScope,
@@ -647,6 +651,47 @@ class MainViewModel(
 
     fun requireFinanceRole(actionName: String): Boolean {
         return requirePermission(StaffPermission.MANAGE_FEES, actionName)
+    }
+
+    fun refreshMealEligibility() {
+        val role = _currentUser.value?.role
+        if (role != UserRole.ADMINISTRATOR && role != UserRole.MEAL_SERVING_STAFF) {
+            _userFeedbackMessage.value = "Only Administrators and Meal Staff can view meal eligibility."
+            return
+        }
+        viewModelScope.launch {
+            val result = repository.refreshMealEligibility()
+            _userFeedbackMessage.value = if (result.isSuccess) {
+                "Meal eligibility refreshed from the school server."
+            } else {
+                "Could not refresh meal eligibility: ${result.exceptionOrNull()?.message ?: "connection error"}"
+            }
+        }
+    }
+
+    fun setMealEligibility(studentIds: List<String>, mealType: String, eligible: Boolean) {
+        if (_currentUser.value?.role != UserRole.ADMINISTRATOR) {
+            _userFeedbackMessage.value = "Only the Administrator can change meal eligibility."
+            return
+        }
+        if (studentIds.isEmpty()) {
+            _userFeedbackMessage.value = "Select at least one student."
+            return
+        }
+        if (mealType !in setOf("LUNCH", "DINNER")) {
+            _userFeedbackMessage.value = "V1 supports Lunch and Dinner only."
+            return
+        }
+        viewModelScope.launch {
+            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val result = repository.setMealEligibility(studentIds, mealType, eligible, today, null)
+            _userFeedbackMessage.value = if (result.isSuccess) {
+                val action = if (eligible) "granted" else "revoked"
+                "$action $mealType eligibility for ${studentIds.size} selected student(s)."
+            } else {
+                "Meal eligibility was not changed: ${result.exceptionOrNull()?.message ?: "server error"}"
+            }
+        }
     }
 
     fun updateFeeStatus(studentId: String, newStatus: FeeStatus, outstandingAmount: Double = 0.0) {
