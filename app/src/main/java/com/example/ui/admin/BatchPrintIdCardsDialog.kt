@@ -90,6 +90,26 @@ private fun printStudentCards(
         return
     }
 
+    val printableStudents = students.filter { student ->
+        cards.any { card ->
+            card.studentId == student.id &&
+                card.status.name == "ACTIVE" &&
+                card.qrPayload.startsWith("LTC:V2:")
+        }
+    }
+    if (printableStudents.isEmpty()) {
+        Toast.makeText(context, "No students have an active Scholink V2 ID card to print.", Toast.LENGTH_LONG).show()
+        return
+    }
+    val skippedCount = students.size - printableStudents.size
+    if (skippedCount > 0) {
+        Toast.makeText(
+            context,
+            "Printing ${printableStudents.size} active ID cards. Skipped $skippedCount without an active V2 card.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
     fun html(value: String): String = value
         .replace("&", "&amp;")
         .replace("<", "&lt;")
@@ -127,7 +147,7 @@ private fun printStudentCards(
     }
 
     val pages = buildString {
-        students.forEach { student ->
+        printableStudents.forEach { student ->
             // Only print an issued, active V2 credential. Legacy student QR strings and
             // fabricated card identifiers are not accepted by the production gate verifier.
             val card = cards.firstOrNull {
@@ -244,7 +264,7 @@ fun BatchPrintIdCardsDialog(
                         Column {
                             Text("Batch ID Card Print Studio", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                             Text(
-                                "${students.size} student badges formatted for print",
+                                "${students.size} students · ${students.count { student -> cards.any { it.studentId == student.id && it.status.name == "ACTIVE" && it.qrPayload.startsWith("LTC:V2:") } }} active V2 cards",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -260,14 +280,14 @@ fun BatchPrintIdCardsDialog(
                             onClick = {
                                 printStudentCards(context, students, cards)
                             },
-                            enabled = students.isNotEmpty(),
+                            enabled = students.any { student -> cards.any { it.studentId == student.id && it.status.name == "ACTIVE" && it.qrPayload.startsWith("LTC:V2:") } },
                             modifier = Modifier
                                 .padding(end = 8.dp)
                                 .testTag("button_print_all_badges")
                         ) {
                             Icon(imageVector = Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Print All (${students.size})")
+                            Text("Print Active Cards")
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -313,7 +333,7 @@ fun BatchPrintIdCardsDialog(
                         items = students,
                         key = { it.id }
                     ) { student ->
-                        val matchingCard = cards.firstOrNull { it.studentId == student.id }
+                        val matchingCard = cards.firstOrNull { it.studentId == student.id && it.status.name == "ACTIVE" && it.qrPayload.startsWith("LTC:V2:") }
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxWidth()
