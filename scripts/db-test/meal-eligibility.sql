@@ -135,7 +135,7 @@ SELECT public.scholink_set_meal_eligibility(
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000706', false);
 SET ROLE authenticated;
-DO $
+DO $retry$
 DECLARE duplicate_retry boolean;
 BEGIN
   duplicate_retry := public.scholink_insert_meal_once(
@@ -157,8 +157,8 @@ BEGIN
   IF duplicate_retry THEN
     RAISE EXCEPTION 'Previously accepted serving retry was not idempotent after revocation';
   END IF;
-END $;
-DO $
+END $retry$;
+DO $revoked$
 BEGIN
   BEGIN
     PERFORM public.scholink_insert_meal_once(
@@ -181,7 +181,7 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;
-END $$;
+END $revoked$;
 
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000705', false);
