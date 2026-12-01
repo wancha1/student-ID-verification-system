@@ -7,6 +7,7 @@ import com.example.data.local.AttendanceRecordEntity
 import com.example.data.local.CardEntity
 import com.example.data.local.ExamExceptionEntity
 import com.example.data.local.MealRecordEntity
+import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
 import com.example.model.FeeStatus
@@ -19,6 +20,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
@@ -302,6 +306,57 @@ class SupabaseCloudBackend(
                 }
             )
         }
+    }
+
+    override suspend fun fetchMealEligibility(): Result<List<MealEligibilityEntity>> = runCatching {
+        val role = activeRole()
+        if (role !in setOf("ADMIN", "MEAL_STAFF")) {
+            throw SecurityException("Only Administrators and Meal Staff can view meal eligibility.")
+        }
+        client.from("meal_entitlements").select {
+            filter { eq("school_id", schoolId) }
+        }.decodeList<MealEligibilityRow>().map { row ->
+            MealEligibilityEntity(
+                schoolId = row.schoolId,
+                studentId = row.studentId,
+                mealType = row.mealType,
+                isEligible = row.isEligible,
+                effectiveFrom = row.effectiveFrom,
+                effectiveUntil = row.effectiveUntil,
+                updatedBy = row.updatedBy,
+                updatedAt = row.updatedAt,
+                lastSyncedAt = System.currentTimeMillis()
+            )
+        }
+    }
+
+    override suspend fun setMealEligibility(
+        studentIds: List<String>,
+        mealType: String,
+        eligible: Boolean,
+        effectiveFrom: String,
+        effectiveUntil: String?
+    ): Result<Unit> = runCatching {
+        if (activeRole() != "ADMIN") {
+            throw SecurityException("Only an Administrator can change meal eligibility.")
+        }
+        if (studentIds.isEmpty() || studentIds.any { it.isBlank() } || studentIds.distinct().size != studentIds.size) {
+            throw IllegalArgumentException("Select one or more unique students.")
+        }
+        if (mealType !in setOf("LUNCH", "DINNER")) {
+            throw IllegalArgumentException("Only Lunch and Dinner are supported in V1.")
+        }
+        client.postgrest.rpc(
+            "scholink_set_meal_eligibility",
+            buildJsonObject {
+                put("p_school_id", schoolId)
+                put("p_student_ids", JsonArray(studentIds.map(::JsonPrimitive)))
+                put("p_meal_type", mealType)
+                put("p_is_eligible", eligible)
+                put("p_effective_from", effectiveFrom)
+                put("p_effective_until", effectiveUntil?.let(::JsonPrimitive) ?: JsonNull)
+            }
+        )
     }
 
     override suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<Unit> = runCatching {
@@ -618,6 +673,18 @@ class SupabaseCloudBackend(
             )
         }
     }
+
+    @Serializable
+    private data class MealEligibilityRow(
+        @SerialName("school_id") val schoolId: String,
+        @SerialName("student_id") val studentId: String,
+        @SerialName("meal_type") val mealType: String,
+        @SerialName("is_eligible") val isEligible: Boolean,
+        @SerialName("effective_from") val effectiveFrom: String,
+        @SerialName("effective_until") val effectiveUntil: String? = null,
+        @SerialName("updated_by") val updatedBy: String,
+        @SerialName("updated_at") val updatedAt: String
+    )
 
     @Serializable
     private data class MealRow(
