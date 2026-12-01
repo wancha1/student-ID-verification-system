@@ -616,6 +616,14 @@ private fun MealEligibilityDialog(
 ) {
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
     var selectedMealType by remember { mutableStateOf("LUNCH") }
+    var searchQuery by remember { mutableStateOf("") }
+    val visibleStudents = remember(students, searchQuery) {
+        val query = searchQuery.trim()
+        if (query.isEmpty()) students else students.filter { student ->
+            student.fullName.contains(query, ignoreCase = true) ||
+                student.studentNumber.contains(query, ignoreCase = true)
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Manage meal eligibility") },
@@ -632,9 +640,22 @@ private fun MealEligibilityDialog(
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onRefresh) { Text("Refresh") }
                 }
-                Text("${selectedIds.size} selected", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Find student") },
+                    placeholder = { Text("Name or admission number") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
+                )
+                Text(
+                    "${selectedIds.size} selected • ${visibleStudents.size} shown",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
                 LazyColumn(modifier = Modifier.heightIn(max = 340.dp)) {
-                    items(students, key = { it.id }) { student ->
+                    items(visibleStudents, key = { it.id }) { student ->
                         val current = entitlements.firstOrNull {
                             it.studentId == student.id && it.mealType == selectedMealType
                         }
