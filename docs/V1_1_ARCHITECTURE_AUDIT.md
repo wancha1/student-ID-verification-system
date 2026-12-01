@@ -43,12 +43,15 @@ Evidence:
 Findings:
 - `RoomStudentRepository` defaults its `RemoteCloudDataSource` constructor argument to `InMemoryCloudBackend()`.
 - The in-memory backend is explicitly described as a simulation/test backend.
-- The repository source alone does not prove which concrete remote implementation is injected by the production application composition root.
+- The production repository factory explicitly constructs `SupabaseCloudBackend(context.applicationContext)` and injects it into `RoomStudentRepository`.
+- `SupabaseCloudBackend` is documented as the only production cloud backend for LTC V1.
+- The in-memory backend remains the constructor default for isolated/test usage, so production wiring must remain explicit.
+- The Supabase backend defaults its `schoolId` to `LTC_SCHOOL_ID`; the current production composition therefore binds this build to LTC rather than offering a runtime multi-school tenant context.
+- Supabase requests apply explicit `school_id` filters and write school IDs into remote rows in the inspected adapter. RLS remains authoritative.
 
 Required follow-up:
-- Trace the complete production dependency graph from application startup through repository construction.
-- Prove that release builds cannot silently use the in-memory backend.
-- Add a fail-fast production configuration check and a test that asserts the release composition uses the intended authenticated remote implementation.
+- Add a regression test that asserts the production repository factory uses the authenticated Supabase backend and cannot silently fall back to the in-memory backend.
+- Design a server-derived tenant context for future multi-school use; do not simply expose a caller-controlled school ID selector.
 
 ### C. Synchronisation and conflict handling
 
@@ -97,6 +100,8 @@ Findings:
 - The role matrix identifies four V1 roles: Admin, Head Teacher, Gate Officer and Meal Staff.
 - The documentation correctly states that Supabase RLS and backend checks—not hidden UI controls—are the authoritative authorization boundary.
 - Membership is described as school/tenant-scoped and client-supplied role values are not trusted.
+- The inspected Supabase adapter explicitly scopes several reads and writes with the configured LTC `schoolId` and checks the active membership for that school.
+- The backend adapter contains role allowlists for different data paths; some paths reference legacy roles that the documented V1 Android allowlist does not enable. These boundaries need reconciliation rather than assumption.
 - This is a useful backend foundation. It is not proof that every table, RPC, Storage object, realtime channel, export and sync query has complete tenant isolation.
 
 Required follow-up:
