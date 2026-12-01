@@ -237,3 +237,47 @@ BEGIN
 END $$;
 
 SELECT 'PASS: Admin meal eligibility, role boundary, audit, and serving enforcement' AS result;
+
+-- Meal Staff may read entitlement and record a serving, but may not grant or revoke it.
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000706', false);
+SET ROLE authenticated;
+DO $meal_staff_write$
+BEGIN
+  BEGIN
+    PERFORM public.scholink_set_meal_eligibility(
+      'school-test', ARRAY['student-test-1']::text[], 'LUNCH', true, current_date, NULL
+    );
+    RAISE EXCEPTION 'Meal Staff unexpectedly changed meal eligibility';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'Meal Staff unexpectedly changed meal eligibility' THEN
+      RAISE;
+    END IF;
+    IF position('Administrator' in SQLERRM) = 0 THEN
+      RAISE;
+    END IF;
+  END;
+END $meal_staff_write$;
+
+-- Even an Administrator cannot use their role in one school to write another school's records.
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000701', false);
+SET ROLE authenticated;
+DO $cross_school$
+BEGIN
+  BEGIN
+    PERFORM public.scholink_set_meal_eligibility(
+      'different-school', ARRAY['student-test-1']::text[], 'DINNER', true, current_date, NULL
+    );
+    RAISE EXCEPTION 'Cross-school meal eligibility write unexpectedly succeeded';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'Cross-school meal eligibility write unexpectedly succeeded' THEN
+      RAISE;
+    END IF;
+    IF position('Administrator' in SQLERRM) = 0 THEN
+      RAISE;
+    END IF;
+  END;
+END $cross_school$;
+
+SELECT 'PASS: Meal Staff write denial and cross-school isolation' AS result;
