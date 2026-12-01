@@ -36,6 +36,8 @@ jobs:
           set -euo pipefail
           bash -n scripts/supabase-real-token-smoke.sh
           bash -n scripts/android-device-smoke.sh
+          bash -n scripts/tests/android-device-smoke-test.sh
+          bash scripts/tests/android-device-smoke-test.sh
           grep -Fqx '          script: bash scripts/android-device-smoke.sh' .github/workflows/ci.yml
       - name: Generate ephemeral debug keystore
         run: |
@@ -107,7 +109,8 @@ jobs:
           emulator-boot-timeout: 900
           # Limit emulator resource pressure on shared hosted runners and always start
           # from a clean userdata image; keep software rendering for TCG-only hosts.
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -memory 4096 -cores 2
+          ram-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 2
           # Avoid runner-side settings writes that previously triggered ADB broken-pipe errors.
           disable-animations: false
           # Keep this as one command: android-emulator-runner executes script
