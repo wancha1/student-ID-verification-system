@@ -32,7 +32,7 @@ case "$args" in
     [[ "${FAKE_EMULATOR_CONSOLE:-available}" == "available" ]] || exit 1
     echo test
     ;;
-  *"service check package"|"service check activity")
+  *"service check package" | *"service check activity")
     echo "Service found"
     ;;
   *"devices -l")
