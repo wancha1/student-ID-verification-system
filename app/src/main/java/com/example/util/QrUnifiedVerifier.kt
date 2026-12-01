@@ -245,11 +245,11 @@ object QrUnifiedVerifier {
                 val entitlement = database.mealEligibilityDao()
                     .getForStudent(SCHOLINK_LTC_SCHOOL_ID, student.id)
                     .firstOrNull { it.mealType == mealType.name }
-                val entitlementFresh = entitlement != null &&
-                    entitlement.lastSyncedAt <= now &&
-                    now - entitlement.lastSyncedAt <= MEAL_ENTITLEMENT_MAX_AGE_MS
-
-                if (!entitlementFresh) {
+                if (
+                    entitlement == null ||
+                    entitlement.lastSyncedAt > now ||
+                    now - entitlement.lastSyncedAt > MEAL_ENTITLEMENT_MAX_AGE_MS
+                ) {
                     return@withContext DepartmentVerificationResult.Success(
                         student = student,
                         card = card,
