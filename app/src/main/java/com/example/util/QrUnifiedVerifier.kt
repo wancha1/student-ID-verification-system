@@ -45,8 +45,23 @@ import java.util.UUID
  */
 object QrUnifiedVerifier {
 
-    private const val MEAL_ENTITLEMENT_MAX_AGE_MS = 15 * 60 * 1000L
+    internal const val MEAL_ENTITLEMENT_MAX_AGE_MS = 15 * 60 * 1000L
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+    internal fun isMealEntitlementSnapshotFresh(
+        entitlement: MealEligibilityEntity?,
+        now: Long,
+        maxAgeMs: Long = MEAL_ENTITLEMENT_MAX_AGE_MS
+    ): Boolean = entitlement != null &&
+        entitlement.lastSyncedAt <= now &&
+        now - entitlement.lastSyncedAt <= maxAgeMs
+
+    internal fun isMealEntitlementActiveOn(
+        entitlement: MealEligibilityEntity,
+        serviceDate: String
+    ): Boolean = entitlement.isEligible &&
+        entitlement.effectiveFrom <= serviceDate &&
+        (entitlement.effectiveUntil == null || entitlement.effectiveUntil >= serviceDate)
 
     suspend fun verifyAndProcessScan(
         rawQrCode: String,
@@ -245,11 +260,7 @@ object QrUnifiedVerifier {
                 val entitlement = database.mealEligibilityDao()
                     .getForStudent(SCHOLINK_LTC_SCHOOL_ID, student.id)
                     .firstOrNull { it.mealType == mealType.name }
-                if (
-                    entitlement == null ||
-                    entitlement.lastSyncedAt > now ||
-                    now - entitlement.lastSyncedAt > MEAL_ENTITLEMENT_MAX_AGE_MS
-                ) {
+                if (!isMealEntitlementSnapshotFresh(entitlement, now)) {
                     return@withContext DepartmentVerificationResult.Success(
                         student = student,
                         card = card,
@@ -265,9 +276,7 @@ object QrUnifiedVerifier {
                     )
                 }
 
-                val currentlyEligible = entitlement.isEligible &&
-                    entitlement.effectiveFrom <= today &&
-                    (entitlement.effectiveUntil == null || entitlement.effectiveUntil >= today)
+                val currentlyEligible = isMealEntitlementActiveOn(entitlement, today)
                 if (!currentlyEligible) {
                     return@withContext DepartmentVerificationResult.Success(
                         student = student,
