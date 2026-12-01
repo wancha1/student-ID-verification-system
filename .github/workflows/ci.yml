@@ -2,14 +2,14 @@ name: CI
 
 on:
   push:
-    branches: [main, "fix/**", "feat/**", "release/**", "security/**", "integration/**"]
+    branches: [main, "release/**", "integration/**"]
   pull_request:
     branches: [main, "fix/**", "feat/**", "release/**", "security/**", "integration/**"]
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -30,8 +30,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
-      - name: Validate Supabase real-token test script syntax
-        run: bash -n scripts/supabase-real-token-smoke.sh
+      - name: Validate CI smoke-test scripts and runner wiring
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/supabase-real-token-smoke.sh
+          bash -n scripts/android-device-smoke.sh
+          bash -n scripts/tests/android-device-smoke-test.sh
+          bash scripts/tests/android-device-smoke-test.sh
+          grep -Fqx '          script: bash scripts/android-device-smoke.sh' .github/workflows/ci.yml
       - name: Generate ephemeral debug keystore
         run: |
           keytool -genkeypair -v \
@@ -102,36 +109,13 @@ jobs:
           emulator-boot-timeout: 900
           # Limit emulator resource pressure on shared hosted runners and always start
           # from a clean userdata image; keep software rendering for TCG-only hosts.
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -memory 4096 -cores 2
+          ram-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 2
           # Avoid runner-side settings writes that previously triggered ADB broken-pipe errors.
           disable-animations: false
-          script: |
-            # The emulator runner executes this script with /bin/sh, not Bash.
-            set -eu
-            adb wait-for-device
-            consecutive_ready=0
-            for attempt in $(seq 1 36); do
-              if adb shell cmd package list packages >/dev/null 2>&1 \
-                && adb shell cmd activity get-current-user >/dev/null 2>&1; then
-                consecutive_ready=$((consecutive_ready + 1))
-                if [ "$consecutive_ready" -ge 6 ]; then
-                  break
-                fi
-              else
-                consecutive_ready=0
-              fi
-              sleep 5
-            done
-            if [ "$consecutive_ready" -lt 6 ]; then
-              echo "Android package/activity services did not stay healthy for 30 seconds after boot."
-              adb shell getprop sys.boot_completed || true
-              adb shell service list || true
-              adb logcat -d -t 1000 || true
-              exit 1
-            fi
-            adb shell service check package
-            adb shell service check activity
-            gradle --no-daemon connectedDebugAndroidTest
+          # Keep this as one command: android-emulator-runner executes script
+          # lines independently via /bin/sh, so multiline control flow is truncated.
+          script: bash scripts/android-device-smoke.sh
       - name: Upload debug APK
         # Preserve the compiled APK even if the emulator smoke test fails.
         if: always()
