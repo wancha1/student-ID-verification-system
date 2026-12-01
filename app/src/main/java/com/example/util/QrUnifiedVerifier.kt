@@ -6,6 +6,7 @@ import com.example.crypto.ValidityCheckResult
 import com.example.data.local.AppDatabase
 import com.example.data.local.AttendanceRecordEntity
 import com.example.data.local.MealRecordEntity
+import com.example.data.local.MealEligibilityEntity
 import com.example.data.sync.SCHOLINK_LTC_SCHOOL_ID
 import com.example.data.local.ScanLogEntity
 import com.example.data.sync.SyncManager
