@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin"
+
+cat > "$tmp/bin/adb" <<'ADB'
+#!/usr/bin/env bash
+set -euo pipefail
+args="$*"
+case "$args" in
+  *" get-state")
+    [[ "${FAKE_ADB_STATE:-device}" == "device" ]] || { echo "${FAKE_ADB_STATE:-offline}"; exit 1; }
+    echo device
+    ;;
+  *"getprop sys.boot_completed")
+    echo "${FAKE_BOOT_COMPLETED:-1}"
+    ;;
+  *"getprop ro.build.version.sdk")
+    echo "${FAKE_ANDROID_SDK:-30}"
+    ;;
+  *"cmd package list packages")
+    [[ "${FAKE_ADB_STATE:-device}" == "device" ]]
+    ;;
+  *"cmd activity get-current-user")
+    [[ "${FAKE_ADB_STATE:-device}" == "device" ]]
+    echo 0
+    ;;
+  *" emu avd name")
+    [[ "${FAKE_EMULATOR_CONSOLE:-available}" == "available" ]] || exit 1
+    echo test
+    ;;
+  *"service check package"|"service check activity")
+    echo "Service found"
+    ;;
+  *"devices -l")
+    echo "List of devices attached"
+    ;;
+  *"logcat -d -t 1000"|"shell service list"|"shell getprop sys.boot_completed"|"shell getprop ro.build.version.sdk")
+    ;;
+  *)
+    echo "Unexpected fake adb invocation: $args" >&2
+    exit 2
+    ;;
+esac
+ADB
+chmod +x "$tmp/bin/adb"
+
+cat > "$tmp/bin/gradle" <<'GRADLE'
+#!/usr/bin/env bash
+set -euo pipefail
+echo called >> "$FAKE_GRADLE_MARKER"
+GRADLE
+chmod +x "$tmp/bin/gradle"
+
+export PATH="$tmp/bin:$PATH"
+export ANDROID_SERIAL="emulator-5554"
+export ANDROID_SMOKE_READY_ATTEMPTS=6
+export ANDROID_SMOKE_READY_INTERVAL_SECONDS=0
+export FAKE_GRADLE_MARKER="$tmp/gradle-called"
+
+# Healthy API 30 emulator: six good probes, console preflight, then Gradle once.
+env FAKE_ADB_STATE=device FAKE_ANDROID_SDK=30 FAKE_EMULATOR_CONSOLE=available \
+  bash "$repo_root/scripts/android-device-smoke.sh" >/dev/null
+test "$(wc -l < "$FAKE_GRADLE_MARKER")" -eq 1
+
+# Offline emulator must fail before Gradle; it must not report a zero-test pass.
+rm -f "$FAKE_GRADLE_MARKER"
+if env FAKE_ADB_STATE=offline FAKE_ANDROID_SDK=30 FAKE_EMULATOR_CONSOLE=available \
+  bash "$repo_root/scripts/android-device-smoke.sh" >/dev/null 2>&1; then
+  echo "Expected offline emulator to fail readiness checks." >&2
+  exit 1
+fi
+test ! -e "$FAKE_GRADLE_MARKER"
+
+# API below the configured CI baseline must fail before Gradle.
+if env FAKE_ADB_STATE=device FAKE_ANDROID_SDK=1 FAKE_EMULATOR_CONSOLE=available \
+  bash "$repo_root/scripts/android-device-smoke.sh" >/dev/null 2>&1; then
+  echo "Expected API level below 30 to fail readiness checks." >&2
+  exit 1
+fi
+test ! -e "$FAKE_GRADLE_MARKER"
+
+# ADB shell readiness is insufficient if the emulator console is unavailable.
+if env FAKE_ADB_STATE=device FAKE_ANDROID_SDK=30 FAKE_EMULATOR_CONSOLE=offline \
+  bash "$repo_root/scripts/android-device-smoke.sh" >/dev/null 2>&1; then
+  echo "Expected unavailable emulator console to fail preflight." >&2
+  exit 1
+fi
+test ! -e "$FAKE_GRADLE_MARKER"
+
+echo "PASS: Android smoke preflight accepts a healthy API 30 emulator and blocks offline, low-API, and console-unavailable devices."
