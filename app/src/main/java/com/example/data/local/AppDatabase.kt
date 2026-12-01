@@ -17,7 +17,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PendingChangeEntity::class,
         MealRecordEntity::class,
         AttendanceRecordEntity::class,
-        ExamExceptionEntity::class
+        ExamExceptionEntity::class,
+        MealEligibilityEntity::class
     ],
     version = 9,
     exportSchema = false
