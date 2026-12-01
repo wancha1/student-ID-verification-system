@@ -4,6 +4,7 @@ import com.example.data.local.AttendanceRecordEntity
 import com.example.data.local.CardEntity
 import com.example.data.local.ExamExceptionEntity
 import com.example.data.local.MealRecordEntity
+import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
 import com.example.model.FeeStatus
@@ -26,6 +27,9 @@ interface RemoteCloudDataSource {
     suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit>
     suspend fun pushGateLogs(logs: List<ScanLogEntity>): Result<Unit>
     suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<Unit>
+    suspend fun fetchMealEligibility(): Result<List<MealEligibilityEntity>> = Result.success(emptyList())
+    suspend fun setMealEligibility(studentIds: List<String>, mealType: String, eligible: Boolean, effectiveFrom: String, effectiveUntil: String?): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Meal eligibility management is not supported by this backend."))
     suspend fun pushAttendanceRecords(attendance: List<AttendanceRecordEntity>): Result<Unit>
     suspend fun pushExamExceptions(exceptions: List<ExamExceptionEntity>): Result<Unit>
     /** Downloads all available cloud student photos for existing-device backfill. */
