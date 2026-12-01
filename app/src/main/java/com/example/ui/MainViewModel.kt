@@ -97,6 +97,9 @@ class MainViewModel(
                 if (staff != null && _currentUser.value == null) {
                     loginAs(staff.role, staff.displayName, staff.hasExplicitFinanceAccess)
                     syncInBackground()
+                    if (staff.role == UserRole.ADMINISTRATOR || staff.role == UserRole.MEAL_SERVING_STAFF) {
+                        refreshMealEligibility()
+                    }
                 }
             } catch (_: Exception) {
                 // Fail closed: network, configuration or membership errors never grant a role.
