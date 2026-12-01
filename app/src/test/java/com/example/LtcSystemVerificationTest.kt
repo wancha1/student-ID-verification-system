@@ -126,11 +126,11 @@ class LtcSystemVerificationTest {
     fun testQrCodeBitmapGenerationAndZXingDecodability() {
         val payload = QrCodeUtils.createPayload("LTC-2026-0042", "CRD-2026-0042-01")
 
-        // Generate QR code with centered high-contrast LTC monogram
+        // Generate the production QR code without a center overlay so the full signed payload remains scannable.
         val bitmap = QrCodeGenerator.generateQrBitmap(
             content = payload,
             size = 600,
-            addLtcLogo = true
+            addLtcLogo = false
         )
         assertNotNull("Generated QR bitmap must not be null", bitmap)
         assertEquals(600, bitmap!!.width)
