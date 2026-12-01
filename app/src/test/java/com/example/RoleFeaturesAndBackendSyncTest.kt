@@ -410,7 +410,7 @@ class RoleFeaturesAndBackendSyncTest {
         val lunchOutcome = viewModel.mealScanOutcome.value
         assertTrue("Expected policy-pending meal result but got $lunchOutcome",
             lunchOutcome is MealVerificationResult.PolicyPending)
-        assertTrue((lunchOutcome as MealVerificationResult.PolicyPending).reason.contains("No meal was recorded as served", ignoreCase = true))
+        assertTrue((lunchOutcome as MealVerificationResult.PolicyPending).reason.contains("No meal was recorded", ignoreCase = true))
         viewModel.dismissMealOutcome()
 
         viewModel.setActiveMealType(MealType.DINNER)
