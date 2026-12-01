@@ -28,6 +28,9 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SyncProblem
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -57,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.MealEligibilityEntity
 import com.example.model.AuthUser
 import com.example.model.FeeStatus
 import com.example.model.ScanLog
@@ -93,6 +97,9 @@ fun AdminDashboardScreen(
     onSelectStudent: (String) -> Unit,
     onQuickToggleFeeStatus: (studentId: String, currentStatus: FeeStatus) -> Unit,
     onAddStudent: (Student) -> Unit,
+    mealEligibility: List<MealEligibilityEntity> = emptyList(),
+    onRefreshMealEligibility: () -> Unit = {},
+    onSetMealEligibility: (studentIds: List<String>, mealType: String, eligible: Boolean) -> Unit = { _, _, _ -> },
     syncInfo: SyncInfo? = null,
     onTriggerSync: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -102,6 +109,7 @@ fun AdminDashboardScreen(
     val roleTheme = LocalRoleTheme.current
 
     var showAddStudentDialog by remember { mutableStateOf(false) }
+    var showMealEligibilityDialog by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -383,6 +391,35 @@ fun AdminDashboardScreen(
                 }
             }
 
+            if (user.role == UserRole.ADMINISTRATOR) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Meal eligibility", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Admin controls Lunch and Dinner access independently of fees.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(onClick = { showMealEligibilityDialog = true }) {
+                                Text("Manage")
+                            }
+                        }
+                    }
+                }
+            }
+
             // 6. Student Directory Rows
             if (filteredStudents.isEmpty()) {
                 item {
@@ -545,6 +582,18 @@ fun AdminDashboardScreen(
         }
     }
 
+    if (user.role == UserRole.ADMINISTRATOR && showMealEligibilityDialog) {
+        MealEligibilityDialog(
+            students = allStudents,
+            entitlements = mealEligibility,
+            onRefresh = onRefreshMealEligibility,
+            onDismiss = { showMealEligibilityDialog = false },
+            onApply = { studentIds, mealType, eligible ->
+                onSetMealEligibility(studentIds, mealType, eligible)
+            }
+        )
+    }
+
     if (user.role == UserRole.ADMINISTRATOR && showAddStudentDialog) {
         StudentFormDialog(
             initialStudent = null,
@@ -555,6 +604,85 @@ fun AdminDashboardScreen(
             }
         )
     }
+}
+
+@Composable
+private fun MealEligibilityDialog(
+    students: List<Student>,
+    entitlements: List<MealEligibilityEntity>,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit,
+    onApply: (List<String>, String, Boolean) -> Unit
+) {
+    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
+    var selectedMealType by remember { mutableStateOf("LUNCH") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Manage meal eligibility") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Select specific students, then grant or revoke one meal type. Nothing is assigned automatically.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(selected = selectedMealType == "LUNCH", onClick = { selectedMealType = "LUNCH" }, label = { Text("Lunch") })
+                    Spacer(Modifier.width(8.dp))
+                    FilterChip(selected = selectedMealType == "DINNER", onClick = { selectedMealType = "DINNER" }, label = { Text("Dinner") })
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onRefresh) { Text("Refresh") }
+                }
+                Text("${selectedIds.size} selected", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                LazyColumn(modifier = Modifier.heightIn(max = 340.dp)) {
+                    items(students, key = { it.id }) { student ->
+                        val current = entitlements.firstOrNull {
+                            it.studentId == student.id && it.mealType == selectedMealType
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                selectedIds = if (student.id in selectedIds) selectedIds - student.id else selectedIds + student.id
+                            }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = student.id in selectedIds,
+                                onCheckedChange = { checked ->
+                                    selectedIds = if (checked) selectedIds + student.id else selectedIds - student.id
+                                }
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(student.fullName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${student.studentNumber} • ${if (current?.isEligible == true) "Enabled" else "Not enabled"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(
+                    enabled = selectedIds.isNotEmpty(),
+                    onClick = {
+                        onApply(selectedIds.toList(), selectedMealType, false)
+                        onDismiss()
+                    }
+                ) { Text("Revoke") }
+                Button(
+                    enabled = selectedIds.isNotEmpty(),
+                    onClick = {
+                        onApply(selectedIds.toList(), selectedMealType, true)
+                        onDismiss()
+                    }
+                ) { Text("Grant") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @Composable
