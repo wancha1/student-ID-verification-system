@@ -6,6 +6,7 @@ import com.example.crypto.ValidityCheckResult
 import com.example.data.local.AppDatabase
 import com.example.data.local.AttendanceRecordEntity
 import com.example.data.local.MealRecordEntity
+import com.example.data.sync.SCHOLINK_LTC_SCHOOL_ID
 import com.example.data.local.ScanLogEntity
 import com.example.data.sync.SyncManager
 import com.example.model.AttendanceRecord
@@ -44,6 +45,7 @@ import java.util.UUID
  */
 object QrUnifiedVerifier {
 
+    private const val MEAL_ENTITLEMENT_MAX_AGE_MS = 15 * 60 * 1000L
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
     suspend fun verifyAndProcessScan(
@@ -223,20 +225,106 @@ object QrUnifiedVerifier {
             }
 
             ScanDepartment.MEALS -> {
-                // Meal entitlement is school policy. Do not infer it from boarding status,
-                // meal type or station naming before LTC approves and configures the rules.
+                val today = todayStr
+                if (!mealType.isEnabledForServing) {
+                    return@withContext DepartmentVerificationResult.Success(
+                        student = student,
+                        card = card,
+                        department = ScanDepartment.MEALS,
+                        isAllowed = false,
+                        statusHeadline = "MEAL TYPE NOT ENABLED",
+                        statusDetail = "V1 supports Lunch and Dinner only.",
+                        isOffline = isOffline,
+                        syncTimestamp = lastSync,
+                        mealType = mealType,
+                        mealStatus = MealServingStatus.POLICY_PENDING,
+                        isPolicyPending = true
+                    )
+                }
+
+                val entitlement = database.mealEligibilityDao()
+                    .getForStudent(SCHOLINK_LTC_SCHOOL_ID, student.id)
+                    .firstOrNull { it.mealType == mealType.name }
+                val entitlementFresh = entitlement != null &&
+                    entitlement.lastSyncedAt <= now &&
+                    now - entitlement.lastSyncedAt <= MEAL_ENTITLEMENT_MAX_AGE_MS
+
+                if (!entitlementFresh) {
+                    return@withContext DepartmentVerificationResult.Success(
+                        student = student,
+                        card = card,
+                        department = ScanDepartment.MEALS,
+                        isAllowed = false,
+                        statusHeadline = "MEAL ELIGIBILITY NOT VERIFIED",
+                        statusDetail = "No recent server-confirmed ${mealType.displayName} eligibility snapshot is available. Refresh eligibility before serving; offline or stale data cannot authorize a meal.",
+                        isOffline = isOffline,
+                        syncTimestamp = lastSync,
+                        mealType = mealType,
+                        mealStatus = MealServingStatus.POLICY_PENDING,
+                        isPolicyPending = true
+                    )
+                }
+
+                val currentlyEligible = entitlement.isEligible &&
+                    entitlement.effectiveFrom <= today &&
+                    (entitlement.effectiveUntil == null || entitlement.effectiveUntil >= today)
+                if (!currentlyEligible) {
+                    return@withContext DepartmentVerificationResult.Success(
+                        student = student,
+                        card = card,
+                        department = ScanDepartment.MEALS,
+                        isAllowed = false,
+                        statusHeadline = "NOT ELIGIBLE FOR ${mealType.displayName.uppercase(Locale.US)}",
+                        statusDetail = "An Administrator has not granted active ${mealType.displayName} eligibility for this student on $today.",
+                        isOffline = isOffline,
+                        syncTimestamp = lastSync,
+                        mealType = mealType,
+                        mealStatus = MealServingStatus.BLOCKED_NO_MEAL_CLEARANCE,
+                        isPolicyPending = false
+                    )
+                }
+
+                val previous = database.mealRecordDao().findServing(student.id, mealType.name, today)
+                if (previous != null) {
+                    return@withContext DepartmentVerificationResult.DuplicateAction(
+                        student = student,
+                        department = ScanDepartment.MEALS,
+                        message = "DUPLICATE SERVING: ${student.fullName} already has ${mealType.displayName} recorded for $today.",
+                        existingEventTimestamp = previous.timestamp
+                    )
+                }
+
+                val mealRecord = MealRecord(
+                    studentId = student.id,
+                    studentNumber = student.studentNumber,
+                    studentName = student.fullName,
+                    gradeClass = student.gradeClass,
+                    mealType = mealType,
+                    mealDate = today,
+                    timestamp = now,
+                    serverName = currentUser.name,
+                    status = MealServingStatus.SERVED,
+                    notes = if (isOffline) "Recorded offline; server entitlement revalidation pending sync." else "Recorded locally; server entitlement revalidation pending sync."
+                )
+                database.mealRecordDao().insertOrUpdate(MealRecordEntity.fromDomain(mealRecord, isSynced = false))
+                syncManager.notifyLocalLogAdded()
+
                 return@withContext DepartmentVerificationResult.Success(
                     student = student,
                     card = card,
                     department = ScanDepartment.MEALS,
-                    isAllowed = false,
-                    statusHeadline = "MEAL POLICY DECISION PENDING",
-                    statusDetail = "Identity and active card verified. No meal was recorded as served. Follow the school's approved manual procedure until meal eligibility rules are configured.",
+                    isAllowed = true,
+                    statusHeadline = "ELIGIBLE — SERVING RECORDED",
+                    statusDetail = if (isOffline) {
+                        "Cached eligibility is recent. This serving is saved offline and will be revalidated by the server when connectivity returns."
+                    } else {
+                        "Eligibility is current in the local snapshot. The server will revalidate entitlement during synchronization."
+                    },
                     isOffline = isOffline,
                     syncTimestamp = lastSync,
                     mealType = mealType,
-                    mealStatus = MealServingStatus.POLICY_PENDING,
-                    isPolicyPending = true
+                    mealStatus = MealServingStatus.SERVED,
+                    isPolicyPending = false
                 )
             }
 
