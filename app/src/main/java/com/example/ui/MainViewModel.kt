@@ -1106,19 +1106,9 @@ class MainViewModel(
                 if (syncInfo.value.isOnline) {
                     val refreshed = repository.refreshMealEligibility()
                     if (refreshed.isFailure) {
-                        _userFeedbackMessage.value =
-                            "Meal eligibility could not be refreshed. No serving was recorded."
-                        _mealScanOutcome.value = MealVerificationResult.PolicyPending(
-                            student = Student(
-                                id = "unverified",
-                                studentNumber = "",
-                                firstName = "Eligibility",
-                                lastName = "Unavailable",
-                                gradeClass = ""
-                            ),
-                            reason = "The school server could not confirm current meal eligibility."
-                        )
-                        return@launch
+                        // Discard stale authorization data; the shared verifier will fail closed.
+                        repository.database?.mealEligibilityDao()?.clearAll()
+                        _scanError.value = "Meal eligibility could not be refreshed. No serving can be authorized."
                     }
                 }
                 _selectedDepartment.value = ScanDepartment.MEALS
