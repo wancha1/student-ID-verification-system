@@ -33,6 +33,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun mealRecordDao(): MealRecordDao
     abstract fun attendanceRecordDao(): AttendanceRecordDao
     abstract fun examExceptionDao(): ExamExceptionDao
+    abstract fun mealEligibilityDao(): MealEligibilityDao
 
     companion object {
         @Volatile
@@ -217,7 +218,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java
             )
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .allowMainThreadQueries()
                 .build()
         }
