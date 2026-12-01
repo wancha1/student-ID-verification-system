@@ -196,3 +196,25 @@ data class ExamExceptionEntity(
         )
     }
 }
+
+
+/** Last server-confirmed entitlement snapshot; local rows are never treated as authority. */
+@Entity(
+    tableName = "meal_entitlements",
+    primaryKeys = ["schoolId", "studentId", "mealType"],
+    indices = [
+        Index(value = ["schoolId", "studentId"]),
+        Index(value = ["schoolId", "mealType"])
+    ]
+)
+data class MealEligibilityEntity(
+    val schoolId: String,
+    val studentId: String,
+    val mealType: String,
+    val isEligible: Boolean,
+    val effectiveFrom: String,
+    val effectiveUntil: String?,
+    val updatedBy: String,
+    val updatedAt: String,
+    val lastSyncedAt: Long
+)
