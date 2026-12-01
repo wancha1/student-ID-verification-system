@@ -1599,6 +1599,21 @@ class LtcSystemVerificationTest {
         examIndexCursor.close()
         assertTrue("Composite unique index on (studentId, examCode) must exist", examIndexList.contains("index_exam_exceptions_studentId_examCode"))
 
+        // 6b. Verify the V1 meal-eligibility snapshot table and its indexes exist after 8→9.
+        val entitlementColumns = mutableSetOf<String>()
+        val entitlementCursor = db.query("PRAGMA table_info(`meal_entitlements`)")
+        while (entitlementCursor.moveToNext()) entitlementColumns.add(entitlementCursor.getString(1))
+        entitlementCursor.close()
+        assertTrue("Meal eligibility snapshot table must exist after migration", entitlementColumns.containsAll(
+            setOf("schoolId", "studentId", "mealType", "isEligible", "effectiveFrom", "effectiveUntil", "updatedBy", "updatedAt", "lastSyncedAt")
+        ))
+        val entitlementIndexCursor = db.query("PRAGMA index_list(`meal_entitlements`)")
+        val entitlementIndexes = mutableSetOf<String>()
+        while (entitlementIndexCursor.moveToNext()) entitlementIndexes.add(entitlementIndexCursor.getString(1))
+        entitlementIndexCursor.close()
+        assertTrue("School/student lookup index must exist", entitlementIndexes.contains("index_meal_entitlements_schoolId_studentId"))
+        assertTrue("School/meal lookup index must exist", entitlementIndexes.contains("index_meal_entitlements_schoolId_mealType"))
+
         // 7. Test idempotent execution of MIGRATION DDL
         roomDb.openHelper.writableDatabase.execSQL("CREATE TABLE IF NOT EXISTS `pending_changes` (`changeId` TEXT PRIMARY KEY)")
         roomDb.openHelper.writableDatabase.execSQL("CREATE INDEX IF NOT EXISTS `index_pending_changes_status` ON `pending_changes` (`status`)")
