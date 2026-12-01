@@ -359,6 +359,7 @@ class SupabaseCloudBackend(
                 put("p_effective_until", effectiveUntil?.let(::JsonPrimitive) ?: JsonNull)
             }
         )
+        Unit
     }
 
     override suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<Unit> = runCatching {
