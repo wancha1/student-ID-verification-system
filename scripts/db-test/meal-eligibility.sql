@@ -94,7 +94,7 @@ BEGIN
     SELECT 1 FROM public.meals
     WHERE school_id = 'school-test'
       AND id = 'meal-eligible-lunch-001'
-      AND student_number = 'SYN-001'
+      AND student_number = 'SYN-001-UPDATED'
       AND student_name = 'Canonical Synthetic Student'
       AND grade_class = 'Senior 1-A'
       AND status = 'SERVED'
