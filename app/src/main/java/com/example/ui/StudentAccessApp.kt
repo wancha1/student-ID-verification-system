@@ -681,7 +681,9 @@ if (user.role == UserRole.ADMINISTRATOR) {
                             onExport = { format -> viewModel.exportDataset("REQUIREMENTS", format, context) },
                             readOnly = true
                         )
-                    } else if (showIssuerEnrollmentScreen) {\n                        IssuerEnrollmentScreen(userRole = user.role)\n                    } else if (showMealsScreen && user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                    } else if (showIssuerEnrollmentScreen) {
+                        IssuerEnrollmentScreen(userRole = user.role)
+                    } else if (showMealsScreen && user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
                         MealsMasterScreen(
                             user = user,
                             activeMealType = activeMealType,
