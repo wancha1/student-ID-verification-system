@@ -315,7 +315,7 @@ fun PrintableStudentIdCard(
 fun VisualQrMatrix(
     payload: String,
     modifier: Modifier = Modifier.fillMaxSize(),
-    addLtcLogo: Boolean = true
+    addLtcLogo: Boolean = false
 ) {
     val bitmap = remember(payload, addLtcLogo) {
         QrCodeGenerator.generateQrBitmap(
