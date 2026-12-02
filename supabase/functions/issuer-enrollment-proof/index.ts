@@ -49,7 +49,7 @@ Deno.serve(async (request: Request) => {
     const accessToken = authorization.slice("Bearer ".length).trim();
     if (!accessToken) return json({ error: "Authentication required" }, 401);
 
-    const publishableKey = requiredEnv("SUPABASE_PUBLISHABLE_KEY");
+    const publishableKey = Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? requiredEnv("SUPABASE_ANON_KEY");
     const serviceKey = requiredEnv("SUPABASE_SERVICE_ROLE_KEY");
     const baseUrl = requiredEnv("SUPABASE_URL").replace(/\/$/, "");
 
