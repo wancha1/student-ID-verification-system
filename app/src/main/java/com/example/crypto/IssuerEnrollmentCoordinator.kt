@@ -155,7 +155,7 @@ class IssuerEnrollmentCoordinator(context: Context) {
         val androidId = Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID)
             ?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Android could not provide a stable device identifier.")
-        val material = "SCHOLINK-DEVICE-V1|$androidId|\${appContext.packageName}"
+        val material = "SCHOLINK-DEVICE-V1|" + androidId + "|" + appContext.packageName
         return sha256Hex(material.toByteArray(Charsets.UTF_8))
     }
 
