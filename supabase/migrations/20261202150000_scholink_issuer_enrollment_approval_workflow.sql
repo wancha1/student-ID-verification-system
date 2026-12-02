@@ -197,7 +197,7 @@ BEGIN
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'Authentication is required' USING ERRCODE = '28000';
   END IF;
-  IF p_decision NOT IN ('APPROVE', 'REJECT') THEN
+  IF p_decision IS NULL OR p_decision NOT IN ('APPROVE', 'REJECT') THEN
     RAISE EXCEPTION 'Decision must be APPROVE or REJECT';
   END IF;
   IF p_decision = 'REJECT' AND length(btrim(coalesce(p_reason, ''))) < 10 THEN
