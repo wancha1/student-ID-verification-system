@@ -218,6 +218,9 @@ BEGIN
     RAISE EXCEPTION 'Challenge replay detected' USING ERRCODE = '23505';
   END IF;
 
+  -- Preserve the authenticated requester as the actor in the existing trusted_issuer_events trigger.
+  PERFORM set_config('request.jwt.claim.sub', p_actor_user_id::text, true);
+
   INSERT INTO public.trusted_issuers (
     school_id, key_id, public_key_base64, label, enrolled_at_ms, is_revoked
   ) VALUES (
