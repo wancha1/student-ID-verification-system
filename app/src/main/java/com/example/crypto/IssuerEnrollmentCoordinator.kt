@@ -147,6 +147,50 @@ class IssuerEnrollmentCoordinator(context: Context) {
         )
     }
 
+    suspend fun restoreTrustedIssuerSigner(schoolId: String): Boolean {
+        val signer = KeystoreIssuerManager.getSigner() ?: return false
+        val rows = JSONArray(get(
+            "/rest/v1/trusted_issuers?select=key_id,is_revoked" +
+                "&school_id=eq." + java.net.URLEncoder.encode(schoolId, "UTF-8") +
+                "&key_id=eq." + signer.keyId +
+                "&is_revoked=eq.false"
+        ))
+        val trusted = (0 until rows.length()).any { index ->
+            rows.optJSONObject(index)?.optString("key_id") == signer.keyId &&
+                rows.optJSONObject(index)?.optBoolean("is_revoked", true) == false
+        }
+        if (trusted) {
+            CardCryptoManager.setActiveSigner(signer)
+            return true
+        }
+        CardCryptoManager.clearIssuerPrivateKey()
+        return false
+    }
+
+    private suspend fun get(path: String): String = withContext(Dispatchers.IO) {
+        val accessToken = supabase.auth.currentSessionOrNull()?.accessToken
+            ?: throw SecurityException("A valid signed-in staff session is required.")
+        val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            setRequestProperty("apikey", publishableKey)
+            setRequestProperty("Authorization", "Bearer $accessToken")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) {
+                throw IllegalStateException("Trusted issuer lookup failed ($status): ${responseText.take(250)}")
+            }
+            responseText
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun activatePreviouslyEnrolledKeyAfterServerConfirmation(serverKeyId: String) {
         val signer = KeystoreIssuerManager.getSigner()
             ?: throw IllegalStateException("No issuer key exists in Android Keystore.")
