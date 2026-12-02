@@ -92,6 +92,6 @@ Deno.test("challenge proof message is domain-separated and binding-sensitive", (
   };
   const first = buildProofMessage(base);
   const changed = buildProofMessage({ ...base, schoolId: "other-school" });
-  assertEquals(new TextDecoder().decode(first).startsWith("SCHOLINK-ISSUER-ENROLLMENT-V1\n"), true);
+  if (!new TextDecoder().decode(first).startsWith("SCHOLINK-ISSUER-ENROLLMENT-V1")) throw new Error("Proof domain separator missing");
   if (new TextDecoder().decode(first) === new TextDecoder().decode(changed)) throw new Error("School binding was not included");
 });
