@@ -21,7 +21,95 @@ ALTER TABLE public.issuer_enrollment_requests
   ADD COLUMN requested_public_key_base64 text,
   ADD COLUMN requested_public_key_fingerprint_sha256 text
     CHECK (requested_public_key_fingerprint_sha256 IS NULL
-           OR requested_public_key_fingerprint_sha256 ~ '^[0-9a-f]{64}
+           OR requested_public_key_fingerprint_sha256 ~ '^[0-9a-f]{64}$');
+
+-- Replace the earlier three-argument request RPC. Approval must bind to the
+-- exact public key generated on the requesting device, not a key supplied later.
+DROP FUNCTION public.scholink_request_issuer_enrollment(text, text, text);
+
+CREATE OR REPLACE FUNCTION public.scholink_request_issuer_enrollment(
+  p_school_id text,
+  p_device_fingerprint_sha256 text,
+  p_device_label text,
+  p_public_key_base64 text
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_role text;
+  v_request_id uuid;
+  v_public_key_bytes bytea;
+  v_public_key_fingerprint text;
+BEGIN
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'Authentication is required' USING ERRCODE = '28000';
+  END IF;
+  IF p_device_fingerprint_sha256 !~ '^[0-9a-fA-F]{64}$' THEN
+    RAISE EXCEPTION 'Device fingerprint must be a SHA-256 hex digest';
+  END IF;
+  IF length(btrim(coalesce(p_device_label, ''))) NOT BETWEEN 1 AND 120 THEN
+    RAISE EXCEPTION 'Device label must contain 1 to 120 characters';
+  END IF;
+  IF p_public_key_base64 IS NULL OR length(p_public_key_base64) NOT BETWEEN 80 AND 1024 THEN
+    RAISE EXCEPTION 'A valid X.509 SPKI public key is required';
+  END IF;
+  BEGIN
+    v_public_key_bytes := decode(p_public_key_base64, 'base64');
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION 'Public key is not valid Base64';
+  END;
+  IF octet_length(v_public_key_bytes) NOT BETWEEN 64 AND 256 THEN
+    RAISE EXCEPTION 'Public key encoding has an invalid length';
+  END IF;
+  v_public_key_fingerprint := encode(extensions.digest(v_public_key_bytes, 'sha256'), 'hex');
+
+  IF NOT private.is_active_staff(p_school_id, ARRAY['ADMIN','HEAD_TEACHER']::text[]) THEN
+    RAISE EXCEPTION 'Only an active Admin or Head Teacher may request issuer enrollment'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT sm.role INTO v_role
+  FROM public.staff_memberships sm
+  WHERE sm.school_id = p_school_id
+    AND sm.user_id = v_actor
+    AND sm.is_active = true;
+
+  INSERT INTO public.issuer_enrollment_requests (
+    school_id, requester_user_id, requester_role,
+    device_fingerprint_sha256, device_label,
+    requested_public_key_base64, requested_public_key_fingerprint_sha256
+  ) VALUES (
+    p_school_id, v_actor, v_role,
+    lower(p_device_fingerprint_sha256), btrim(p_device_label),
+    p_public_key_base64, v_public_key_fingerprint
+  )
+  RETURNING request_id INTO v_request_id;
+
+  INSERT INTO public.issuer_enrollment_request_events (
+    request_id, school_id, event_type, actor_user_id, actor_role, metadata
+  ) VALUES (
+    v_request_id, p_school_id, 'REQUESTED', v_actor, v_role,
+    jsonb_build_object(
+      'device_fingerprint_sha256', lower(p_device_fingerprint_sha256),
+      'device_label', btrim(p_device_label),
+      'public_key_fingerprint_sha256', v_public_key_fingerprint
+    )
+  );
+
+  RETURN v_request_id;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.scholink_request_issuer_enrollment(text, text, text, text)
+  FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.scholink_request_issuer_enrollment(text, text, text, text)
+  TO authenticated;
+
+CREATE INDEX issuer_enrollment_challenges_request_idx
   ON public.issuer_enrollment_challenges(request_id, created_at DESC);
 CREATE INDEX issuer_enrollment_challenges_expiry_idx
   ON public.issuer_enrollment_challenges(expires_at)
