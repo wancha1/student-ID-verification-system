@@ -42,6 +42,7 @@ The Edge Function is configured for authenticated invocation. It independently v
 - Cryptographic vectors: `deno test --no-check supabase/functions/issuer-enrollment-proof/index_test.ts`
 - Canonical database replay: `supabase db reset --local`
 - Android: `gradle testDebugUnitTest assembleDebug`
+- Staging end-to-end: `node scripts/issuer-enrollment-staging-smoke.mjs` (requires the isolated Admin and Head Teacher CI credentials and the deployed staging migration/function). The script performs dual-role approval, proof completion, replay rejection, V2 QR signing/verification, and revokes its synthetic test key afterward.
 
 The tests cover valid DER signature verification, malformed/non-canonical DER, wrong-key signatures, expired challenges, consumed/replayed challenges, and challenge binding changes.
 
