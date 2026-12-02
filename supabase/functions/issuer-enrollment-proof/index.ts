@@ -5,7 +5,7 @@ import {
   decodeBase64UrlStrict,
   sha256Hex,
   verifyIssuerProof,
-} from "../_shared/issuer-proof.ts";
+} from "./issuer-proof.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
