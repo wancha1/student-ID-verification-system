@@ -409,8 +409,18 @@ fun MealsMasterScreen(
             onDismissScanOutcome()
             onOpenScanner()
         }
+        val matchedStudent = when (outcome) {
+            is MealVerificationResult.Success -> allStudents.firstOrNull {
+                it.id == outcome.record.studentId
+            }
+            is MealVerificationResult.BlockedDoubleServing -> outcome.student
+            is MealVerificationResult.BlockedNoClearance -> outcome.student
+            is MealVerificationResult.PolicyPending -> outcome.student
+            is MealVerificationResult.StudentNotFound -> null
+        }
         MealOutcomeDialog(
             outcome = outcome,
+            student = matchedStudent,
             onDismiss = {
                 onDismissScanOutcome()
                 onOpenScanner()
@@ -584,6 +594,7 @@ private fun MealRecordRow(
 @Composable
 private fun MealOutcomeDialog(
     outcome: MealVerificationResult,
+    student: Student?,
     onDismiss: () -> Unit
 ) {
     when (outcome) {
@@ -614,6 +625,17 @@ private fun MealOutcomeDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        if (student?.photoUrl?.isNotBlank() == true) {
+                            StudentAvatar(student = student, size = 88.dp)
+                            Spacer(Modifier.height(8.dp))
+                        } else {
+                            Text(
+                                text = "Photo unavailable",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
                         Text(
                             text = record.studentName,
                             style = MaterialTheme.typography.titleMedium,
