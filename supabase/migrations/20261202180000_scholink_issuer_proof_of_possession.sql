@@ -308,7 +308,7 @@ BEGIN
 
   IF EXISTS (
     SELECT 1 FROM public.trusted_issuers
-    WHERE school_id = v_request.school_id AND key_id = p_key_id
+    WHERE trusted_issuers.school_id = v_request.school_id AND trusted_issuers.key_id = p_key_id
   ) THEN
     RAISE EXCEPTION 'Issuer key already exists; key rotation requires a separate workflow'
       USING ERRCODE = '23505';
