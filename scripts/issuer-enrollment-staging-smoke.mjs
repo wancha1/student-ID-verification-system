@@ -26,7 +26,7 @@ async function request(path, token, method = "GET", body) {
     method,
     headers: {
       apikey: apiKey,
-      Authorization: "Bearer " + token,
+      ...(token ? { Authorization: "Bearer " + token } : {}),
       "Content-Type": "application/json",
       Accept: "application/json",
       ...(method === "PATCH" ? { Prefer: "return=representation" } : {}),
@@ -163,12 +163,12 @@ cardSigner.end();
 const cardSignature = cardSigner.sign(privateKey).toString("base64url");
 const qrPayload = "LTC:V2:" + keyId + ":" + cardId + ":" + validFrom + ":" + validUntil + ":" + cardSignature;
 const parts = qrPayload.split(":");
-if (parts.length !== 8 || parts[0] !== "LTC" || parts[1] !== "V2") {
+if (parts.length !== 7 || parts[0] !== "LTC" || parts[1] !== "V2") {
   throw new Error("Generated V2 QR payload does not match the card protocol.");
 }
 const parsedCanonical = "LTC-V2|" + parts[2] + "|" + parts[3] + "|" + parts[4] + "|" + parts[5];
 const parsedPublicKey = createPublicKey({ key: spki, format: "der", type: "spki" });
-if (!verify("sha256", Buffer.from(parsedCanonical, "utf8"), parsedPublicKey, Buffer.from(parts[7], "base64url"))) {
+if (!verify("sha256", Buffer.from(parsedCanonical, "utf8"), parsedPublicKey, Buffer.from(parts[6], "base64url"))) {
   throw new Error("Generated V2 card signature failed verifier-side verification.");
 }
 
