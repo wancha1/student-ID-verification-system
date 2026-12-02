@@ -222,6 +222,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261201000000_scholink_admin_meal_eligibility.sql
+      - name: Apply explicit meal sync outcome migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202070000_scholink_meal_sync_outcomes.sql
       - name: Verify Admin meal eligibility and serving boundaries
         env:
           PGPASSWORD: postgres
