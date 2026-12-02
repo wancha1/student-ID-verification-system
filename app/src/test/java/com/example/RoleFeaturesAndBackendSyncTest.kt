@@ -441,6 +441,9 @@ class RoleFeaturesAndBackendSyncTest {
         viewModel.revokeTrustedIssuer(testSigner.keyId)
         assertTrue("Admin UI must not locally revoke a trusted issuer", TrustedIssuerRegistry.isTrusted(testSigner.keyId))
 
+        // The shared fixture installs a software signer for earlier role tests.
+        // Remove it so this assertion tests the no-server-authorization state.
+        CardCryptoManager.clearIssuerPrivateKey()
         viewModel.setupAuthoritativeIssuerKey()
         assertFalse("Issuer signing must remain unavailable without server authorization",
             CardCryptoManager.hasIssuerPrivateKey())
