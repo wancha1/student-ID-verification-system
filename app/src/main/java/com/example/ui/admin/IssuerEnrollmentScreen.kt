@@ -147,7 +147,7 @@ fun IssuerEnrollmentScreen(
                     Button(
                         onClick = {
                             runAction {
-                                coordinator.decideEnrollmentRequest(requestId, "APPROVE", reason.ifBlank { null })
+                                coordinator.decideEnrollmentRequest(requestId, "APPROVE", reason.takeIf { it.isNotBlank() })
                                 "Request approved. The requesting device must complete proof-of-possession."
                             }
                         },
