@@ -75,7 +75,7 @@ Deno.serve(async (request: Request) => {
       return json({ error: "Challenge nonce, signature and public key are required" }, 400);
     }
 
-    const requestQuery = `/rest/v1/issuer_enrollment_requests?select=request_id,school_id,requester_user_id,requester_role,status,device_fingerprint_sha256,device_label,decided_at&request_id=eq.${encodeURIComponent(requestId)}&requester_user_id=eq.${encodeURIComponent(user.id)}`;
+    const requestQuery = `/rest/v1/issuer_enrollment_requests?select=request_id,school_id,requester_user_id,requester_role,status,device_fingerprint_sha256,device_label,decided_at,requested_public_key_base64,requested_public_key_fingerprint_sha256&request_id=eq.${encodeURIComponent(requestId)}&requester_user_id=eq.${encodeURIComponent(user.id)}`;
     const requestResponse = await supabaseFetch(requestQuery, serviceKey);
     if (!requestResponse.ok) return json({ error: "Could not validate issuer request" }, 502);
     const requests = await requestResponse.json();
@@ -108,6 +108,10 @@ Deno.serve(async (request: Request) => {
     }
     if (challenge.public_key_base64 !== publicKeyBase64) {
       return json({ error: "Public key differs from the challenged key" }, 400);
+    }
+    if (enrollment.requested_public_key_base64 !== publicKeyBase64 ||
+        enrollment.requested_public_key_fingerprint_sha256 !== challenge.public_key_fingerprint_sha256) {
+      return json({ error: "Public key does not match the key approved with this request" }, 403);
     }
 
     const spki = decodeBase64Strict(publicKeyBase64);
