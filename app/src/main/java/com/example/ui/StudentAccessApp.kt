@@ -675,7 +675,7 @@ if (user.role == UserRole.ADMINISTRATOR) {
                             onSelectMealType = { viewModel.setActiveMealType(it) },
                             onOpenScanner = { },
                             onDismissScanOutcome = { },
-                            onExport = { format -> viewModel.exportDataset("MEALS", format) },
+                            onExport = { format -> viewModel.exportDataset("MEALS", format, context) },
                             readOnly = true,
                             selectedMealsTab = "HISTORY"
                         )
