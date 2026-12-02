@@ -24,7 +24,7 @@ object QrCodeGenerator {
         size: Int = 600,
         foregroundColor: Int = Color.BLACK,
         backgroundColor: Int = Color.WHITE,
-        addLtcLogo: Boolean = true
+        addLtcLogo: Boolean = false
     ): Bitmap? {
         if (content.isBlank()) return null
         return try {

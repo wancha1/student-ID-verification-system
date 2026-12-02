@@ -772,7 +772,8 @@ fun StudentDetailScreen(
         DigitalIdCardDialog(
             student = student,
             card = activeCard,
-            onDismiss = { showDigitalCardDialog = false }
+            onDismiss = { showDigitalCardDialog = false },
+            onPrint = { printSingleStudentCard(context, student, activeCard) }
         )
     }
 
