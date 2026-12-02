@@ -1,4 +1,5 @@
 import {
+  asArrayBuffer,
   assertChallengeUsable,
   buildProofMessage,
   derEcdsaToP1363,
@@ -38,7 +39,7 @@ Deno.test("valid P-256 proof verifies with DER Android signature", async () => {
     expiresAtEpochSeconds: 1900000000,
   });
   const raw = new Uint8Array(await crypto.subtle.sign(
-    { name: "ECDSA", hash: "SHA-256" }, pair.privateKey, message,
+    { name: "ECDSA", hash: "SHA-256" }, pair.privateKey, asArrayBuffer(message),
   ));
   const der = p1363ToDer(raw);
   if (derEcdsaToP1363(der).length !== 64) throw new Error("P-256 signature must decode to 64 bytes");
@@ -64,7 +65,7 @@ Deno.test("signature from a different key is rejected", async () => {
   const wrong = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const spki = new Uint8Array(await crypto.subtle.exportKey("spki", good.publicKey));
   const message = new TextEncoder().encode("Scholink issuer enrollment proof test");
-  const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, wrong.privateKey, message));
+  const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, wrong.privateKey, asArrayBuffer(message)));
   if (await verifyIssuerProof({ spki, signatureDer: p1363ToDer(raw), message })) throw new Error("Wrong-key signature was accepted");
 });
 
