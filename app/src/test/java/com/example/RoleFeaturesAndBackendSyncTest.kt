@@ -429,7 +429,7 @@ class RoleFeaturesAndBackendSyncTest {
     }
     
     @Test
-    fun administratorIssuerLifecycleRemainsFailClosedWithoutServerAuthorization() {
+    fun administratorIssuerLifecycleRemainsFailClosedWithoutServerAuthorization() = runBlocking {
         viewModel.loginAs(UserRole.ADMINISTRATOR, "System Admin", hasFinancePermission = true)
 
         val unapprovedSigner = SoftwareCardSigner(TestCardCryptoHelper.generateKeyPair())
@@ -447,7 +447,13 @@ class RoleFeaturesAndBackendSyncTest {
         viewModel.setupAuthoritativeIssuerKey()
         assertFalse("Issuer signing must remain unavailable without server authorization",
             CardCryptoManager.hasIssuerPrivateKey())
-        assertTrue(viewModel.userFeedbackMessage.value.orEmpty().contains("disabled", ignoreCase = true))
+        waitUntil {
+            val feedback = viewModel.userFeedbackMessage.value.orEmpty()
+            feedback.contains("request submitted", ignoreCase = true) ||
+                feedback.contains("request failed", ignoreCase = true)
+        }
+        assertFalse("An enrollment request must not be reported as locally enabled",
+            viewModel.userFeedbackMessage.value.orEmpty().contains("signing enabled", ignoreCase = true))
     }
 
 }
