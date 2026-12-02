@@ -84,8 +84,14 @@ export function derEcdsaToP1363(der: Uint8Array): Uint8Array {
   return raw;
 }
 
+export function asArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", asArrayBuffer(bytes)));
   return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -96,7 +102,7 @@ export async function verifyIssuerProof(input: {
 }): Promise<boolean> {
   const key = await crypto.subtle.importKey(
     "spki",
-    input.spki,
+    asArrayBuffer(input.spki),
     { name: "ECDSA", namedCurve: "P-256" },
     false,
     ["verify"],
@@ -105,8 +111,8 @@ export async function verifyIssuerProof(input: {
   return await crypto.subtle.verify(
     { name: "ECDSA", hash: "SHA-256" },
     key,
-    signature,
-    input.message,
+    asArrayBuffer(signature),
+    asArrayBuffer(input.message),
   );
 }
 
