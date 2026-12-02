@@ -1,4 +1,3 @@
-import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   assertChallengeUsable,
   buildProofMessage,
@@ -42,8 +41,8 @@ Deno.test("valid P-256 proof verifies with DER Android signature", async () => {
     { name: "ECDSA", hash: "SHA-256" }, pair.privateKey, message,
   ));
   const der = p1363ToDer(raw);
-  assertEquals(derEcdsaToP1363(der).length, 64);
-  assert(await verifyIssuerProof({ spki, signatureDer: der, message }));
+  if (derEcdsaToP1363(der).length !== 64) throw new Error("P-256 signature must decode to 64 bytes");
+  if (!(await verifyIssuerProof({ spki, signatureDer: der, message }))) throw new Error("Valid proof did not verify");
 });
 
 Deno.test("malformed and non-canonical DER signatures are rejected", () => {
@@ -56,7 +55,7 @@ Deno.test("malformed and non-canonical DER signatures are rejected", () => {
   ]) {
     let threw = false;
     try { derEcdsaToP1363(malformed); } catch { threw = true; }
-    assert(threw);
+    if (!threw) throw new Error("Expected malformed/expired/replayed challenge to throw");
   }
 });
 
@@ -66,7 +65,7 @@ Deno.test("signature from a different key is rejected", async () => {
   const spki = new Uint8Array(await crypto.subtle.exportKey("spki", good.publicKey));
   const message = new TextEncoder().encode("Scholink issuer enrollment proof test");
   const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, wrong.privateKey, message));
-  assertEquals(await verifyIssuerProof({ spki, signatureDer: p1363ToDer(raw), message }), false);
+  if (await verifyIssuerProof({ spki, signatureDer: p1363ToDer(raw), message })) throw new Error("Wrong-key signature was accepted");
 });
 
 Deno.test("expired challenge is rejected", () => {
@@ -94,5 +93,5 @@ Deno.test("challenge proof message is domain-separated and binding-sensitive", (
   const first = buildProofMessage(base);
   const changed = buildProofMessage({ ...base, schoolId: "other-school" });
   assertEquals(new TextDecoder().decode(first).startsWith("SCHOLINK-ISSUER-ENROLLMENT-V1\n"), true);
-  assertEquals(new TextDecoder().decode(first) === new TextDecoder().decode(changed), false);
+  if (new TextDecoder().decode(first) === new TextDecoder().decode(changed)) throw new Error("School binding was not included");
 });
