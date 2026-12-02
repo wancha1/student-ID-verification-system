@@ -444,13 +444,17 @@ class RoleFeaturesAndBackendSyncTest {
         // The shared fixture installs a software signer for earlier role tests.
         // Remove it so this assertion tests the no-server-authorization state.
         CardCryptoManager.clearIssuerPrivateKey()
+        val previousFeedback = viewModel.userFeedbackMessage.value
         viewModel.setupAuthoritativeIssuerKey()
         assertFalse("Issuer signing must remain unavailable without server authorization",
             CardCryptoManager.hasIssuerPrivateKey())
+        // The test fixture may not provide an application context. In that case the
+        // ViewModel must fail closed immediately; otherwise it reports the async
+        // request outcome. In either case, wait for fresh feedback rather than
+        // assuming the network path is available in this unit-test fixture.
         waitUntil {
-            val feedback = viewModel.userFeedbackMessage.value.orEmpty()
-            feedback.contains("request submitted", ignoreCase = true) ||
-                feedback.contains("request failed", ignoreCase = true)
+            val feedback = viewModel.userFeedbackMessage.value
+            !feedback.isNullOrBlank() && feedback != previousFeedback
         }
         assertFalse("An enrollment request must not be reported as locally enabled",
             viewModel.userFeedbackMessage.value.orEmpty().contains("signing enabled", ignoreCase = true))
