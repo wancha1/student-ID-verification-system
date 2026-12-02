@@ -67,7 +67,7 @@ import kotlin.math.abs
 
 /**
  * High-fidelity Digital Student ID Card generator with authentic school branding,
- * security guilloche pattern, student avatar, barcode/QR visual, and metadata.
+ * security guilloche pattern, large verification QR, and student metadata.
  */
 @Composable
 fun PrintableStudentIdCard(
@@ -180,23 +180,7 @@ fun PrintableStudentIdCard(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Student Passport Avatar
-                        Box(
-                            modifier = Modifier
-                                .size(width = 82.dp, height = 102.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(2.dp, Color(0xFF1E3A8A), RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            StudentAvatar(
-                                student = student,
-                                size = 80.dp
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(10.dp))
-
-                        // Student Metadata
+                        // Student metadata uses the space previously reserved for a printed photo.
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = student.fullName.uppercase(),
@@ -233,7 +217,7 @@ fun PrintableStudentIdCard(
                         // Large Scannable QR Code with centered LTC monogram
                         Box(
                             modifier = Modifier
-                                .size(104.dp)
+                                .size(132.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color.White)
                                 .border(1.5.dp, Color(0xFFCBD5E1), RoundedCornerShape(8.dp))
