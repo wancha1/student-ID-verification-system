@@ -48,6 +48,25 @@ class IssuerEnrollmentCoordinator(context: Context) {
         return raw
     }
 
+    suspend fun decideEnrollmentRequest(requestId: String, decision: String, reason: String? = null) {
+        require(decision == "APPROVE" || decision == "REJECT") { "Decision must be APPROVE or REJECT." }
+        post(
+            "/rest/v1/rpc/scholink_decide_issuer_enrollment",
+            JSONObject()
+                .put("p_request_id", requestId)
+                .put("p_decision", decision)
+                .put("p_reason", reason)
+        )
+    }
+
+    suspend fun emergencyApproveEnrollmentRequest(requestId: String, reason: String) {
+        require(reason.trim().length >= 20) { "Emergency approval requires a reason of at least 20 characters." }
+        post(
+            "/rest/v1/rpc/scholink_emergency_approve_issuer_enrollment",
+            JSONObject().put("p_request_id", requestId).put("p_reason", reason.trim())
+        )
+    }
+
     suspend fun completeApprovedEnrollment(
         requestId: String,
         deviceLabel: String = "Scholink Authoritative Issuer",
