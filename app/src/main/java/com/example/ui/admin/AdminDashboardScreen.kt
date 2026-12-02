@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SyncProblem
@@ -93,6 +94,7 @@ fun AdminDashboardScreen(
     onSelectStudent: (String) -> Unit,
     onQuickToggleFeeStatus: (studentId: String, currentStatus: FeeStatus) -> Unit,
     onAddStudent: (Student) -> Unit,
+    onOpenMeals: () -> Unit = {},
     syncInfo: SyncInfo? = null,
     onTriggerSync: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -254,6 +256,24 @@ fun AdminDashboardScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    androidx.compose.material3.TextButton(
+                        onClick = onOpenMeals,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    ) {
+                        Icon(Icons.Default.Restaurant, contentDescription = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Meal history & serving reports")
                     }
                 }
             }

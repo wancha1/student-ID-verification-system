@@ -719,7 +719,8 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                             viewModel.selectStudentForDetail(studentId)
                                         },
                                         onQuickToggleFeeStatus = { _, _ -> },
-                                        onAddStudent = { }
+                                        onAddStudent = { },
+                                        onOpenMeals = { showMealsScreen = true }
                                     )
                                 } else {
                                     HeadTeacherDashboardScreen(
@@ -735,7 +736,21 @@ if (user.role == UserRole.ADMINISTRATOR) {
                             }
 
                             UserRole.ADMINISTRATOR -> {
-                                if (selectedStudentDetail != null) {
+                                if (showMealsScreen) {
+                                    MealsMasterScreen(
+                                        user = user,
+                                        activeMealType = activeMealType,
+                                        mealRecords = mealRecords,
+                                        mealScanOutcome = null,
+                                        allStudents = allStudents,
+                                        onSelectMealType = { viewModel.setActiveMealType(it) },
+                                        onOpenScanner = { },
+                                        onDismissScanOutcome = { },
+                                        onExport = { format -> viewModel.exportDataset("MEALS", format, context) },
+                                        readOnly = true,
+                                        selectedMealsTab = "HISTORY"
+                                    )
+                                } else if (selectedStudentDetail != null) {
                                     StudentDetailScreen(
                                         student = selectedStudentDetail!!,
                                         cards = selectedStudentCards,
