@@ -1,4 +1,6 @@
 -- Scholink issuer proof-of-possession and atomic trusted-key enrollment.
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 -- The challenge is short-lived, one-time, and bound to the approved request,
 -- school, device fingerprint, and SHA-256 fingerprint of the submitted SPKI key.
 
@@ -84,10 +86,10 @@ BEGIN
     RAISE EXCEPTION 'Issuer approval has expired; submit a new request';
   END IF;
 
-  v_nonce := gen_random_bytes(32);
+  v_nonce := extensions.gen_random_bytes(32);
   v_challenge_id := gen_random_uuid();
   v_expires_at := now() + interval '120 seconds';
-  v_key_fingerprint := encode(digest(v_public_key_bytes, 'sha256'), 'hex');
+  v_key_fingerprint := encode(extensions.digest(v_public_key_bytes, 'sha256'), 'hex');
 
   -- A fresh challenge invalidates all prior unconsumed challenges for this request.
   UPDATE public.issuer_enrollment_challenges
@@ -101,7 +103,7 @@ BEGIN
   ) VALUES (
     v_challenge_id, p_request_id, v_request.school_id,
     v_request.device_fingerprint_sha256, v_key_fingerprint,
-    p_public_key_base64, encode(digest(v_nonce, 'sha256'), 'hex'), v_expires_at
+    p_public_key_base64, encode(extensions.digest(v_nonce, 'sha256'), 'hex'), v_expires_at
   );
 
   RETURN QUERY SELECT
