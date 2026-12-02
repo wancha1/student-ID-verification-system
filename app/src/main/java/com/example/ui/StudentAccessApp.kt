@@ -68,12 +68,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.FeeStatus
+import com.example.util.CardCryptoManager
 import com.example.model.StaffPermission
 import com.example.model.UserRole
 import com.example.ui.admin.AdminDashboardScreen
 import com.example.ui.admin.BatchPrintIdCardsDialog
 import com.example.ui.admin.HeadTeacherDashboardScreen
 import com.example.ui.admin.IssuerEnrollmentScreen
+import com.example.crypto.IssuerEnrollmentCoordinator
 import com.example.ui.admin.StudentDetailScreen
 import com.example.ui.auth.SupabaseStaffLoginScreen
 import com.example.ui.attendance.AttendanceMasterScreen
@@ -149,6 +151,19 @@ fun StudentAccessApp(
 
     LaunchedEffect(Unit) {
         com.example.util.FeedbackHelper.playStartupSound(context)
+    }
+
+    // The app clears in-memory signing authority at process start. Restore it only
+    // after the signed-in leadership session confirms this exact key is still trusted.
+    LaunchedEffect(currentUser?.role) {
+        val role = currentUser?.role
+        if (role == UserRole.ADMINISTRATOR || role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+            runCatching {
+                IssuerEnrollmentCoordinator(context).restoreTrustedIssuerSigner("ltc_school_01")
+            }
+        } else {
+            CardCryptoManager.clearIssuerPrivateKey()
+        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
