@@ -50,30 +50,14 @@ RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000706', false);
 SET ROLE authenticated;
 
--- Meal Staff may record an eligible serving. First insert succeeds; retry is idempotent.
-SELECT public.scholink_insert_meal_once(
-  jsonb_build_object(
-    'school_id', 'school-test',
-    'id', 'meal-eligible-lunch-001',
-    'student_id', 'student-test-1',
-    'student_number', 'SYN-001',
-    'student_name', 'Synthetic Student',
-    'grade_class', 'Senior 1-A',
-    'meal_type', 'LUNCH',
-    'meal_date', current_date::text,
-    'status', 'SERVED',
-    'notes', '',
-    'serving_station', 'Test Kitchen',
-    'timestamp_ms', 1700000000000
-  )
-);
-DO $$
-DECLARE inserted_again boolean;
+-- Meal Staff may record an eligible serving. The RPC returns an explicit per-event result.
+DO $first_insert$
+DECLARE result_status text;
 BEGIN
-  inserted_again := public.scholink_insert_meal_once(
+  result_status := public.scholink_insert_meal_once(
     jsonb_build_object(
       'school_id', 'school-test',
-      'id', 'meal-eligible-lunch-retry',
+      'id', 'meal-eligible-lunch-001',
       'student_id', 'student-test-1',
       'student_number', 'SYN-001',
       'student_name', 'Synthetic Student',
@@ -83,13 +67,66 @@ BEGIN
       'status', 'SERVED',
       'notes', '',
       'serving_station', 'Test Kitchen',
+      'timestamp_ms', 1700000000000
+    )
+  );
+  IF result_status <> 'INSERTED' THEN
+    RAISE EXCEPTION 'Expected INSERTED, received %', result_status;
+  END IF;
+END $first_insert$;
+
+DO $same_event_retry$
+DECLARE result_status text;
+BEGIN
+  result_status := public.scholink_insert_meal_once(
+    jsonb_build_object(
+      'school_id', 'school-test',
+      'id', 'meal-eligible-lunch-001',
+      'student_id', 'student-test-1',
+      'student_number', 'SYN-001',
+      'student_name', 'Synthetic Student',
+      'grade_class', 'Senior 1-A',
+      'meal_type', 'LUNCH',
+      'meal_date', current_date::text,
+      'status', 'SERVED',
+      'notes', '',
+      'serving_station', 'Test Kitchen',
+      'timestamp_ms', 1700000000000
+    )
+  );
+  IF result_status <> 'ALREADY_ACCEPTED' THEN
+    RAISE EXCEPTION 'Expected ALREADY_ACCEPTED for same event ID, received %', result_status;
+  END IF;
+END $same_event_retry$;
+
+DO $different_event_conflict$
+DECLARE result_status text;
+BEGIN
+  result_status := public.scholink_insert_meal_once(
+    jsonb_build_object(
+      'school_id', 'school-test',
+      'id', 'meal-eligible-lunch-from-second-device',
+      'student_id', 'student-test-1',
+      'student_number', 'SYN-001',
+      'student_name', 'Synthetic Student',
+      'grade_class', 'Senior 1-A',
+      'meal_type', 'LUNCH',
+      'meal_date', current_date::text,
+      'status', 'SERVED',
+      'notes', '',
+      'serving_station', 'Second Device',
       'timestamp_ms', 1700000000001
     )
   );
-  IF inserted_again THEN
-    RAISE EXCEPTION 'Duplicate student/meal/date serving was inserted';
+  IF result_status <> 'DUPLICATE_CONFLICT' THEN
+    RAISE EXCEPTION 'Expected DUPLICATE_CONFLICT, received %', result_status;
   END IF;
-END $$;
+  IF (SELECT count(*) FROM public.meals
+      WHERE school_id = 'school-test' AND student_id = 'student-test-1'
+        AND meal_type = 'LUNCH' AND meal_date = current_date::text) <> 1 THEN
+    RAISE EXCEPTION 'Duplicate handling must retain exactly one canonical serving';
+  END IF;
+END $different_event_conflict$;
 
 -- Dinner is not granted by the Lunch decision and must be denied server-side.
 DO $$
@@ -136,12 +173,12 @@ RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000706', false);
 SET ROLE authenticated;
 DO $retry$
-DECLARE duplicate_retry boolean;
+DECLARE duplicate_retry text;
 BEGIN
   duplicate_retry := public.scholink_insert_meal_once(
     jsonb_build_object(
       'school_id', 'school-test',
-      'id', 'meal-eligible-lunch-retry-after-revocation',
+      'id', 'meal-eligible-lunch-001',
       'student_id', 'student-test-1',
       'student_number', 'SYN-001',
       'student_name', 'Synthetic Student',
@@ -151,11 +188,11 @@ BEGIN
       'status', 'SERVED',
       'notes', '',
       'serving_station', 'Test Kitchen',
-      'timestamp_ms', 1700000000004
+      'timestamp_ms', 1700000000000
     )
   );
-  IF duplicate_retry THEN
-    RAISE EXCEPTION 'Previously accepted serving retry was not idempotent after revocation';
+  IF duplicate_retry <> 'ALREADY_ACCEPTED' THEN
+    RAISE EXCEPTION 'Previously accepted serving retry after revocation must remain idempotent; received %', duplicate_retry;
   END IF;
 END $retry$;
 DO $revoked$

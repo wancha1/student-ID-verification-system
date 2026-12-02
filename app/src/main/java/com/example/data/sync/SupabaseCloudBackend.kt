@@ -362,19 +362,26 @@ class SupabaseCloudBackend(
         Unit
     }
 
-    override suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<Unit> = runCatching {
-        if (meals.isEmpty()) return@runCatching
+    override suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<List<MealRecordSyncOutcome>> = runCatching {
+        if (meals.isEmpty()) return@runCatching emptyList()
         if (activeRole() !in setOf("ADMIN", "MEAL_STAFF")) {
             throw SecurityException("Only meal staff can upload meal records.")
         }
-        meals.forEach { meal ->
+        meals.map { meal ->
             val row = MealRow.from(meal, schoolId)
-            client.postgrest.rpc(
+            val serverOutcome = client.postgrest.rpc(
                 "scholink_insert_meal_once",
                 buildJsonObject {
                     put("p_row", Json.encodeToJsonElement(MealRow.serializer(), row))
                 }
-            )
+            ).decodeAs<String>()
+            val status = when (serverOutcome.uppercase()) {
+                "INSERTED" -> MealRecordSyncStatus.INSERTED
+                "ALREADY_ACCEPTED" -> MealRecordSyncStatus.ALREADY_ACCEPTED
+                "DUPLICATE_CONFLICT" -> MealRecordSyncStatus.DUPLICATE_CONFLICT
+                else -> throw IllegalStateException("Unknown meal sync outcome from server: $serverOutcome")
+            }
+            MealRecordSyncOutcome(meal.id, status)
         }
     }
 

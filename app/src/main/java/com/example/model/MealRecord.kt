@@ -40,7 +40,9 @@ data class MealRecord(
     val timestamp: Long = System.currentTimeMillis(),
     val serverName: String = "Chef Jackson Omondi",
     val status: MealServingStatus = MealServingStatus.SERVED,
-    val notes: String = ""
+    val notes: String = "",
+    /** True when another device already recorded this student's meal for the same date. */
+    val syncConflict: Boolean = false
 )
 
 sealed class MealVerificationResult {

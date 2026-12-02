@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -30,7 +31,8 @@ data class MealRecordEntity(
     val serverName: String,
     val status: String,
     val notes: String = "",
-    val isSyncedToCloud: Boolean = false
+    val isSyncedToCloud: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val syncConflict: Boolean = false
 ) {
     fun toDomain(): MealRecord = MealRecord(
         id = id,
@@ -43,7 +45,8 @@ data class MealRecordEntity(
         timestamp = timestamp,
         serverName = serverName,
         status = try { MealServingStatus.valueOf(status) } catch (_: Exception) { MealServingStatus.SERVED },
-        notes = notes
+        notes = notes,
+        syncConflict = syncConflict
     )
 
     companion object {
@@ -59,7 +62,8 @@ data class MealRecordEntity(
             serverName = m.serverName,
             status = m.status.name,
             notes = m.notes,
-            isSyncedToCloud = isSynced
+            isSyncedToCloud = isSynced,
+            syncConflict = m.syncConflict
         )
     }
 }
