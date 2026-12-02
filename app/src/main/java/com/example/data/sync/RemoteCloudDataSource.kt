@@ -4,6 +4,7 @@ import com.example.data.local.AttendanceRecordEntity
 import com.example.data.local.CardEntity
 import com.example.data.local.ExamExceptionEntity
 import com.example.data.local.MealRecordEntity
+import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
 import com.example.model.FeeStatus
@@ -15,6 +16,13 @@ import kotlinx.coroutines.sync.withLock
  * Remote cloud backend abstraction (e.g. Firebase Firestore or remote school cluster).
  * Enables offline-first architecture to push logs and pull latest updates when online.
  */
+enum class MealRecordSyncStatus { INSERTED, ALREADY_ACCEPTED, DUPLICATE_CONFLICT }
+
+data class MealRecordSyncOutcome(
+    val recordId: String,
+    val status: MealRecordSyncStatus
+)
+
 interface RemoteCloudDataSource {
     suspend fun fetchStudentsUpdatedSince(timestamp: Long): Result<List<StudentEntity>>
     suspend fun fetchCardsUpdatedSince(timestamp: Long): Result<List<CardEntity>>
@@ -25,7 +33,10 @@ interface RemoteCloudDataSource {
     suspend fun pushStudentChanges(students: List<StudentEntity>): Result<Unit>
     suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit>
     suspend fun pushGateLogs(logs: List<ScanLogEntity>): Result<Unit>
-    suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<Unit>
+    suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<List<MealRecordSyncOutcome>>
+    suspend fun fetchMealEligibility(): Result<List<MealEligibilityEntity>> = Result.success(emptyList())
+    suspend fun setMealEligibility(studentIds: List<String>, mealType: String, eligible: Boolean, effectiveFrom: String, effectiveUntil: String?): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Meal eligibility management is not supported by this backend."))
     suspend fun pushAttendanceRecords(attendance: List<AttendanceRecordEntity>): Result<Unit>
     suspend fun pushExamExceptions(exceptions: List<ExamExceptionEntity>): Result<Unit>
     /** Downloads all available cloud student photos for existing-device backfill. */
@@ -120,14 +131,24 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
         Result.success(Unit)
     }
 
-    override suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<Unit> = mutex.withLock {
+    override suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<List<MealRecordSyncOutcome>> = mutex.withLock {
         delay(50)
-        meals.forEach { meal ->
-            if (remoteMealsList.none { it.id == meal.id }) {
-                remoteMealsList.add(meal.copy(isSyncedToCloud = true))
+        val outcomes = meals.map { meal ->
+            when {
+                remoteMealsList.any { it.id == meal.id } ->
+                    MealRecordSyncOutcome(meal.id, MealRecordSyncStatus.ALREADY_ACCEPTED)
+                remoteMealsList.any {
+                    it.studentId == meal.studentId &&
+                        it.mealType == meal.mealType &&
+                        it.mealDate == meal.mealDate
+                } -> MealRecordSyncOutcome(meal.id, MealRecordSyncStatus.DUPLICATE_CONFLICT)
+                else -> {
+                    remoteMealsList.add(meal.copy(isSyncedToCloud = true))
+                    MealRecordSyncOutcome(meal.id, MealRecordSyncStatus.INSERTED)
+                }
             }
         }
-        Result.success(Unit)
+        Result.success(outcomes)
     }
 
     override suspend fun pushAttendanceRecords(attendance: List<AttendanceRecordEntity>): Result<Unit> = mutex.withLock {

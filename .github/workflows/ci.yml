@@ -150,7 +150,7 @@ jobs:
         run: supabase init --force
       - name: Avoid shared-runner PostgreSQL port collisions
         run: |
-          sed -i '/^\[db\]/,/^\[/{s/^port = 54322$/port = 54342/; s/^shadow_port = 54320$/shadow_port = 54340/;}' supabase/config.toml
+          sed -i '/^\[db\]/,/^\[/{s/^port = 54322$/port = 55432/; s/^shadow_port = 54320$/shadow_port = 55430/;}' supabase/config.toml
           grep -A8 '^\[db\]' supabase/config.toml
       - name: Start disposable local Supabase stack
         run: supabase start
@@ -218,6 +218,22 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/security-coverage.sql
+      - name: Apply Admin meal eligibility migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261201000000_scholink_admin_meal_eligibility.sql
+      - name: Apply explicit meal sync outcome migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202070000_scholink_meal_sync_outcomes.sql
+      - name: Verify Admin meal eligibility and serving boundaries
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/meal-eligibility.sql
+      - name: Verify concurrent meal submissions are serialized
+        env:
+          PGPASSWORD: postgres
+        run: bash scripts/db-test/meal-sync-concurrency.sh
 
 
   supabase-authenticated-role-tests:
