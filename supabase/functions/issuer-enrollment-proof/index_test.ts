@@ -5,7 +5,7 @@ import {
   derEcdsaToP1363,
   sha256Hex,
   verifyIssuerProof,
-} from "../_shared/issuer-proof.ts";
+} from "./issuer-proof.ts";
 
 function derInteger(value: Uint8Array): Uint8Array {
   let v = value;
