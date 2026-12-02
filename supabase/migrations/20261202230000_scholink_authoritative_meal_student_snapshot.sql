@@ -68,15 +68,15 @@ BEGIN
     )
   );
 
-  -- Resolve the student's canonical details from this school and lock the
-  -- roster row against concurrent edits for the duration of this transaction.
+  -- Resolve canonical details through the roster's ordinary SELECT policy.
+  -- Meal Staff are intentionally read-only on student records; do not request
+  -- a row lock that would require the UPDATE policy they must not receive.
   SELECT s.student_number, s.name, s.grade_class
     INTO v_student_number, v_student_name, v_grade_class
   FROM public.students s
   WHERE s.school_id = v_school_id
     AND s.id = v_student_id
-    AND s.is_deleted = false
-  FOR SHARE;
+    AND s.is_deleted = false;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Student does not exist, is deleted, or belongs to another school'
