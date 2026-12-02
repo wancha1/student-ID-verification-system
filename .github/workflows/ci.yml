@@ -24,8 +24,10 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Type-check issuer proof Edge Function and tests
+        run: deno check supabase/functions/issuer-enrollment-proof/index.ts supabase/functions/issuer-enrollment-proof/index_test.ts
       - name: Run issuer proof cryptographic vectors
-        run: deno test --no-check supabase/functions/issuer-enrollment-proof/index_test.ts
+        run: deno test supabase/functions/issuer-enrollment-proof/index_test.ts
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
