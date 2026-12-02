@@ -21,6 +21,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Run issuer proof cryptographic vectors
+        run: deno test --no-check supabase/functions/issuer-enrollment-proof/index_test.ts
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
