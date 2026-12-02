@@ -25,12 +25,16 @@ class IssuerEnrollmentCoordinator(context: Context) {
     private val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
 
-    suspend fun requestEnrollment(schoolId: String, deviceLabel: String): String {
+    suspend fun requestEnrollment(
+        schoolId: String,
+        deviceLabel: String,
+        preferStrongBox: Boolean = true
+    ): String {
         require(schoolId.isNotBlank()) { "School ID is required." }
         // Generate the device key before the approval request so leadership approves
         // this exact public key; a different key cannot be substituted afterward.
         if (!KeystoreIssuerManager.hasIssuerKey()) {
-            KeystoreIssuerManager.generateIssuerKey()
+            KeystoreIssuerManager.generateIssuerKey(preferStrongBox = preferStrongBox)
         }
         val signer = KeystoreIssuerManager.getSigner()
             ?: throw IllegalStateException("The Android Keystore issuer key is unavailable.")
