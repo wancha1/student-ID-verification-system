@@ -260,6 +260,7 @@ jobs:
             && -n "${TEST_SENTINEL_MEAL_ID:-}" && -n "${TEST_SENTINEL_ATTENDANCE_EVENT_ID:-}" \
             && -n "${TEST_SENTINEL_EXAM_EVENT_ID:-}" ]]; then
             bash scripts/supabase-real-token-smoke.sh
+            node scripts/issuer-enrollment-staging-smoke.mjs
           else
             echo "::error::Release gate blocked: configure isolated staging Auth users and sentinel record IDs as repository secrets. Role-boundary tests must not silently skip."
             exit 1
