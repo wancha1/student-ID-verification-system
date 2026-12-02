@@ -9,6 +9,10 @@ SET ROLE authenticated;
 SELECT public.scholink_set_meal_eligibility(
   'school-test', ARRAY['student-test-1']::text[], 'LUNCH', true, current_date, NULL
 );
+-- Separate previous-day Dinner entitlement is used by the two-connection race test.
+SELECT public.scholink_set_meal_eligibility(
+  'school-test', ARRAY['student-test-1']::text[], 'DINNER', true, current_date - 1, NULL
+);
 
 DO $$
 BEGIN

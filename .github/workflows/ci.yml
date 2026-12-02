@@ -230,6 +230,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/meal-eligibility.sql
+      - name: Verify concurrent meal submissions are serialized
+        env:
+          PGPASSWORD: postgres
+        run: bash scripts/db-test/meal-sync-concurrency.sh
 
 
   supabase-authenticated-role-tests:
