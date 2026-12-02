@@ -71,13 +71,13 @@ Deno.test("signature from a different key is rejected", async () => {
 Deno.test("expired challenge is rejected", () => {
   let threw = false;
   try { assertChallengeUsable("2020-01-01T00:00:00.000Z", null, Date.now()); } catch { threw = true; }
-  assert(threw);
+  if (!threw) throw new Error("Expected expired or consumed challenge to be rejected");
 });
 
 Deno.test("consumed challenge replay is rejected", () => {
   let threw = false;
   try { assertChallengeUsable("2099-01-01T00:00:00.000Z", "2098-01-01T00:00:00.000Z"); } catch { threw = true; }
-  assert(threw);
+  if (!threw) throw new Error("Expected expired or consumed challenge to be rejected");
 });
 
 Deno.test("challenge proof message is domain-separated and binding-sensitive", () => {
