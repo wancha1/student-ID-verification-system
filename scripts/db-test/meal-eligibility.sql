@@ -54,6 +54,19 @@ SELECT set_config('test.staff_authorized', 'true', false);
 SELECT set_config('test.staff_role', 'MEAL_STAFF', false);
 SET ROLE authenticated;
 
+DO $roster_read$
+BEGIN
+  IF NOT private.is_active_staff('school-test', NULL::text[]) THEN
+    RAISE EXCEPTION 'Synthetic Meal Staff authorization fixture is not active';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.students
+    WHERE school_id = 'school-test' AND id = 'student-test-1' AND is_deleted = false
+  ) THEN
+    RAISE EXCEPTION 'Meal Staff cannot read the synthetic canonical student roster row';
+  END IF;
+END $roster_read$;
+
 -- Meal Staff may record an eligible serving. The RPC returns an explicit per-event result.
 DO $first_insert$
 DECLARE result_status text;
