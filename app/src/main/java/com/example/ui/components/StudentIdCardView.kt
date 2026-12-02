@@ -85,8 +85,12 @@ fun PrintableStudentIdCard(
     }
     val cardIdStr = card?.cardIdentifier ?: "UNISSUED-${student.studentNumber.removePrefix("LTC-").removePrefix("OAK-")}"
     val cardStatus = card?.status ?: CardStatus.DEACTIVATED
-    val effectiveQrPayload = remember(card?.qrPayload) {
-        card?.qrPayload?.takeIf { it.isNotBlank() }
+    // Match batch printing and gate verification: only active, issued V2 credentials
+    // may appear as scannable codes on a student ID.
+    val effectiveQrPayload = remember(card?.status, card?.qrPayload) {
+        card?.qrPayload?.takeIf {
+            card.status == CardStatus.ACTIVE && it.startsWith("LTC:V2:")
+        }
     }
 
     Card(
