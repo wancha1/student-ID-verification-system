@@ -1,0 +1,98 @@
+import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import {
+  assertChallengeUsable,
+  buildProofMessage,
+  derEcdsaToP1363,
+  sha256Hex,
+  verifyIssuerProof,
+} from "../_shared/issuer-proof.ts";
+
+function derInteger(value: Uint8Array): Uint8Array {
+  let v = value;
+  if ((v[0] & 0x80) !== 0) {
+    const prefixed = new Uint8Array(v.length + 1);
+    prefixed.set(v, 1);
+    v = prefixed;
+  }
+  return new Uint8Array([0x02, v.length, ...v]);
+}
+
+function p1363ToDer(raw: Uint8Array): Uint8Array {
+  const r = derInteger(raw.slice(0, 32));
+  const s = derInteger(raw.slice(32));
+  const body = new Uint8Array([...r, ...s]);
+  return new Uint8Array([0x30, body.length, ...body]);
+}
+
+Deno.test("valid P-256 proof verifies with DER Android signature", async () => {
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"],
+  );
+  const spki = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
+  const message = buildProofMessage({
+    challengeId: "00000000-0000-4000-8000-000000000001",
+    requestId: "00000000-0000-4000-8000-000000000002",
+    schoolId: "ltc_school_01",
+    deviceFingerprintSha256: "a".repeat(64),
+    publicKeyFingerprintSha256: await sha256Hex(spki),
+    nonceBase64: btoa("01234567890123456789012345678901"),
+    expiresAtEpochSeconds: 1900000000,
+  });
+  const raw = new Uint8Array(await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" }, pair.privateKey, message,
+  ));
+  const der = p1363ToDer(raw);
+  assertEquals(derEcdsaToP1363(der).length, 64);
+  assert(await verifyIssuerProof({ spki, signatureDer: der, message }));
+});
+
+Deno.test("malformed and non-canonical DER signatures are rejected", () => {
+  for (const malformed of [
+    new Uint8Array([]),
+    new Uint8Array([0x30, 0x00]),
+    new Uint8Array([0x30, 0x06, 0x02, 0x01, 0x00, 0x02, 0x01]),
+    new Uint8Array([0x30, 0x07, 0x02, 0x02, 0x00, 0x01, 0x02, 0x01, 0x01]),
+    new Uint8Array([0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, 0x00]),
+  ]) {
+    let threw = false;
+    try { derEcdsaToP1363(malformed); } catch { threw = true; }
+    assert(threw);
+  }
+});
+
+Deno.test("signature from a different key is rejected", async () => {
+  const good = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const wrong = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const spki = new Uint8Array(await crypto.subtle.exportKey("spki", good.publicKey));
+  const message = new TextEncoder().encode("Scholink issuer enrollment proof test");
+  const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, wrong.privateKey, message));
+  assertEquals(await verifyIssuerProof({ spki, signatureDer: p1363ToDer(raw), message }), false);
+});
+
+Deno.test("expired challenge is rejected", () => {
+  let threw = false;
+  try { assertChallengeUsable("2020-01-01T00:00:00.000Z", null, Date.now()); } catch { threw = true; }
+  assert(threw);
+});
+
+Deno.test("consumed challenge replay is rejected", () => {
+  let threw = false;
+  try { assertChallengeUsable("2099-01-01T00:00:00.000Z", "2098-01-01T00:00:00.000Z"); } catch { threw = true; }
+  assert(threw);
+});
+
+Deno.test("challenge proof message is domain-separated and binding-sensitive", () => {
+  const base = {
+    challengeId: "challenge",
+    requestId: "request",
+    schoolId: "school",
+    deviceFingerprintSha256: "a".repeat(64),
+    publicKeyFingerprintSha256: "b".repeat(64),
+    nonceBase64: "nonce",
+    expiresAtEpochSeconds: 1900000000,
+  };
+  const first = buildProofMessage(base);
+  const changed = buildProofMessage({ ...base, schoolId: "other-school" });
+  assertEquals(new TextDecoder().decode(first).startsWith("SCHOLINK-ISSUER-ENROLLMENT-V1\n"), true);
+  assertEquals(new TextDecoder().decode(first) === new TextDecoder().decode(changed), false);
+});
