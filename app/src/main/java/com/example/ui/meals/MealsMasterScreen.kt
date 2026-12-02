@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +81,7 @@ import com.example.util.ExportFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun MealsMasterScreen(
@@ -402,9 +404,17 @@ fun MealsMasterScreen(
     }
 
     mealScanOutcome?.let { outcome ->
+        LaunchedEffect(outcome) {
+            delay(10_000L)
+            onDismissScanOutcome()
+            onOpenScanner()
+        }
         MealOutcomeDialog(
             outcome = outcome,
-            onDismiss = onDismissScanOutcome
+            onDismiss = {
+                onDismissScanOutcome()
+                onOpenScanner()
+            }
         )
     }
 }
