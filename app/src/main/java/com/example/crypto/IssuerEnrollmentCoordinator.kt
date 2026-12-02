@@ -27,12 +27,21 @@ class IssuerEnrollmentCoordinator(context: Context) {
 
     suspend fun requestEnrollment(schoolId: String, deviceLabel: String): String {
         require(schoolId.isNotBlank()) { "School ID is required." }
+        // Generate the device key before the approval request so leadership approves
+        // this exact public key; a different key cannot be substituted afterward.
+        if (!KeystoreIssuerManager.hasIssuerKey()) {
+            KeystoreIssuerManager.generateIssuerKey()
+        }
+        val signer = KeystoreIssuerManager.getSigner()
+            ?: throw IllegalStateException("The Android Keystore issuer key is unavailable.")
+        val publicKeyBase64 = CardCryptoUtils.encodePublicKeyToBase64(signer.publicKey)
         val response = post(
             "/rest/v1/rpc/scholink_request_issuer_enrollment",
             JSONObject()
                 .put("p_school_id", schoolId)
                 .put("p_device_fingerprint_sha256", deviceFingerprintSha256())
                 .put("p_device_label", deviceLabel.take(120))
+                .put("p_public_key_base64", publicKeyBase64)
         )
         val raw = response.trim().removeSurrounding("\"", "\"")
         require(raw.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "The server did not return a valid issuer request ID." }
