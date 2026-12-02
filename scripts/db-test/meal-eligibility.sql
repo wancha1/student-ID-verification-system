@@ -9,10 +9,6 @@ SET ROLE authenticated;
 SELECT public.scholink_set_meal_eligibility(
   'school-test', ARRAY['student-test-1']::text[], 'LUNCH', true, current_date, NULL
 );
--- Separate previous-day Dinner entitlement is used by the two-connection race test.
-SELECT public.scholink_set_meal_eligibility(
-  'school-test', ARRAY['student-test-1']::text[], 'DINNER', true, current_date - 1, NULL
-);
 
 DO $$
 BEGIN
@@ -322,3 +318,13 @@ BEGIN
 END $cross_school$;
 
 SELECT 'PASS: Meal Staff write denial and cross-school isolation' AS result;
+
+-- Leave a separate previous-day Dinner entitlement for the two-connection race test.
+-- This is intentionally granted after the revocation assertions above.
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000701', false);
+SET ROLE authenticated;
+SELECT public.scholink_set_meal_eligibility(
+  'school-test', ARRAY['student-test-1']::text[], 'DINNER', true, current_date - 1, NULL
+);
+RESET ROLE;
