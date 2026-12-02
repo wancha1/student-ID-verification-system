@@ -321,7 +321,8 @@ fun SupabaseStaffLoginScreen(
                     ) {
                         TextButton(
                             onClick = { showRecoveryDialog = true },
-                            enabled = !isLoading
+                            enabled = !isLoading,
+                            colors = ButtonDefaults.textButtonColors(contentColor = champagne)
                         ) {
                             Text("Forgot password?")
                         }
