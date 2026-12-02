@@ -139,7 +139,7 @@ DECLARE
   v_expected_key_id text;
   v_enrolled_at_ms bigint;
 BEGIN
-  IF auth.role() <> 'service_role' THEN
+  IF current_setting('request.jwt.claim.role', true) IS DISTINCT FROM 'service_role' THEN
     RAISE EXCEPTION 'Service role required' USING ERRCODE = '42501';
   END IF;
   IF p_actor_user_id IS NULL OR p_nonce_sha256 !~ '^[0-9a-f]{64}$' THEN
