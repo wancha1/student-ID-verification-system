@@ -14,6 +14,8 @@ psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 
 BEGIN;
 SELECT set_config('test.use_membership_auth', 'true', true);
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000706', true);
+SELECT set_config('test.staff_authorized', 'true', true);
+SELECT set_config('test.staff_role', 'MEAL_STAFF', true);
 SET LOCAL ROLE authenticated;
 SELECT public.scholink_insert_meal_once(jsonb_build_object(
   'school_id', 'school-test',
@@ -58,6 +60,8 @@ fi
 SECOND_RESULT="$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -qAt -c "
 SELECT set_config('test.use_membership_auth', 'true', false);
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000706', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'MEAL_STAFF', false);
 SET ROLE authenticated;
 SELECT public.scholink_insert_meal_once(jsonb_build_object(
   'school_id', 'school-test',
