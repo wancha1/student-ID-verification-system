@@ -78,10 +78,13 @@ class IssuerEnrollmentCoordinator(context: Context) {
     ): IssuerEnrollmentResult {
         require(requestId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid issuer request ID." }
         if (!KeystoreIssuerManager.hasIssuerKey()) {
-            KeystoreIssuerManager.generateIssuerKey(preferStrongBox = preferStrongBox)
+            throw IllegalStateException(
+                "This device no longer has the key associated with the approved request. " +
+                    "Submit a new enrollment request from this device."
+            )
         }
         val signer = KeystoreIssuerManager.getSigner()
-            ?: throw IllegalStateException("The Android Keystore issuer key is unavailable.")
+            ?: throw IllegalStateException("The approved issuer key is unavailable in Android Keystore.")
         val publicKeyBase64 = CardCryptoUtils.encodePublicKeyToBase64(signer.publicKey)
 
         val challengeResponse = post(
@@ -154,7 +157,7 @@ class IssuerEnrollmentCoordinator(context: Context) {
         }
         val rows = try {
             JSONArray(get(
-                "/rest/v1/trusted_issuers?select=key_id,is_revoked" +
+                "/rest/v1/trusted_issuers?select=key_id,public_key_base64,is_revoked" +
                     "&school_id=eq." + java.net.URLEncoder.encode(schoolId, "UTF-8") +
                     "&key_id=eq." + signer.keyId +
                     "&is_revoked=eq.false"
@@ -163,9 +166,12 @@ class IssuerEnrollmentCoordinator(context: Context) {
             CardCryptoManager.clearIssuerPrivateKey()
             throw error
         }
+        val expectedPublicKey = CardCryptoUtils.encodePublicKeyToBase64(signer.publicKey)
         val trusted = (0 until rows.length()).any { index ->
-            rows.optJSONObject(index)?.optString("key_id") == signer.keyId &&
-                rows.optJSONObject(index)?.optBoolean("is_revoked", true) == false
+            val row = rows.optJSONObject(index)
+            row?.optString("key_id") == signer.keyId &&
+                row.optString("public_key_base64") == expectedPublicKey &&
+                row.optBoolean("is_revoked", true) == false
         }
         if (trusted) {
             CardCryptoManager.setActiveSigner(signer)
