@@ -4,7 +4,7 @@ This workflow completes the approval-to-trusted-key step. It does not make an is
 
 ## Protocol
 
-1. An active Admin or Head Teacher submits an issuer request through `scholink_request_issuer_enrollment`. The server stores a SHA-256 device fingerprint.
+1. Android creates or reuses its non-exportable Keystore key before the request. An active Admin or Head Teacher submits the request through `scholink_request_issuer_enrollment`; the server stores both the SHA-256 device fingerprint and the exact public key plus its SHA-256 fingerprint. Approval is therefore bound to that key.
 2. A different leadership role approves the request. The emergency single-Admin exception remains explicitly lower assurance.
 3. On the requesting device, `IssuerEnrollmentCoordinator` creates an ECDSA P-256 key in Android Keystore if no issuer alias exists. Existing aliases are never overwritten.
 4. The Android client submits the X.509 SubjectPublicKeyInfo public key to `scholink_issue_issuer_enrollment_challenge`.
@@ -24,7 +24,7 @@ This workflow completes the approval-to-trusted-key step. It does not make an is
 
 7. The `issuer-enrollment-proof` Edge Function validates the bearer token with Supabase Auth, re-checks the active staff membership and approved request, checks every challenge binding and expiry, then verifies ECDSA P-256 / SHA-256.
 8. Android JCA emits ASN.1 DER ECDSA signatures. The Edge Function strictly parses DER and converts the two 32-byte integers to WebCrypto's 64-byte P1363 `r || s` format.
-9. The Edge Function calls `scholink_complete_issuer_enrollment_proof` with its service-role credential. The SQL function locks the challenge and request, rechecks the nonce hash and all bindings, consumes the challenge, inserts the trusted issuer, updates the request to `ENROLLED`, and appends audit events in one transaction.
+9. The Edge Function calls `scholink_complete_issuer_enrollment_proof` with its service-role credential. Execution is restricted by PostgreSQL function ACLs to `service_role`; authenticated and anonymous roles have no execute privilege. The SQL function locks the challenge and request, rechecks the nonce hash and all bindings, consumes the challenge, inserts the trusted issuer, updates the request to `ENROLLED`, and appends audit events in one transaction.
 10. Android activates local card signing only after the server returns the same key ID as its Keystore signer.
 
 ## Edge Function secrets
