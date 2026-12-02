@@ -59,9 +59,9 @@ BEGIN
       'school_id', 'school-test',
       'id', 'meal-eligible-lunch-001',
       'student_id', 'student-test-1',
-      'student_number', 'SYN-001',
-      'student_name', 'Synthetic Student',
-      'grade_class', 'Senior 1-A',
+      'student_number', 'FORGED-999',
+      'student_name', 'Forged Student Name',
+      'grade_class', 'Forged Class',
       'meal_type', 'LUNCH',
       'meal_date', current_date::text,
       'status', 'SERVED',
@@ -72,6 +72,17 @@ BEGIN
   );
   IF result_status <> 'INSERTED' THEN
     RAISE EXCEPTION 'Expected INSERTED, received %', result_status;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.meals
+    WHERE school_id = 'school-test'
+      AND id = 'meal-eligible-lunch-001'
+      AND student_number = 'SYN-001'
+      AND student_name = 'Canonical Synthetic Student'
+      AND grade_class = 'Senior 1-A'
+      AND status = 'SERVED'
+  ) THEN
+    RAISE EXCEPTION 'Meal RPC trusted forged client student identity instead of canonical roster values';
   END IF;
 END $first_insert$;
 
