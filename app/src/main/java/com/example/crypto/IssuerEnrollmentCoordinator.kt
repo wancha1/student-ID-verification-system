@@ -148,13 +148,21 @@ class IssuerEnrollmentCoordinator(context: Context) {
     }
 
     suspend fun restoreTrustedIssuerSigner(schoolId: String): Boolean {
-        val signer = KeystoreIssuerManager.getSigner() ?: return false
-        val rows = JSONArray(get(
-            "/rest/v1/trusted_issuers?select=key_id,is_revoked" +
-                "&school_id=eq." + java.net.URLEncoder.encode(schoolId, "UTF-8") +
-                "&key_id=eq." + signer.keyId +
-                "&is_revoked=eq.false"
-        ))
+        val signer = KeystoreIssuerManager.getSigner() ?: run {
+            CardCryptoManager.clearIssuerPrivateKey()
+            return false
+        }
+        val rows = try {
+            JSONArray(get(
+                "/rest/v1/trusted_issuers?select=key_id,is_revoked" +
+                    "&school_id=eq." + java.net.URLEncoder.encode(schoolId, "UTF-8") +
+                    "&key_id=eq." + signer.keyId +
+                    "&is_revoked=eq.false"
+            ))
+        } catch (error: Exception) {
+            CardCryptoManager.clearIssuerPrivateKey()
+            throw error
+        }
         val trusted = (0 until rows.length()).any { index ->
             rows.optJSONObject(index)?.optString("key_id") == signer.keyId &&
                 rows.optJSONObject(index)?.optBoolean("is_revoked", true) == false
