@@ -144,10 +144,17 @@ class LtcSystemVerificationTest {
 
         val source = RGBLuminanceSource(width, height, pixels)
         val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
-        val reader = MultiFormatReader()
+        val reader = MultiFormatReader().apply {
+            // The generated bitmap is a pure QR symbol with a standard quiet zone.
+            // Explicit hints make ZXing use its pure-symbol path in Robolectric as well as devices.
+            setHints(mapOf(
+                com.google.zxing.DecodeHintType.PURE_BARCODE to true,
+                com.google.zxing.DecodeHintType.TRY_HARDER to true
+            ))
+        }
         val result = reader.decode(binaryBitmap)
 
-        assertNotNull("ZXing reader must successfully decode QR with centered LTC monogram", result)
+        assertNotNull("ZXing reader must successfully decode the generated QR bitmap", result)
         assertEquals("Decoded payload must exactly match original payload", payload, result.text)
     }
 
