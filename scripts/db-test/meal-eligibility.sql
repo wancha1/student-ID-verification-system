@@ -372,28 +372,53 @@ SELECT public.scholink_set_meal_eligibility(
 RESET ROLE;
 
 
--- M1: a non-canonical representation must not bypass the natural serving key.
+-- M1: two spellings of one calendar date must resolve to one serving key.
 SELECT set_config('test.use_membership_auth', 'true', false);
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000701', false);
 SELECT set_config('test.staff_authorized', 'true', false);
 SELECT set_config('test.staff_role', 'ADMIN', false);
 SET ROLE authenticated;
+SELECT public.scholink_set_meal_eligibility(
+  'school-test', ARRAY['student-test-1']::text[], 'LUNCH', true, date '2000-01-01', NULL
+);
+RESET ROLE;
+
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000706', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'MEAL_STAFF', false);
+SET ROLE authenticated;
 DO $normalized_duplicate$
 DECLARE
-  result_status text;
+  first_status text;
+  second_status text;
 BEGIN
-  result_status := public.scholink_insert_meal_once(jsonb_build_object(
+  first_status := public.scholink_insert_meal_once(jsonb_build_object(
     'school_id', 'school-test',
-    'id', 'meal-noncanonical-date-second-event',
+    'id', 'meal-date-normalization-first',
     'student_id', 'student-test-1',
     'meal_type', 'LUNCH',
-    'meal_date', to_char(current_date, 'YYYY-FMMM-FMDD'),
+    'meal_date', '2000-1-1',
     'status', 'SERVED',
     'serving_station', 'Date Normalization Test',
     'timestamp_ms', 1700000000099
   ));
-  IF result_status <> 'DUPLICATE_CONFLICT' THEN
-    RAISE EXCEPTION 'Non-canonical date representation bypassed duplicate protection: %', result_status;
+  second_status := public.scholink_insert_meal_once(jsonb_build_object(
+    'school_id', 'school-test',
+    'id', 'meal-date-normalization-second',
+    'student_id', 'student-test-1',
+    'meal_type', 'LUNCH',
+    'meal_date', '2000-01-01',
+    'status', 'SERVED',
+    'serving_station', 'Date Normalization Test',
+    'timestamp_ms', 1700000000100
+  ));
+  IF first_status <> 'INSERTED' OR second_status <> 'DUPLICATE_CONFLICT' THEN
+    RAISE EXCEPTION 'Expected INSERTED then DUPLICATE_CONFLICT; received % then %', first_status, second_status;
+  END IF;
+  IF (SELECT count(*) FROM public.meals
+      WHERE school_id = 'school-test' AND student_id = 'student-test-1'
+        AND meal_type = 'LUNCH' AND meal_date = '2000-01-01') <> 1 THEN
+    RAISE EXCEPTION 'Date normalization must persist one canonical serving';
   END IF;
 END $normalized_duplicate$;
 RESET ROLE;
@@ -408,8 +433,7 @@ BEGIN
     ) VALUES (
       'school-test', 'meal-direct-noncanonical-date', 'student-test-1',
       'SYN-001', 'Synthetic Student', 'Senior 1-A', 'DINNER',
-      to_char(current_date, 'YYYY-FMMM-FMDD'), 'SERVED', '',
-      'Date Constraint Test', 1700000000100
+      '2000-1-2', 'SERVED', '', 'Date Constraint Test', 1700000000101
     );
     RAISE EXCEPTION 'Non-canonical meal_date was accepted by the table constraint';
   EXCEPTION WHEN check_violation THEN
