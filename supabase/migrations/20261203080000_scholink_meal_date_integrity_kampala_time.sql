@@ -17,8 +17,8 @@ AS $$
   SELECT (p_instant AT TIME ZONE 'Africa/Kampala')::date;
 $$;
 
-REVOKE ALL ON FUNCTION private.scholink_local_date() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION private.scholink_local_date() TO authenticated;
+REVOKE ALL ON FUNCTION private.scholink_local_date(timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.scholink_local_date(timestamptz) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.scholink_insert_meal_once(p_row jsonb)
 RETURNS text
