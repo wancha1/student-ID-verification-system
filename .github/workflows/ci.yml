@@ -21,6 +21,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check issuer proof Edge Function and tests
+        run: deno check supabase/functions/issuer-enrollment-proof/index.ts supabase/functions/issuer-enrollment-proof/index_test.ts
+      - name: Run issuer proof cryptographic vectors
+        run: deno test supabase/functions/issuer-enrollment-proof/index_test.ts
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -226,6 +233,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202070000_scholink_meal_sync_outcomes.sql
+      - name: Apply authoritative meal student snapshot migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202230000_scholink_authoritative_meal_student_snapshot.sql
       - name: Verify Admin meal eligibility and serving boundaries
         env:
           PGPASSWORD: postgres
@@ -269,6 +280,7 @@ jobs:
             && -n "${TEST_SENTINEL_MEAL_ID:-}" && -n "${TEST_SENTINEL_ATTENDANCE_EVENT_ID:-}" \
             && -n "${TEST_SENTINEL_EXAM_EVENT_ID:-}" ]]; then
             bash scripts/supabase-real-token-smoke.sh
+            node scripts/issuer-enrollment-staging-smoke.mjs
           else
             echo "::error::Release gate blocked: configure isolated staging Auth users and sentinel record IDs as repository secrets. Role-boundary tests must not silently skip."
             exit 1

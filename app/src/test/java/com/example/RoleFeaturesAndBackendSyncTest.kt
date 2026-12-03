@@ -441,10 +441,15 @@ class RoleFeaturesAndBackendSyncTest {
         viewModel.revokeTrustedIssuer(testSigner.keyId)
         assertTrue("Admin UI must not locally revoke a trusted issuer", TrustedIssuerRegistry.isTrusted(testSigner.keyId))
 
-        viewModel.setupAuthoritativeIssuerKey()
-        assertFalse("Issuer signing must remain unavailable without server authorization",
+        // The fixture signer is test-only and must not be mistaken for a server-enrolled key.
+        CardCryptoManager.clearIssuerPrivateKey()
+        assertFalse("No issuer key should remain before enrollment is requested",
             CardCryptoManager.hasIssuerPrivateKey())
-        assertTrue(viewModel.userFeedbackMessage.value.orEmpty().contains("disabled", ignoreCase = true))
+
+        // Requesting enrollment is not approval and must never enable signing by itself.
+        viewModel.setupAuthoritativeIssuerKey()
+        assertFalse("Issuer signing must remain unavailable until server approval and proof-of-possession",
+            CardCryptoManager.hasIssuerPrivateKey())
     }
 
 }

@@ -3,6 +3,8 @@
 
 SELECT set_config('test.use_membership_auth', 'true', false);
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000701', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'ADMIN', false);
 SET ROLE authenticated;
 
 -- Admin explicitly grants Lunch to one selected student.
@@ -48,7 +50,22 @@ END $$;
 
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000706', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'MEAL_STAFF', false);
 SET ROLE authenticated;
+
+DO $roster_read$
+BEGIN
+  IF NOT private.is_active_staff('school-test', NULL::text[]) THEN
+    RAISE EXCEPTION 'Synthetic Meal Staff authorization fixture is not active';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.students
+    WHERE school_id = 'school-test' AND id = 'student-test-1' AND is_deleted = false
+  ) THEN
+    RAISE EXCEPTION 'Meal Staff cannot read the synthetic canonical student roster row';
+  END IF;
+END $roster_read$;
 
 -- Meal Staff may record an eligible serving. The RPC returns an explicit per-event result.
 DO $first_insert$
@@ -59,9 +76,9 @@ BEGIN
       'school_id', 'school-test',
       'id', 'meal-eligible-lunch-001',
       'student_id', 'student-test-1',
-      'student_number', 'SYN-001',
-      'student_name', 'Synthetic Student',
-      'grade_class', 'Senior 1-A',
+      'student_number', 'FORGED-999',
+      'student_name', 'Forged Student Name',
+      'grade_class', 'Forged Class',
       'meal_type', 'LUNCH',
       'meal_date', current_date::text,
       'status', 'SERVED',
@@ -72,6 +89,17 @@ BEGIN
   );
   IF result_status <> 'INSERTED' THEN
     RAISE EXCEPTION 'Expected INSERTED, received %', result_status;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.meals
+    WHERE school_id = 'school-test'
+      AND id = 'meal-eligible-lunch-001'
+      AND student_number = 'SYN-001-UPDATED'
+      AND student_name = 'Canonical Synthetic Student'
+      AND grade_class = 'Senior 1-A'
+      AND status = 'SERVED'
+  ) THEN
+    RAISE EXCEPTION 'Meal RPC trusted forged client student identity instead of canonical roster values';
   END IF;
 END $first_insert$;
 
@@ -156,6 +184,8 @@ END $$;
 
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000701', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'ADMIN', false);
 SET ROLE authenticated;
 
 -- Admin can revoke Dinner explicitly; the audit trail records the revocation.
@@ -171,6 +201,8 @@ SELECT public.scholink_set_meal_eligibility(
 
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000706', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'MEAL_STAFF', false);
 SET ROLE authenticated;
 DO $retry$
 DECLARE duplicate_retry text;
@@ -222,6 +254,8 @@ END $revoked$;
 
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000705', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'HEAD_TEACHER', false);
 SET ROLE authenticated;
 DO $$
 BEGIN
@@ -239,6 +273,8 @@ END $$;
 
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000703', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'GATE_OFFICER', false);
 SET ROLE authenticated;
 DO $$
 BEGIN
@@ -278,6 +314,8 @@ SELECT 'PASS: Admin meal eligibility, role boundary, audit, and serving enforcem
 -- Meal Staff may read entitlement and record a serving, but may not grant or revoke it.
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000706', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'MEAL_STAFF', false);
 SET ROLE authenticated;
 DO $meal_staff_write$
 BEGIN
@@ -299,6 +337,8 @@ END $meal_staff_write$;
 -- Even an Administrator cannot use their role in one school to write another school's records.
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000701', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'ADMIN', false);
 SET ROLE authenticated;
 DO $cross_school$
 BEGIN
@@ -323,6 +363,8 @@ SELECT 'PASS: Meal Staff write denial and cross-school isolation' AS result;
 -- This is intentionally granted after the revocation assertions above.
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000701', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'ADMIN', false);
 SET ROLE authenticated;
 SELECT public.scholink_set_meal_eligibility(
   'school-test', ARRAY['student-test-1']::text[], 'DINNER', true, current_date - 1, NULL
