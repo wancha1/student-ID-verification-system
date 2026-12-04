@@ -1,10 +1,5 @@
 package com.example.ui
 
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +24,6 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SupervisorAccount
 import androidx.compose.material.icons.filled.TableChart
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,9 +73,13 @@ import com.example.model.UserRole
 import com.example.ui.admin.AdminDashboardScreen
 import com.example.ui.admin.BatchPrintIdCardsDialog
 import com.example.ui.admin.HeadTeacherDashboardScreen
-import com.example.ui.admin.IssuerTrustDialog
 import com.example.ui.admin.StudentDetailScreen
 import com.example.ui.auth.SupabaseStaffLoginScreen
+import com.example.ui.attendance.AttendanceMasterScreen
+import com.example.ui.exeat.ExeatPassScreen
+import com.example.ui.exams.ExamExceptionReviewScreen
+import com.example.ui.notifications.GuardianAlertsScreen
+import com.example.ui.requirements.RequirementsMasterScreen
 import com.example.ui.components.MultiFormatExportDialog
 import com.example.ui.guard.GuardDashboardScreen
 import com.example.ui.guard.GuardScannerScreen
@@ -105,6 +103,14 @@ fun StudentAccessApp(
     val filteredStudents by viewModel.filteredStudents.collectAsStateWithLifecycle()
     val scanLogs by viewModel.scanLogs.collectAsStateWithLifecycle()
     val syncInfo by viewModel.syncInfo.collectAsStateWithLifecycle()
+    val guardianNotifications by viewModel.guardianNotifications.collectAsStateWithLifecycle()
+    val exeatPasses by viewModel.exeatPasses.collectAsStateWithLifecycle()
+    val attendanceRecords by viewModel.attendanceRecords.collectAsStateWithLifecycle()
+    val examExceptions by viewModel.examExceptions.collectAsStateWithLifecycle()
+    val selectedAttendanceSubject by viewModel.selectedAttendanceSubject.collectAsStateWithLifecycle()
+    val selectedAttendanceSession by viewModel.selectedAttendanceSession.collectAsStateWithLifecycle()
+    val requirementsList by viewModel.requirementsList.collectAsStateWithLifecycle()
+    val requirementsSearchQuery by viewModel.requirementsSearchQuery.collectAsStateWithLifecycle()
 
     val activeScanResult by viewModel.activeScanResult.collectAsStateWithLifecycle()
     val activeScannedStudent by viewModel.currentScannedStudent.collectAsStateWithLifecycle()
@@ -120,17 +126,17 @@ fun StudentAccessApp(
     val mealRecords by viewModel.mealRecords.collectAsStateWithLifecycle()
     val mealScanOutcome by viewModel.mealScanOutcome.collectAsStateWithLifecycle()
     val isMealScannerOpen by viewModel.isMealScannerOpen.collectAsStateWithLifecycle()
-    val hasIssuerSigningKey by viewModel.hasIssuerSigningKey.collectAsStateWithLifecycle()
-    val activeIssuerKeyId by viewModel.activeIssuerKeyId.collectAsStateWithLifecycle()
-    val activeIssuerPublicKeyBase64 by viewModel.activeIssuerPublicKeyBase64.collectAsStateWithLifecycle()
-    val trustedIssuers by viewModel.trustedIssuers.collectAsStateWithLifecycle()
 
     var showLogsScreen by remember { mutableStateOf(false) }
+    var showGuardianAlertsScreen by remember { mutableStateOf(false) }
+    var showExeatScreen by remember { mutableStateOf(false) }
+    var showAttendanceScreen by remember { mutableStateOf(false) }
+    var showExamExceptionsScreen by remember { mutableStateOf(false) }
+    var showRequirementsScreen by remember { mutableStateOf(false) }
     var showMealsScreen by remember { mutableStateOf(false) }
     var showHeadStudentsScreen by remember { mutableStateOf(false) }
     var mealsTab by remember { mutableStateOf("SERVE") }
     var showBatchPrintDialog by remember { mutableStateOf(false) }
-    var showIssuerTrustDialog by remember { mutableStateOf(false) }
     var showOptionsMenu by remember { mutableStateOf(false) }
     var showAllExportsDialog by remember { mutableStateOf(false) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
@@ -138,6 +144,10 @@ fun StudentAccessApp(
 
     val isAnyScannerOpen = isScannerOpen || isMealScannerOpen
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        com.example.util.FeedbackHelper.playStartupSound(context)
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context, viewModel) {
@@ -149,48 +159,6 @@ fun StudentAccessApp(
         lifecycleOwner.lifecycle.addObserver(observer)
         viewModel.restoreSupabaseSession(context)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    DisposableEffect(context, viewModel) {
-        val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        if (cm == null) {
-            onDispose { }
-        } else {
-            val isCurrentlyConnected = runCatching {
-                val activeNetwork = cm.activeNetwork
-                val caps = activeNetwork?.let { cm.getNetworkCapabilities(it) }
-                caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-            }.getOrDefault(true)
-            viewModel.onSystemNetworkChanged(isCurrentlyConnected)
-
-            val callback = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    viewModel.onSystemNetworkChanged(true)
-                }
-
-                override fun onLost(network: Network) {
-                    val stillConnected = runCatching {
-                        val active = cm.activeNetwork
-                        val caps = active?.let { cm.getNetworkCapabilities(it) }
-                        caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-                    }.getOrDefault(false)
-                    viewModel.onSystemNetworkChanged(stillConnected)
-                }
-            }
-            val registered = runCatching {
-                val request = NetworkRequest.Builder()
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    .build()
-                cm.registerNetworkCallback(request, callback)
-                true
-            }.getOrDefault(false)
-
-            onDispose {
-                if (registered) {
-                    runCatching { cm.unregisterNetworkCallback(callback) }
-                }
-            }
-        }
     }
 
     LaunchedEffect(userFeedbackMessage) {
@@ -210,6 +178,7 @@ fun StudentAccessApp(
                 onAuthenticated = { role, name, hasFinance ->
                     showLogsScreen = false
                     showMealsScreen = false
+                    showExamExceptionsScreen = false
                     showHeadStudentsScreen = false
                     mealsTab = "SERVE"
                     viewModel.loginAs(role, name, hasFinance)
@@ -220,13 +189,19 @@ fun StudentAccessApp(
         } else {
             val roleTheme = LocalRoleTheme.current
             val roleColor = roleTheme.primaryColor
-            val isSubScreenOpen = isAnyScannerOpen || showLogsScreen || showMealsScreen || (selectedStudentDetail != null)
+            val isSubScreenOpen = isAnyScannerOpen || showLogsScreen || showGuardianAlertsScreen ||
+                showExeatScreen || showAttendanceScreen || showRequirementsScreen ||
+                showMealsScreen || showExamExceptionsScreen || (selectedStudentDetail != null)
 
             BackHandler(enabled = showSignOutConfirm) { showSignOutConfirm = false }
-            BackHandler(enabled = showIssuerTrustDialog) { showIssuerTrustDialog = false }
             BackHandler(enabled = showBatchPrintDialog) { showBatchPrintDialog = false }
             BackHandler(enabled = showAllExportsDialog) { showAllExportsDialog = false }
             BackHandler(enabled = showLogsScreen) { showLogsScreen = false }
+            BackHandler(enabled = showGuardianAlertsScreen) { showGuardianAlertsScreen = false }
+            BackHandler(enabled = showExeatScreen) { showExeatScreen = false }
+            BackHandler(enabled = showAttendanceScreen) { showAttendanceScreen = false }
+            BackHandler(enabled = showExamExceptionsScreen) { showExamExceptionsScreen = false }
+            BackHandler(enabled = showRequirementsScreen) { showRequirementsScreen = false }
             BackHandler(enabled = showMealsScreen) { showMealsScreen = false }
             BackHandler(enabled = showHeadStudentsScreen && selectedStudentDetail == null) { showHeadStudentsScreen = false }
             BackHandler(enabled = selectedStudentDetail != null) { viewModel.selectStudentForDetail(null) }
@@ -329,7 +304,101 @@ fun StudentAccessApp(
                                             )
                                         }
 
-                                        if (user.role == UserRole.ADMINISTRATOR) {
+                                        if (user.role == UserRole.ADMINISTRATOR || user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                                            DropdownMenuItem(
+                                                text = { Text("Guardian WhatsApp Alerts") },
+                                                leadingIcon = { Icon(Icons.Default.History, contentDescription = null) },
+                                                onClick = {
+                                                    showGuardianAlertsScreen = true
+                                                    showExeatScreen = false
+                                                    showAttendanceScreen = false
+                                                    showRequirementsScreen = false
+                                                    showLogsScreen = false
+                                                    showMealsScreen = false
+                                                    showOptionsMenu = false
+                                                },
+                                                modifier = Modifier.testTag("menu_view_guardian_alerts")
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Exeat & Leave Passes") },
+                                                leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
+                                                onClick = {
+                                                    showExeatScreen = true
+                                                    showGuardianAlertsScreen = false
+                                                    showAttendanceScreen = false
+                                                    showRequirementsScreen = false
+                                                    showLogsScreen = false
+                                                    showMealsScreen = false
+                                                    showOptionsMenu = false
+                                                },
+                                                modifier = Modifier.testTag("menu_view_exeat_passes")
+                                            )
+                                        }
+                                        if (user.role == UserRole.GATE_STAFF) {
+                                            DropdownMenuItem(
+                                                text = { Text("Exeat Gate") },
+                                                leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
+                                                onClick = {
+                                                    showExeatScreen = true
+                                                    showGuardianAlertsScreen = false
+                                                    showAttendanceScreen = false
+                                                    showRequirementsScreen = false
+                                                    showLogsScreen = false
+                                                    showMealsScreen = false
+                                                    showOptionsMenu = false
+                                                },
+                                                modifier = Modifier.testTag("menu_gate_exeat")
+                                            )
+                                        }
+                                        if (user.role == UserRole.ADMINISTRATOR || user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                                            DropdownMenuItem(
+                                                text = { Text("Exam Exception Review") },
+                                                leadingIcon = { Icon(Icons.Default.School, contentDescription = null) },
+                                                onClick = {
+                                                    showExamExceptionsScreen = true
+                                                    showAttendanceScreen = false
+                                                    showRequirementsScreen = false
+                                                    showGuardianAlertsScreen = false
+                                                    showExeatScreen = false
+                                                    showLogsScreen = false
+                                                    showMealsScreen = false
+                                                    showOptionsMenu = false
+                                                },
+                                                modifier = Modifier.testTag("menu_view_exam_exceptions")
+                                            )
+                                        }
+                                        if (user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                                            DropdownMenuItem(
+                                                text = { Text("Attendance Review") },
+                                                leadingIcon = { Icon(Icons.Default.School, contentDescription = null) },
+                                                onClick = {
+                                                    showAttendanceScreen = true
+                                                    showRequirementsScreen = false
+                                                    showGuardianAlertsScreen = false
+                                                    showExeatScreen = false
+                                                    showLogsScreen = false
+                                                    showMealsScreen = false
+                                                    showOptionsMenu = false
+                                                },
+                                                modifier = Modifier.testTag("menu_view_attendance")
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Requirements Review") },
+                                                leadingIcon = { Icon(Icons.Default.TableChart, contentDescription = null) },
+                                                onClick = {
+                                                    showRequirementsScreen = true
+                                                    showAttendanceScreen = false
+                                                    showGuardianAlertsScreen = false
+                                                    showExeatScreen = false
+                                                    showLogsScreen = false
+                                                    showMealsScreen = false
+                                                    showOptionsMenu = false
+                                                },
+                                                modifier = Modifier.testTag("menu_view_requirements")
+                                            )
+                                        }
+
+if (user.role == UserRole.ADMINISTRATOR) {
                                             DropdownMenuItem(
                                                 text = { Text("Batch ID Badges") },
                                                 leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
@@ -338,16 +407,6 @@ fun StudentAccessApp(
                                                     showOptionsMenu = false
                                                 },
                                                 modifier = Modifier.testTag("menu_batch_print")
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Issuer & Trust Keys") },
-                                                leadingIcon = { Icon(Icons.Default.VerifiedUser, contentDescription = null) },
-                                                onClick = {
-                                                    viewModel.refreshCryptoTrustState()
-                                                    showIssuerTrustDialog = true
-                                                    showOptionsMenu = false
-                                                },
-                                                modifier = Modifier.testTag("menu_issuer_keys")
                                             )
                                         }
 
@@ -380,7 +439,9 @@ fun StudentAccessApp(
                     }
                 },
                 bottomBar = {
-                    if (!isAnyScannerOpen && selectedStudentDetail == null) {
+                    if (!isAnyScannerOpen && selectedStudentDetail == null &&
+                        !showGuardianAlertsScreen && !showExeatScreen &&
+                        !showAttendanceScreen && !showRequirementsScreen && !showExamExceptionsScreen) {
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 2.dp,
@@ -534,6 +595,60 @@ fun StudentAccessApp(
                             scanLogs = scanLogs,
                             onBack = { showLogsScreen = false },
                             onClearLogs = null
+                        )
+                    } else if (showGuardianAlertsScreen) {
+                        GuardianAlertsScreen(
+                            notifications = guardianNotifications,
+                            onBack = { showGuardianAlertsScreen = false },
+                            onSendCustomAlert = { studentName, phone, message ->
+                                viewModel.sendCustomGuardianAlert(studentName, phone, message)
+                            },
+                            readOnly = user.role == UserRole.HEAD_TEACHER_MANAGEMENT
+                        )
+                    } else if (showExeatScreen) {
+                        // Issuance is an Admin action; gate departure is a Gate Staff action.
+                        ExeatPassScreen(
+                            exeatPasses = exeatPasses,
+                            students = allStudents,
+                            onBack = { showExeatScreen = false },
+                            onIssueExeatPass = { pass -> viewModel.issueExeatPass(pass) },
+                            onMarkExeatUsed = { passId -> viewModel.markExeatUsed(passId) },
+                            readOnly = user.role == UserRole.HEAD_TEACHER_MANAGEMENT,
+                            canIssue = user.role == UserRole.ADMINISTRATOR,
+                            canMarkUsed = user.role == UserRole.GATE_STAFF
+                        )
+                    } else if (showExamExceptionsScreen && user.role in setOf(UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)) {
+                        ExamExceptionReviewScreen(
+                            exceptions = examExceptions,
+                            onBack = { showExamExceptionsScreen = false },
+                            onApprove = { studentId, examCode -> viewModel.approveExamException(studentId, examCode) },
+                            onReject = { studentId, examCode, reason -> viewModel.rejectExamException(studentId, examCode, reason) }
+                        )
+                    } else if (showAttendanceScreen && user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                        AttendanceMasterScreen(
+                            user = user,
+                            attendanceRecords = attendanceRecords,
+                            selectedSubject = selectedAttendanceSubject,
+                            selectedSession = selectedAttendanceSession,
+                            onSubjectChange = { viewModel.setAttendanceSubject(it) },
+                            onSessionChange = { viewModel.setAttendanceSession(it) },
+                            onOpenScanner = { },
+                            onManualLookup = { },
+                            onCorrectAttendance = { _, _ -> },
+                            readOnly = true
+                        )
+                    } else if (showRequirementsScreen && user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                        RequirementsMasterScreen(
+                            user = user,
+                            requirementsList = requirementsList,
+                            allStudents = allStudents,
+                            searchQuery = requirementsSearchQuery,
+                            onSearchQueryChange = { viewModel.setRequirementsSearchQuery(it) },
+                            onToggleRequirement = { _, _ -> },
+                            onUpdateNotes = { _, _ -> },
+                            onOpenScanner = { },
+                            onExport = { format -> viewModel.exportDataset("REQUIREMENTS", format, context) },
+                            readOnly = true
                         )
                     } else if (showMealsScreen && user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
                         MealsMasterScreen(
@@ -708,23 +823,6 @@ fun StudentAccessApp(
                         }
                     }
 
-                    if (showIssuerTrustDialog && user.role == UserRole.ADMINISTRATOR) {
-                        IssuerTrustDialog(
-                            hasIssuerSigningKey = hasIssuerSigningKey,
-                            activeIssuerKeyId = activeIssuerKeyId,
-                            activeIssuerPublicKeyBase64 = activeIssuerPublicKeyBase64,
-                            trustedIssuers = trustedIssuers,
-                            onGenerateIssuerKey = { viewModel.setupAuthoritativeIssuerKey() },
-                            onEnrollTrustedKey = { base64, label ->
-                                viewModel.enrollTrustedIssuerPublicKey(base64, label)
-                            },
-                            onRevokeTrustedIssuer = { kid ->
-                                viewModel.revokeTrustedIssuer(kid)
-                            },
-                            onDismiss = { showIssuerTrustDialog = false }
-                        )
-                    }
-
                     if (showBatchPrintDialog) {
                         BatchPrintIdCardsDialog(
                             students = allStudents,
@@ -764,9 +862,6 @@ fun StudentAccessApp(
                                 Button(
                                     onClick = {
                                         showSignOutConfirm = false
-                                        showIssuerTrustDialog = false
-                                        showBatchPrintDialog = false
-                                        showAllExportsDialog = false
                                         showLogsScreen = false
                                         showMealsScreen = false
                                         showHeadStudentsScreen = false
