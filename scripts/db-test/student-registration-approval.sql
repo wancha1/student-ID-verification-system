@@ -29,16 +29,16 @@ END $$;
 
 -- Head Teacher cannot alter approval state through an ordinary edit.
 UPDATE public.students SET registration_status='APPROVED' WHERE id='reg-pending';
-DO $
+DO $$
 BEGIN
  IF (SELECT registration_status FROM public.students WHERE id='reg-pending') <> 'PENDING' THEN
    RAISE EXCEPTION 'Head Teacher changed registration status through an ordinary edit';
  END IF;
-END $;
+END $$;
 
 -- Exercise the database triggers as the fixture owner, bypassing table RLS.
 RESET ROLE;
-DO $
+DO $$
 BEGIN
  BEGIN
   INSERT INTO public.cards(school_id,id,student_id,status)
@@ -58,7 +58,7 @@ BEGIN
   RAISE EXCEPTION 'Pending student was admitted';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
-END $;
+END $$;
 SET ROLE authenticated;
 
 -- Admin identity: short rejection reason must fail; valid approve/reject must work.
