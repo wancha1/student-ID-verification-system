@@ -6,6 +6,7 @@ import com.example.crypto.CardCryptoUtils
 import com.example.crypto.CardDateUtils
 import com.example.crypto.SoftwareCardSigner
 import com.example.crypto.TrustedIssuerRegistry
+import com.example.crypto.TrustedIssuerEntry
 import com.example.crypto.KeystoreIssuerManager
 import com.example.data.MockStudentRepository
 import com.example.data.RoomStudentRepository
@@ -823,7 +824,45 @@ class QrSecurityTrustModelTest {
     }
 
     // =========================================================================
-    // 22. Gate devices operate without any private keys.
+    // 22. Server trust snapshots install public keys and preserve revocation tombstones.
+    // =========================================================================
+    @Test
+    fun test22_ServerTrustSnapshotInstallsKeysAndCannotReactivateRevokedIssuer() {
+        val secondSigner = SoftwareCardSigner(TestCardCryptoHelper.generateKeyPair())
+        val firstEntry = TrustedIssuerEntry(
+            kid = testSigner.keyId,
+            publicKeyBase64 = CardCryptoUtils.encodePublicKeyToBase64(testSigner.publicKey),
+            label = "Server issuer one",
+            enrolledAt = 100L,
+            isRevoked = false
+        )
+        val revokedEntry = TrustedIssuerEntry(
+            kid = secondSigner.keyId,
+            publicKeyBase64 = CardCryptoUtils.encodePublicKeyToBase64(secondSigner.publicKey),
+            label = "Server revoked issuer",
+            enrolledAt = 200L,
+            isRevoked = true
+        )
+
+        TrustedIssuerRegistry.replaceFromServer(listOf(firstEntry, revokedEntry))
+        assertTrue("Server-provisioned active issuer must be trusted", TrustedIssuerRegistry.isTrusted(testSigner.keyId))
+        assertFalse("Server-provisioned revoked issuer must not be trusted", TrustedIssuerRegistry.isTrusted(secondSigner.keyId))
+
+        TrustedIssuerRegistry.initialize(ApplicationProvider.getApplicationContext())
+        assertTrue("Active server key must persist across restart", TrustedIssuerRegistry.isTrusted(testSigner.keyId))
+        assertFalse("Revocation tombstone must persist across restart", TrustedIssuerRegistry.isTrusted(secondSigner.keyId))
+
+        try {
+            TrustedIssuerRegistry.replaceFromServer(listOf(firstEntry.copy(kid = secondSigner.keyId, isRevoked = false)))
+            fail("A server snapshot must not silently reactivate a locally retained revoked key.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message!!.contains("cannot be reactivated", ignoreCase = true))
+        }
+        assertFalse("Rejected snapshot must leave the revoked key untrusted", TrustedIssuerRegistry.isTrusted(secondSigner.keyId))
+    }
+
+    // =========================================================================
+    // 23. Gate devices operate without any private keys.
     // =========================================================================
     @Test
     fun test22_GateDeviceHasZeroPrivateKeysAndVerifiesFullyOffline() = runBlocking {
@@ -846,7 +885,7 @@ class QrSecurityTrustModelTest {
     }
 
     // =========================================================================
-    // 23. Protected Issuer Keys: Attempting to overwrite existing alias fails.
+    // 24. Protected Issuer Keys: Attempting to overwrite existing alias fails.
     // =========================================================================
     @Test
     fun test23_ExistingIssuerKeyCannotBeOverwritten() {
