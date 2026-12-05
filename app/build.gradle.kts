@@ -1,7 +1,7 @@
 import org.gradle.api.tasks.testing.Test
 
 val scholinkSchoolId = providers.gradleProperty("scholink.schoolId")
-  .orElse("ltc_school_01")
+  .orElse("staging_school_01")
   .get()
 require(Regex("^[A-Za-z0-9_-]+$").matches(scholinkSchoolId)) {
   "Invalid scholink.schoolId Gradle property."
