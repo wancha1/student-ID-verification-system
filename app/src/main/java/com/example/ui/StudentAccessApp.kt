@@ -1,5 +1,7 @@
 package com.example.ui
 
+import com.example.BuildConfig
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -165,10 +167,10 @@ fun StudentAccessApp(
             issuerTrustSyncInProgress = true
             try {
                 val coordinator = IssuerEnrollmentCoordinator(context)
-                trustedIssuerCount = coordinator.syncTrustedIssuerKeys("ltc_school_01")
+                trustedIssuerCount = coordinator.syncTrustedIssuerKeys(BuildConfig.SCHOLINK_SCHOOL_ID)
                 issuerTrustSyncFailed = false
                 if (role == UserRole.ADMINISTRATOR || role == UserRole.HEAD_TEACHER_MANAGEMENT) {
-                    coordinator.restoreTrustedIssuerSigner("ltc_school_01")
+                    coordinator.restoreTrustedIssuerSigner(BuildConfig.SCHOLINK_SCHOOL_ID)
                 } else {
                     CardCryptoManager.clearIssuerPrivateKey()
                 }
