@@ -80,16 +80,16 @@ SELECT set_config('test.staff_role','ADMIN',false);
 -- Active-card sync retries must be idempotent, while revoked cards must never
 -- be restored by an administrator's upsert.
 INSERT INTO public.cards(school_id,id,student_id,status)
-VALUES ('ltc_school_01','card-retry','reg-admin','ACTIVE');
+VALUES ('ltc_school_01','card-retry','reg-pending','ACTIVE');
 INSERT INTO public.cards(school_id,id,student_id,status)
-VALUES ('ltc_school_01','card-retry','reg-admin','ACTIVE')
+VALUES ('ltc_school_01','card-retry','reg-pending','ACTIVE')
 ON CONFLICT (school_id,id) DO UPDATE SET status=EXCLUDED.status;
 UPDATE public.cards SET status='REPLACED' WHERE school_id='ltc_school_01' AND id='card-retry';
 DO $function$
 BEGIN
   BEGIN
     INSERT INTO public.cards(school_id,id,student_id,status)
-    VALUES ('ltc_school_01','card-retry','reg-admin','ACTIVE')
+    VALUES ('ltc_school_01','card-retry','reg-pending','ACTIVE')
     ON CONFLICT (school_id,id) DO UPDATE SET status=EXCLUDED.status;
     RAISE EXCEPTION 'A revoked card was restored by an active-card upsert';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
