@@ -1,5 +1,6 @@
 package com.example.data.auth
 
+import com.example.BuildConfig
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
@@ -127,6 +128,6 @@ class SupabaseStaffAuthenticator(
     )
 
     private companion object {
-        const val LTC_SCHOOL_ID = "ltc_school_01"
+        val LTC_SCHOOL_ID = BuildConfig.SCHOLINK_SCHOOL_ID
     }
 }
