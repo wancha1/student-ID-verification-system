@@ -13,6 +13,7 @@ import com.example.data.local.ExamExceptionEntity
 import com.example.data.local.MealRecordEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
+import com.example.data.local.SyncMetadataEntity
 import com.example.data.sync.InMemoryCloudBackend
 import com.example.model.AccessStatus
 import com.example.model.CardStatus
@@ -215,18 +216,7 @@ class RoleFeaturesAndBackendSyncTest {
         viewModel.loginAs(UserRole.ADMINISTRATOR, "Registry Admin")
 
         val oldQrPayload = dayScholarQrPayload
-        val issued = repository.issueCard(dayScholarStudentId, null, "Second-terminal sync test")
-        assertTrue("Admin should issue a V2 card for an approved student", issued.isSuccess)
-        val newCard = issued.getOrThrow()
-        assertTrue("New card must contain the canonical V2 QR payload", newCard.qrPayload.startsWith("LTC:V2:"))
-
-        val remoteCards = cloudBackend.fetchAllRemoteCards().getOrThrow()
-        val remoteOldCard = remoteCards.single { it.id == dayScholarCardId }
-        val remoteNewCard = remoteCards.single { it.id == newCard.id }
-        assertEquals("Old card revocation must reach cloud", CardStatus.REPLACED.name, remoteOldCard.status)
-        assertEquals("New card activation must reach cloud", CardStatus.ACTIVE.name, remoteNewCard.status)
-
-        // A separate Room database models a different physical gate terminal.
+        // Model a second physical terminal that has already synchronized the old card.
         val secondTerminalDatabase = AppDatabase.createInMemory(context)
         try {
             val secondTerminalRepository = RoomStudentRepository(secondTerminalDatabase, cloudBackend)
@@ -234,8 +224,31 @@ class RoleFeaturesAndBackendSyncTest {
             secondTerminalRepository.getSyncManager().setActiveRole(UserRole.GATE_STAFF)
             secondTerminalRepository.setNetworkOnline(true)
 
+            val initialSync = secondTerminalRepository.syncWithCloud()
+            assertTrue("Second terminal must initially download the roster and old card", initialSync.isSuccess)
+            assertNotNull(secondTerminalDatabase.cardDao().getCardByIdentifier("LTC-CARD-8102"))
+
+            val issued = repository.issueCard(dayScholarStudentId, null, "Second-terminal sync test")
+            assertTrue("Admin should issue a V2 card for an approved student", issued.isSuccess)
+            val newCard = issued.getOrThrow()
+            assertTrue("New card must contain the canonical V2 QR payload", newCard.qrPayload.startsWith("LTC:V2:"))
+
+            val remoteCards = cloudBackend.fetchAllRemoteCards().getOrThrow()
+            val remoteOldCard = remoteCards.single { it.id == dayScholarCardId }
+            val remoteNewCard = remoteCards.single { it.id == newCard.id }
+            assertEquals("Old card revocation must reach cloud", CardStatus.REPLACED.name, remoteOldCard.status)
+            assertEquals("New card activation must reach cloud", CardStatus.ACTIVE.name, remoteNewCard.status)
+
+            // Simulate a verifier whose wall clock is a day ahead. Card lifecycle
+            // synchronization must not rely on a client-clock incremental cursor.
+            val futureCursor = System.currentTimeMillis() + 24 * 60 * 60 * 1000L
+            secondTerminalDatabase.syncMetadataDao().setValue(
+                SyncMetadataEntity("last_sync_timestamp", futureCursor.toString(), System.currentTimeMillis())
+            )
+            secondTerminalRepository.initialize()
+
             val sync = secondTerminalRepository.syncWithCloud()
-            assertTrue("Second terminal must download roster and card records: ${sync.exceptionOrNull()?.message}", sync.isSuccess)
+            assertTrue("Second terminal must download current card lifecycle state despite clock skew: ${sync.exceptionOrNull()?.message}", sync.isSuccess)
 
             val newCardScan = secondTerminalRepository.verifyStudentByQr(newCard.qrPayload)
             assertTrue("New card must verify on the second terminal: $newCardScan", newCardScan is StudentScanResult.Success)
