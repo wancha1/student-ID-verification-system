@@ -903,6 +903,12 @@ class RoomStudentRepository(
         val student = database.studentDao().getStudentById(studentId)
             ?: return@withContext Result.failure(NoSuchElementException("Student $studentId not found"))
 
+        if (student.registrationStatus != "APPROVED") {
+            return@withContext Result.failure(
+                SecurityException("Student registration must be approved before an active ID card can be issued.")
+            )
+        }
+
         val now = System.currentTimeMillis()
         val newCardIdentifier = CardCryptoManager.generateSecureRandomCardId()
         val signedPayload = try {
@@ -927,7 +933,10 @@ class RoomStudentRepository(
 
         try {
             database.withTransaction {
-                // Mark previous active cards as REPLACED
+                val previousActiveCardIds = database.cardDao().getCardsForStudent(student.id)
+                    .filter { it.status == CardStatus.ACTIVE.name && !it.isDeleted }
+                    .map { it.id }
+
                 database.cardDao().markActiveCardsReplaced(
                     studentId = student.id,
                     newCardId = newCard.id,
@@ -935,9 +944,22 @@ class RoomStudentRepository(
                     reason = "Upgraded to secure V2 card $newCardIdentifier",
                     updatedAt = now
                 )
-                database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(newCard))
 
-                // Durable offline tracking
+                previousActiveCardIds.forEach { previousCardId ->
+                    val replacedCard = database.cardDao().getCardById(previousCardId)
+                        ?: throw IllegalStateException("Replaced card $previousCardId disappeared during reissue.")
+                    database.pendingChangeDao().enqueueChange(
+                        PendingChangeEntity(
+                            changeId = UUID.randomUUID().toString(),
+                            entityType = SyncEntityType.CARD,
+                            recordId = replacedCard.id,
+                            operationType = SyncOperationType.STATUS_CHANGE,
+                            createdAt = now
+                        )
+                    )
+                }
+
+                database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(newCard))
                 database.pendingChangeDao().enqueueChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
