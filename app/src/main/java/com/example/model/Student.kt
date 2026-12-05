@@ -55,7 +55,14 @@ data class Student(
 
     /**
      * Entry verification policy:
-     * Student is approved if they are a registered Day Scholar and their School Fees are CLEARED.
+     * Student may enter only when the registration is Admin-approved, the student is a
+     * registered Day Scholar, and school fees are cleared. Registration approval is an
+     * independent hard gate and must never be inferred from fee/access status.
      */
-    val isEntryApproved: Boolean get() = (accessStatus.isApproved && feesStatus == FeeStatus.CLEARED && isDayScholar)
+    val isEntryApproved: Boolean get() = (
+        registrationStatus == "APPROVED" &&
+            accessStatus.isApproved &&
+            feesStatus == FeeStatus.CLEARED &&
+            isDayScholar
+    )
 }
