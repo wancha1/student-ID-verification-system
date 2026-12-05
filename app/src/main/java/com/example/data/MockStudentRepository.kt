@@ -376,6 +376,30 @@ class MockStudentRepository : StudentRepository {
         return if (found) Result.success(Unit) else Result.failure(Exception("Student not found"))
     }
 
+    override suspend fun decideStudentRegistration(
+        studentId: String,
+        decision: String,
+        reason: String?
+    ): Result<Unit> {
+        if (decision !in setOf("APPROVE", "REJECT")) {
+            return Result.failure(IllegalArgumentException("Choose APPROVE or REJECT."))
+        }
+        if (decision == "REJECT" && reason.orEmpty().trim().length < 10) {
+            return Result.failure(IllegalArgumentException("A rejection reason of at least 10 characters is required."))
+        }
+        var found = false
+        _students.update { list ->
+            list.map { student ->
+                if (student.id == studentId && student.registrationStatus == "PENDING") {
+                    found = true
+                    student.copy(registrationStatus = if (decision == "APPROVE") "APPROVED" else "REJECTED")
+                } else student
+            }
+        }
+        return if (found) Result.success(Unit)
+        else Result.failure(IllegalStateException("Only a pending registration can be decided."))
+    }
+
     override suspend fun deleteStudent(studentId: String): Result<Unit> {
         _students.update { list ->
             list.filterNot { it.id.equals(studentId.trim(), ignoreCase = true) }
