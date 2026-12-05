@@ -93,6 +93,7 @@ import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalRoleTheme
 import com.example.ui.theme.Navy900
 import com.example.ui.theme.RoleThemeWrapper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -177,6 +178,8 @@ fun StudentAccessApp(
                         duration = SnackbarDuration.Long
                     )
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 issuerTrustSyncFailed = true
                 snackbarHostState.showSnackbar(
