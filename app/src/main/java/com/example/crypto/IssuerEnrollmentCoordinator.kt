@@ -150,6 +150,41 @@ class IssuerEnrollmentCoordinator(context: Context) {
         )
     }
 
+    /**
+     * Downloads the school-scoped trust snapshot for verifier terminals.
+     * Public keys and revocation state are accepted only from the authenticated server response.
+     */
+    suspend fun syncTrustedIssuerKeys(schoolId: String): Int {
+        require(schoolId.isNotBlank()) { "School ID is required." }
+        val rows = JSONArray(get(
+            "/rest/v1/trusted_issuers?select=key_id,public_key_base64,label,enrolled_at_ms,is_revoked" +
+                "&school_id=eq." + java.net.URLEncoder.encode(schoolId, "UTF-8") +
+                "&order=key_id.asc"
+        ))
+        val entries = buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index)
+                    ?: throw IllegalStateException("Trusted issuer response contains an invalid row.")
+                val keyId = row.optString("key_id").trim().lowercase()
+                val publicKey = row.optString("public_key_base64").trim()
+                require(keyId.isNotBlank() && publicKey.isNotBlank()) {
+                    "Trusted issuer response is missing its key ID or public key."
+                }
+                add(
+                    TrustedIssuerEntry(
+                        kid = keyId,
+                        publicKeyBase64 = publicKey,
+                        label = row.optString("label", "School issuer"),
+                        enrolledAt = row.optLong("enrolled_at_ms", 0L),
+                        isRevoked = row.optBoolean("is_revoked", true)
+                    )
+                )
+            }
+        }
+        TrustedIssuerRegistry.replaceFromServer(entries)
+        return entries.count { !it.isRevoked }
+    }
+
     suspend fun restoreTrustedIssuerSigner(schoolId: String): Boolean {
         val signer = KeystoreIssuerManager.getSigner() ?: run {
             CardCryptoManager.clearIssuerPrivateKey()
