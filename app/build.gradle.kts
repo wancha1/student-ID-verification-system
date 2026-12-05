@@ -1,12 +1,5 @@
 import org.gradle.api.tasks.testing.Test
 
-val scholinkSchoolId = providers.gradleProperty("scholink.schoolId")
-  .orElse("staging_school_01")
-  .get()
-require(Regex("^[A-Za-z0-9_-]+$").matches(scholinkSchoolId)) {
-  "Invalid scholink.schoolId Gradle property."
-}
-
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -14,6 +7,13 @@ plugins {
   alias(libs.plugins.roborazzi)
   alias(libs.plugins.secrets)
   alias(libs.plugins.kotlin.serialization)
+}
+
+val scholinkSchoolId = providers.gradleProperty("scholink.schoolId")
+  .orElse("staging_school_01")
+  .get()
+require(Regex("^[A-Za-z0-9_-]+$").matches(scholinkSchoolId)) {
+  "Invalid scholink.schoolId Gradle property."
 }
 
 android {
