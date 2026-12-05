@@ -34,7 +34,7 @@ import java.io.File
  */
 internal const val SCHOLINK_LTC_SCHOOL_ID = "ltc_school_01"
 
-internal fun canWriteStudentRecords(role: String): Boolean = role == "ADMIN"
+internal fun canWriteStudentRecords(role: String): Boolean = role in setOf("ADMIN", "HEAD_TEACHER")
 
 /**
  * Supabase is the only production cloud backend for LTC V1.
