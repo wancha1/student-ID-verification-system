@@ -107,7 +107,7 @@ BEGIN
  EXCEPTION WHEN OTHERS THEN
   IF SQLERRM = 'Short rejection reason was accepted' THEN RAISE; END IF;
  END;
-END $$;
+END $function$;
 SELECT public.scholink_decide_student_registration('ltc_school_01','reg-pending','APPROVE',NULL);
 DO $$
 BEGIN
