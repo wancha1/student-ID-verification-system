@@ -65,6 +65,22 @@ jobs:
             -keysize 2048 \
             -validity 2 \
             -dname "CN=CI Only,O=Non-Production,C=UG"
+      - name: Validate Android APK backend is isolated staging
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_url="https://jzsjdybruowhlqzfqoej.supabase.co"
+          configured_url="$(sed -n 's/^SUPABASE_URL=//p' .env.example | tail -n 1)"
+          configured_key="$(sed -n 's/^SUPABASE_PUBLISHABLE_KEY=//p' .env.example | tail -n 1)"
+          if [[ "$configured_url" != "$expected_url" ]]; then
+            echo "::error::Refusing to build an APK: .env.example does not target the isolated Scholink staging project."
+            exit 1
+          fi
+          if [[ ! "$configured_key" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::Refusing to build an APK: staging publishable key is missing or malformed."
+            exit 1
+          fi
+          echo "Android APK backend target verified: isolated Scholink staging ($expected_url)."
       - name: Compile debug and release APK variants
         env:
           STORE_PASSWORD: ci-only-store-password
