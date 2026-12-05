@@ -22,10 +22,10 @@ RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT current_setting('test.staff_authorized', true) = 'true'
+  SELECT COALESCE(current_setting('test.staff_authorized', true) = 'true', false)
      AND (
        p_roles IS NULL
-       OR current_setting('test.staff_role', true) = ANY(p_roles)
+       OR COALESCE(current_setting('test.staff_role', true) = ANY(p_roles), false)
      )
 $$;
 
@@ -52,18 +52,24 @@ CREATE POLICY "active staff can read issuer public keys"
 CREATE TABLE public.students (
   id text PRIMARY KEY,
   school_id text NOT NULL,
-  student_number text NOT NULL
+  student_number text NOT NULL,
+  name text NOT NULL DEFAULT '',
+  grade_class text NOT NULL DEFAULT '',
+  is_deleted boolean NOT NULL DEFAULT false
 );
 ALTER TABLE public.students ENABLE ROW LEVEL SECURITY;
 GRANT SELECT, UPDATE ON public.students TO authenticated;
+CREATE POLICY "active school staff can read student roster"
+  ON public.students FOR SELECT TO authenticated
+  USING (private.is_active_staff(school_id, NULL::text[]));
 
 INSERT INTO public.trusted_issuers
   (school_id, key_id, public_key_base64, label, enrolled_at_ms, is_revoked)
 VALUES
   ('school-test', 'baseline-key', 'c3ludGhldGlj', 'Synthetic baseline key', 1700000000000, false);
 
-INSERT INTO public.students (id, school_id, student_number)
-VALUES ('student-test-1', 'school-test', 'SYN-001');
+INSERT INTO public.students (id, school_id, student_number, name, grade_class, is_deleted)
+VALUES ('student-test-1', 'school-test', 'SYN-001', 'Canonical Synthetic Student', 'Senior 1-A', false);
 
 
 -- Minimal student-private and Storage fixtures for the V1 role-boundary migration.

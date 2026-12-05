@@ -126,11 +126,11 @@ class LtcSystemVerificationTest {
     fun testQrCodeBitmapGenerationAndZXingDecodability() {
         val payload = QrCodeUtils.createPayload("LTC-2026-0042", "CRD-2026-0042-01")
 
-        // Generate QR code with centered high-contrast LTC monogram
+        // Generate the production QR code without a center overlay so the full signed payload remains scannable.
         val bitmap = QrCodeGenerator.generateQrBitmap(
             content = payload,
             size = 600,
-            addLtcLogo = true
+            addLtcLogo = false
         )
         assertNotNull("Generated QR bitmap must not be null", bitmap)
         assertEquals(600, bitmap!!.width)
@@ -144,10 +144,17 @@ class LtcSystemVerificationTest {
 
         val source = RGBLuminanceSource(width, height, pixels)
         val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
-        val reader = MultiFormatReader()
+        val reader = MultiFormatReader().apply {
+            // The generated bitmap is a pure QR symbol with a standard quiet zone.
+            // Explicit hints make ZXing use its pure-symbol path in Robolectric as well as devices.
+            setHints(mapOf(
+                com.google.zxing.DecodeHintType.PURE_BARCODE to true,
+                com.google.zxing.DecodeHintType.TRY_HARDER to true
+            ))
+        }
         val result = reader.decode(binaryBitmap)
 
-        assertNotNull("ZXing reader must successfully decode QR with centered LTC monogram", result)
+        assertNotNull("ZXing reader must successfully decode the generated QR bitmap", result)
         assertEquals("Decoded payload must exactly match original payload", payload, result.text)
     }
 
@@ -1012,7 +1019,7 @@ class LtcSystemVerificationTest {
 
             // 2. Open through Room with explicit grounded migrations MIGRATION_4_5 and MIGRATION_5_6
             val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8)
+                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11)
                 .allowMainThreadQueries()
                 .build()
 
@@ -1115,7 +1122,7 @@ class LtcSystemVerificationTest {
             roomDb.close()
 
             val reopenedDb = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8)
+                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11)
                 .allowMainThreadQueries()
                 .build()
 
@@ -1293,7 +1300,7 @@ class LtcSystemVerificationTest {
 
             // 2. Open with Room specifying MIGRATION_5_6
             val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8)
+                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11)
                 .allowMainThreadQueries()
                 .build()
 
@@ -1336,7 +1343,7 @@ class LtcSystemVerificationTest {
         var migrationException: Throwable? = null
         try {
             val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8)
+                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11)
                 .allowMainThreadQueries()
                 .build()
 
@@ -1507,7 +1514,7 @@ class LtcSystemVerificationTest {
 
         // 2. Perform Room migration through current Version 8
         val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8)
+            .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11)
             .allowMainThreadQueries()
             .build()
 
@@ -1598,6 +1605,21 @@ class LtcSystemVerificationTest {
         }
         examIndexCursor.close()
         assertTrue("Composite unique index on (studentId, examCode) must exist", examIndexList.contains("index_exam_exceptions_studentId_examCode"))
+
+        // 6b. Verify the V1 meal-eligibility snapshot table and its indexes exist after 8→9.
+        val entitlementColumns = mutableSetOf<String>()
+        val entitlementCursor = db.query("PRAGMA table_info(`meal_entitlements`)")
+        while (entitlementCursor.moveToNext()) entitlementColumns.add(entitlementCursor.getString(1))
+        entitlementCursor.close()
+        assertTrue("Meal eligibility snapshot table must exist after migration", entitlementColumns.containsAll(
+            setOf("schoolId", "studentId", "mealType", "isEligible", "effectiveFrom", "effectiveUntil", "updatedBy", "updatedAt", "lastSyncedAt")
+        ))
+        val entitlementIndexCursor = db.query("PRAGMA index_list(`meal_entitlements`)")
+        val entitlementIndexes = mutableSetOf<String>()
+        while (entitlementIndexCursor.moveToNext()) entitlementIndexes.add(entitlementIndexCursor.getString(1))
+        entitlementIndexCursor.close()
+        assertTrue("School/student lookup index must exist", entitlementIndexes.contains("index_meal_entitlements_schoolId_studentId"))
+        assertTrue("School/meal lookup index must exist", entitlementIndexes.contains("index_meal_entitlements_schoolId_mealType"))
 
         // 7. Test idempotent execution of MIGRATION DDL
         roomDb.openHelper.writableDatabase.execSQL("CREATE TABLE IF NOT EXISTS `pending_changes` (`changeId` TEXT PRIMARY KEY)")

@@ -9,6 +9,13 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
+val scholinkSchoolId = providers.gradleProperty("scholink.schoolId")
+  .orElse("staging_school_01")
+  .get()
+require(Regex("^[A-Za-z0-9_-]+$").matches(scholinkSchoolId)) {
+  "Invalid scholink.schoolId Gradle property."
+}
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -23,6 +30,7 @@ android {
     versionName = System.getenv("VERSION_NAME") ?: "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    buildConfigField("String", "SCHOLINK_SCHOOL_ID", "\"$scholinkSchoolId\"")
   }
 
   signingConfigs {

@@ -1,5 +1,7 @@
 package com.example.ui
 
+import com.example.BuildConfig
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,11 +71,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.FeeStatus
+import com.example.util.CardCryptoManager
+import com.example.crypto.IssuerEnrollmentCoordinator
 import com.example.model.StaffPermission
 import com.example.model.UserRole
 import com.example.ui.admin.AdminDashboardScreen
 import com.example.ui.admin.BatchPrintIdCardsDialog
 import com.example.ui.admin.HeadTeacherDashboardScreen
+import com.example.ui.admin.IssuerEnrollmentScreen
 import com.example.ui.admin.StudentDetailScreen
 import com.example.ui.auth.SupabaseStaffLoginScreen
 import com.example.ui.attendance.AttendanceMasterScreen
@@ -89,6 +95,10 @@ import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalRoleTheme
 import com.example.ui.theme.Navy900
 import com.example.ui.theme.RoleThemeWrapper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,6 +113,7 @@ fun StudentAccessApp(
     val filteredStudents by viewModel.filteredStudents.collectAsStateWithLifecycle()
     val scanLogs by viewModel.scanLogs.collectAsStateWithLifecycle()
     val syncInfo by viewModel.syncInfo.collectAsStateWithLifecycle()
+    val mealEligibility by viewModel.mealEligibility.collectAsStateWithLifecycle()
     val guardianNotifications by viewModel.guardianNotifications.collectAsStateWithLifecycle()
     val exeatPasses by viewModel.exeatPasses.collectAsStateWithLifecycle()
     val attendanceRecords by viewModel.attendanceRecords.collectAsStateWithLifecycle()
@@ -134,6 +145,7 @@ fun StudentAccessApp(
     var showExamExceptionsScreen by remember { mutableStateOf(false) }
     var showRequirementsScreen by remember { mutableStateOf(false) }
     var showMealsScreen by remember { mutableStateOf(false) }
+    var showIssuerEnrollmentScreen by remember { mutableStateOf(false) }
     var showHeadStudentsScreen by remember { mutableStateOf(false) }
     var mealsTab by remember { mutableStateOf("SERVE") }
     var showBatchPrintDialog by remember { mutableStateOf(false) }
@@ -144,16 +156,91 @@ fun StudentAccessApp(
 
     val isAnyScannerOpen = isScannerOpen || isMealScannerOpen
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val issuerTrustSyncMutex = remember { Mutex() }
+    var issuerTrustSyncInProgress by remember { mutableStateOf(false) }
+    var issuerTrustSyncFailed by remember { mutableStateOf(false) }
+    var trustedIssuerCount by remember { mutableStateOf<Int?>(null) }
+
+    suspend fun refreshIssuerTrust(role: UserRole) {
+        issuerTrustSyncMutex.withLock {
+            issuerTrustSyncInProgress = true
+            try {
+                val coordinator = IssuerEnrollmentCoordinator(context)
+                trustedIssuerCount = coordinator.syncTrustedIssuerKeys(BuildConfig.SCHOLINK_SCHOOL_ID)
+                issuerTrustSyncFailed = false
+                if (role == UserRole.ADMINISTRATOR || role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                    coordinator.restoreTrustedIssuerSigner(BuildConfig.SCHOLINK_SCHOOL_ID)
+                } else {
+                    CardCryptoManager.clearIssuerPrivateKey()
+                }
+                if (trustedIssuerCount == 0) {
+                    snackbarHostState.showSnackbar(
+                        "No active issuer keys are installed. Signed student cards cannot be verified on this terminal.",
+                        duration = SnackbarDuration.Long
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                issuerTrustSyncFailed = true
+                snackbarHostState.showSnackbar(
+                    "Issuer trust refresh failed. Using the last saved trust snapshot; recent enrollments or revocations may not be reflected.",
+                    duration = SnackbarDuration.Long
+                )
+            } finally {
+                issuerTrustSyncInProgress = false
+            }
+        }
+    }
+
+    fun openScannerWithTrustStatus(openScanner: () -> Unit) {
+        if (issuerTrustSyncInProgress) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("Issuer trust is refreshing. Try scanning again in a moment.")
+            }
+            return
+        }
+        if (issuerTrustSyncFailed) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(
+                    "Offline trust snapshot in use. Newly enrolled or revoked issuer keys may not be reflected.",
+                    duration = SnackbarDuration.Long
+                )
+            }
+        } else if (trustedIssuerCount == 0) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("No active trusted issuer keys are available on this terminal.")
+            }
+        }
+        openScanner()
+    }
 
     LaunchedEffect(Unit) {
         com.example.util.FeedbackHelper.playStartupSound(context)
     }
 
+    // Refresh server-authorized issuer trust on login and whenever the app returns
+    // to the foreground. A failed refresh leaves the last verified snapshot intact.
+    LaunchedEffect(currentUser?.role) {
+        val role = currentUser?.role
+        if (role != null) {
+            refreshIssuerTrust(role)
+        } else {
+            issuerTrustSyncFailed = false
+            trustedIssuerCount = null
+            CardCryptoManager.clearIssuerPrivateKey()
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, context, viewModel) {
+    DisposableEffect(lifecycleOwner, context, viewModel, currentUser?.role) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) {
                 viewModel.restoreSupabaseSession(context)
+                currentUser?.role?.let { role ->
+                    coroutineScope.launch { refreshIssuerTrust(role) }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -191,7 +278,7 @@ fun StudentAccessApp(
             val roleColor = roleTheme.primaryColor
             val isSubScreenOpen = isAnyScannerOpen || showLogsScreen || showGuardianAlertsScreen ||
                 showExeatScreen || showAttendanceScreen || showRequirementsScreen ||
-                showMealsScreen || showExamExceptionsScreen || (selectedStudentDetail != null)
+                showMealsScreen || showIssuerEnrollmentScreen || showExamExceptionsScreen || (selectedStudentDetail != null)
 
             BackHandler(enabled = showSignOutConfirm) { showSignOutConfirm = false }
             BackHandler(enabled = showBatchPrintDialog) { showBatchPrintDialog = false }
@@ -203,6 +290,7 @@ fun StudentAccessApp(
             BackHandler(enabled = showExamExceptionsScreen) { showExamExceptionsScreen = false }
             BackHandler(enabled = showRequirementsScreen) { showRequirementsScreen = false }
             BackHandler(enabled = showMealsScreen) { showMealsScreen = false }
+            BackHandler(enabled = showIssuerEnrollmentScreen) { showIssuerEnrollmentScreen = false }
             BackHandler(enabled = showHeadStudentsScreen && selectedStudentDetail == null) { showHeadStudentsScreen = false }
             BackHandler(enabled = selectedStudentDetail != null) { viewModel.selectStudentForDetail(null) }
             BackHandler(enabled = isScannerOpen) { viewModel.closeScanner() }
@@ -286,6 +374,18 @@ fun StudentAccessApp(
                                             },
                                             modifier = Modifier.testTag("menu_trigger_sync")
                                         )
+
+                                        if (user.role == UserRole.ADMINISTRATOR || user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                                            DropdownMenuItem(
+                                                text = { Text("Issuer Device Enrollment") },
+                                                leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
+                                                onClick = {
+                                                    showIssuerEnrollmentScreen = true
+                                                    showOptionsMenu = false
+                                                },
+                                                modifier = Modifier.testTag("menu_issuer_enrollment")
+                                            )
+                                        }
 
                                         if (user.hasPermission(StaffPermission.EXPORT_DATA)) {
                                             DropdownMenuItem(
@@ -441,7 +541,7 @@ if (user.role == UserRole.ADMINISTRATOR) {
                 bottomBar = {
                     if (!isAnyScannerOpen && selectedStudentDetail == null &&
                         !showGuardianAlertsScreen && !showExeatScreen &&
-                        !showAttendanceScreen && !showRequirementsScreen && !showExamExceptionsScreen) {
+                        !showAttendanceScreen && !showRequirementsScreen && !showExamExceptionsScreen && !showIssuerEnrollmentScreen) {
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 2.dp,
@@ -650,6 +750,8 @@ if (user.role == UserRole.ADMINISTRATOR) {
                             onExport = { format -> viewModel.exportDataset("REQUIREMENTS", format, context) },
                             readOnly = true
                         )
+                    } else if (showIssuerEnrollmentScreen) {
+                        IssuerEnrollmentScreen(userRole = user.role)
                     } else if (showMealsScreen && user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
                         MealsMasterScreen(
                             user = user,
@@ -682,7 +784,7 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         scanError = scanError,
                                         scanLogs = scanLogs,
                                         syncInfo = syncInfo,
-                                        onOpenScanner = { viewModel.openScanner() },
+                                        onOpenScanner = { openScannerWithTrustStatus { viewModel.openScanner() } }, 
                                         onDismissScanResult = { viewModel.dismissScanResult() },
                                         onTriggerSync = { viewModel.triggerCloudSync() },
                                         onToggleOnline = { viewModel.toggleNetworkOnline(it) },
@@ -786,6 +888,14 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         },
                                         onAddStudent = { newStudent ->
                                             viewModel.registerNewStudent(newStudent)
+                                        },
+                                        onDecideStudentRegistration = { studentId, decision, reason ->
+                                            viewModel.decideStudentRegistration(studentId, decision, reason)
+                                        },
+                                        mealEligibility = mealEligibility,
+                                        onRefreshMealEligibility = { viewModel.refreshMealEligibility() },
+                                        onSetMealEligibility = { studentIds, mealType, eligible ->
+                                            viewModel.setMealEligibility(studentIds, mealType, eligible)
                                         }
                                     )
                                 }
@@ -809,7 +919,7 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         mealScanOutcome = mealScanOutcome,
                                         allStudents = allStudents,
                                         onSelectMealType = { viewModel.setActiveMealType(it) },
-                                        onOpenScanner = { viewModel.openMealScanner() },
+                                        onOpenScanner = { openScannerWithTrustStatus { viewModel.openMealScanner() } }, 
                                         onDismissScanOutcome = { viewModel.dismissMealOutcome() },
                                         onExport = { format ->
                                             viewModel.exportDataset("MEALS", format, context)

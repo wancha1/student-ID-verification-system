@@ -5,6 +5,7 @@ import com.example.BuildConfig
 import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.local.CardEntity
+import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.PendingChangeEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
@@ -70,6 +71,7 @@ class RoomStudentRepository(
     override val exeatPassesFlow: Flow<List<com.example.model.ExeatPass>> = _exeatPasses
 
     override val syncInfoFlow: Flow<SyncInfo> = syncManager.syncInfo
+    override val mealEligibilityFlow: Flow<List<MealEligibilityEntity>> = database.mealEligibilityDao().observeAll()
 
     val pendingChangesFlow: Flow<List<PendingChangeEntity>> = database.pendingChangeDao().getPendingChangesFlow()
     val pendingCountFlow: Flow<Int> = database.pendingChangeDao().getPendingCountFlow()
@@ -239,8 +241,19 @@ class RoomStudentRepository(
 
                 val student = studentEntity.toDomain()
 
-                // 5. Evaluate fee and day-scholar gate access rules
-                if (!student.isDayScholar) {
+                // 5. Registration approval is a prerequisite for every gate decision.
+                // This check must be repeated on the offline terminal; server-side write
+                // guards alone cannot protect a stale local cache.
+                if (student.registrationStatus != "APPROVED") {
+                    StudentScanResult.Success(
+                        student = student,
+                        card = card,
+                        isApproved = false,
+                        reason = "Student registration is ${student.registrationStatus}. Refer to Administration.",
+                        isOfflineData = isOffline,
+                        lastSyncTimestamp = lastSync
+                    )
+                } else if (!student.isDayScholar) {
                     StudentScanResult.Success(
                         student = student,
                         card = card,
@@ -356,8 +369,17 @@ class RoomStudentRepository(
             }
         }
 
-        // Active Card exists: Check student gate authorization criteria
-        return if (!student.isDayScholar) {
+        // Active Card exists: registration approval is a prerequisite, including offline.
+        return if (student.registrationStatus != "APPROVED") {
+            StudentScanResult.Success(
+                student = student,
+                card = activeCard,
+                isApproved = false,
+                reason = "Student registration is ${student.registrationStatus}. Refer to Administration.",
+                isOfflineData = isOffline,
+                lastSyncTimestamp = lastSync
+            )
+        } else if (!student.isDayScholar) {
             StudentScanResult.Success(
                 student = student,
                 card = activeCard,
@@ -385,6 +407,31 @@ class RoomStudentRepository(
                 lastSyncTimestamp = lastSync
             )
         }
+    }
+
+    override suspend fun refreshMealEligibility(): Result<List<MealEligibilityEntity>> {
+        val result = remoteCloudDataSource.fetchMealEligibility()
+        result.onSuccess { rows ->
+            database.withTransaction {
+                database.mealEligibilityDao().clearAll()
+                if (rows.isNotEmpty()) database.mealEligibilityDao().upsertAll(rows)
+            }
+        }
+        return result
+    }
+
+    override suspend fun setMealEligibility(
+        studentIds: List<String>,
+        mealType: String,
+        eligible: Boolean,
+        effectiveFrom: String,
+        effectiveUntil: String?
+    ): Result<Unit> {
+        val result = remoteCloudDataSource.setMealEligibility(
+            studentIds, mealType, eligible, effectiveFrom, effectiveUntil
+        )
+        if (result.isSuccess) refreshMealEligibility()
+        return result
     }
 
     override suspend fun updateFeeStatus(
@@ -474,7 +521,7 @@ class RoomStudentRepository(
 
         // A card is ACTIVE only when a trusted issuer has produced a valid V2 payload.
         // Never persist an ACTIVE card with an empty/unsigned QR credential.
-        val firstCard = if (CardCryptoManager.hasIssuerPrivateKey()) {
+        val firstCard = if (student.registrationStatus == "APPROVED" && CardCryptoManager.hasIssuerPrivateKey()) {
             val cleanStudentNum = student.studentNumber.removePrefix("LTC-").removePrefix("OAK-")
             val cardId = "CRD-$cleanStudentNum-01"
             val signedPayload = runCatching { CardCryptoManager.signCardPayload(cardId) }
@@ -569,6 +616,37 @@ class RoomStudentRepository(
         }
     }
 
+    override suspend fun decideStudentRegistration(
+        studentId: String,
+        decision: String,
+        reason: String?
+    ): Result<Unit> = withContext(ioDispatcher) {
+        val normalizedDecision = decision.trim().uppercase()
+        if (normalizedDecision !in setOf("APPROVE", "REJECT")) {
+            return@withContext Result.failure(IllegalArgumentException("Choose APPROVE or REJECT."))
+        }
+        if (normalizedDecision == "REJECT" && reason.orEmpty().trim().length < 10) {
+            return@withContext Result.failure(IllegalArgumentException("A rejection reason of at least 10 characters is required."))
+        }
+        val current = database.studentDao().getStudentById(studentId)
+            ?: return@withContext Result.failure(NoSuchElementException("Student registration not found on this device."))
+        if (current.registrationStatus != "PENDING") {
+            return@withContext Result.failure(IllegalStateException("Only pending registrations can be decided."))
+        }
+
+        // The server RPC is authoritative. Never queue a local status change while offline.
+        val remote = remoteCloudDataSource.decideStudentRegistration(studentId, normalizedDecision, reason?.trim())
+        if (remote.isFailure) return@withContext Result.failure(
+            remote.exceptionOrNull() ?: IllegalStateException("The server did not confirm the decision.")
+        )
+        val confirmedStatus = remote.getOrThrow()
+        if (confirmedStatus !in setOf("APPROVED", "REJECTED")) {
+            return@withContext Result.failure(IllegalStateException("The server returned an unknown registration status."))
+        }
+        database.studentDao().updateRegistrationStatus(studentId, confirmedStatus, System.currentTimeMillis())
+        Result.success(Unit)
+    }
+
     override suspend fun deleteStudent(studentId: String): Result<Unit> = withContext(ioDispatcher) {
         val now = System.currentTimeMillis()
         try {
@@ -619,6 +697,12 @@ class RoomStudentRepository(
         val student = database.studentDao().getStudentById(studentId)
             ?: return@withContext Result.failure(NoSuchElementException("Student $studentId not found"))
 
+        if (student.registrationStatus != "APPROVED") {
+            return@withContext Result.failure(
+                SecurityException("Student registration must be approved before an active ID card can be issued.")
+            )
+        }
+
         val now = System.currentTimeMillis()
         val cardIdentifier = customIdentifier?.trim()?.uppercase() ?: CardCryptoManager.generateSecureRandomCardId()
         val signedPayload = try {
@@ -642,7 +726,13 @@ class RoomStudentRepository(
 
         try {
             database.withTransaction {
-                // Mark previous active cards as REPLACED
+                // Replacements are two-sided: publish revocation of every old ACTIVE
+                // card as well as creation of the new credential. Without the old-card
+                // outbox entries, another terminal could keep accepting a stale badge.
+                val previousActiveCardIds = database.cardDao().getCardsForStudent(student.id)
+                    .filter { it.status == CardStatus.ACTIVE.name && !it.isDeleted }
+                    .map { it.id }
+
                 database.cardDao().markActiveCardsReplaced(
                     studentId = student.id,
                     newCardId = newCard.id,
@@ -650,11 +740,24 @@ class RoomStudentRepository(
                     reason = "Replaced by new card $cardIdentifier",
                     updatedAt = now
                 )
-                database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(newCard))
 
+                previousActiveCardIds.forEach { previousCardId ->
+                    val replacedCard = database.cardDao().getCardById(previousCardId)
+                        ?: throw IllegalStateException("Replaced card $previousCardId disappeared during issuance.")
+                    database.pendingChangeDao().enqueueChange(
+                        PendingChangeEntity(
+                            changeId = UUID.randomUUID().toString(),
+                            entityType = SyncEntityType.CARD,
+                            recordId = replacedCard.id,
+                            operationType = SyncOperationType.STATUS_CHANGE,
+                            createdAt = now
+                        )
+                    )
+                }
+
+                database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(newCard))
                 testFailureInterceptor?.invoke("issueCard_afterLocalWrites")
 
-                // Durable offline tracking: Record newly issued card
                 database.pendingChangeDao().enqueueChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
@@ -722,6 +825,12 @@ class RoomStudentRepository(
     ): Result<Card> = withContext(ioDispatcher) {
         val student = database.studentDao().getStudentById(studentId)
             ?: return@withContext Result.failure(NoSuchElementException("Student $studentId not found"))
+
+        if (student.registrationStatus != "APPROVED") {
+            return@withContext Result.failure(
+                SecurityException("Student registration must be approved before an active ID card can be issued.")
+            )
+        }
 
         val now = System.currentTimeMillis()
         val newCardIdentifier = CardCryptoManager.generateSecureRandomCardId()
@@ -794,6 +903,12 @@ class RoomStudentRepository(
         val student = database.studentDao().getStudentById(studentId)
             ?: return@withContext Result.failure(NoSuchElementException("Student $studentId not found"))
 
+        if (student.registrationStatus != "APPROVED") {
+            return@withContext Result.failure(
+                SecurityException("Student registration must be approved before an active ID card can be issued.")
+            )
+        }
+
         val now = System.currentTimeMillis()
         val newCardIdentifier = CardCryptoManager.generateSecureRandomCardId()
         val signedPayload = try {
@@ -818,7 +933,10 @@ class RoomStudentRepository(
 
         try {
             database.withTransaction {
-                // Mark previous active cards as REPLACED
+                val previousActiveCardIds = database.cardDao().getCardsForStudent(student.id)
+                    .filter { it.status == CardStatus.ACTIVE.name && !it.isDeleted }
+                    .map { it.id }
+
                 database.cardDao().markActiveCardsReplaced(
                     studentId = student.id,
                     newCardId = newCard.id,
@@ -826,9 +944,22 @@ class RoomStudentRepository(
                     reason = "Upgraded to secure V2 card $newCardIdentifier",
                     updatedAt = now
                 )
-                database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(newCard))
 
-                // Durable offline tracking
+                previousActiveCardIds.forEach { previousCardId ->
+                    val replacedCard = database.cardDao().getCardById(previousCardId)
+                        ?: throw IllegalStateException("Replaced card $previousCardId disappeared during reissue.")
+                    database.pendingChangeDao().enqueueChange(
+                        PendingChangeEntity(
+                            changeId = UUID.randomUUID().toString(),
+                            entityType = SyncEntityType.CARD,
+                            recordId = replacedCard.id,
+                            operationType = SyncOperationType.STATUS_CHANGE,
+                            createdAt = now
+                        )
+                    )
+                }
+
+                database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(newCard))
                 database.pendingChangeDao().enqueueChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),

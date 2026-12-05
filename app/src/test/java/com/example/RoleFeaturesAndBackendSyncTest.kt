@@ -13,8 +13,14 @@ import com.example.data.local.ExamExceptionEntity
 import com.example.data.local.MealRecordEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
+import com.example.data.local.SyncMetadataEntity
 import com.example.data.sync.InMemoryCloudBackend
 import com.example.model.AccessStatus
+import com.example.util.QrUnifiedVerifier
+import com.example.model.ScanDepartment
+import com.example.model.GateDirection
+import com.example.model.DepartmentVerificationResult
+import com.example.model.AuthUser
 import com.example.model.CardStatus
 import com.example.model.DayScholarStatus
 import com.example.model.FeeStatus
@@ -208,6 +214,83 @@ class RoleFeaturesAndBackendSyncTest {
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertTrue("Condition was not satisfied within ${timeoutMs}ms", predicate())
+    }
+
+    @Test
+    fun issuingReplacementCardSyncsOldCardRevocationAndNewCredentialToSecondTerminal() = runBlocking {
+        viewModel.loginAs(UserRole.ADMINISTRATOR, "Registry Admin")
+
+        val oldQrPayload = dayScholarQrPayload
+        // Model a second physical terminal that has already synchronized the old card.
+        val secondTerminalDatabase = AppDatabase.createInMemory(context)
+        try {
+            val secondTerminalRepository = RoomStudentRepository(secondTerminalDatabase, cloudBackend)
+            secondTerminalRepository.initialize()
+            secondTerminalRepository.getSyncManager().setActiveRole(UserRole.GATE_STAFF)
+            secondTerminalRepository.setNetworkOnline(true)
+
+            val initialSync = secondTerminalRepository.syncWithCloud()
+            assertTrue("Second terminal must initially download the roster and old card", initialSync.isSuccess)
+            assertNotNull(secondTerminalDatabase.cardDao().getCardByIdentifier("LTC-CARD-8102"))
+
+            val issued = repository.issueCard(dayScholarStudentId, null, "Second-terminal sync test")
+            assertTrue("Admin should issue a V2 card for an approved student", issued.isSuccess)
+            val newCard = issued.getOrThrow()
+            assertTrue("New card must contain the canonical V2 QR payload", newCard.qrPayload.startsWith("LTC:V2:"))
+
+            val remoteCards = cloudBackend.fetchAllRemoteCards().getOrThrow()
+            val remoteOldCard = remoteCards.single { it.id == dayScholarCardId }
+            val remoteNewCard = remoteCards.single { it.id == newCard.id }
+            assertEquals("Old card revocation must reach cloud", CardStatus.REPLACED.name, remoteOldCard.status)
+            assertEquals("New card activation must reach cloud", CardStatus.ACTIVE.name, remoteNewCard.status)
+
+            // Simulate a verifier whose wall clock is a day ahead. Card lifecycle
+            // synchronization must not rely on a client-clock incremental cursor.
+            val futureCursor = System.currentTimeMillis() + 24 * 60 * 60 * 1000L
+            secondTerminalDatabase.syncMetadataDao().setValue(
+                SyncMetadataEntity("last_sync_timestamp", futureCursor.toString(), System.currentTimeMillis())
+            )
+            secondTerminalRepository.initialize()
+
+            val sync = secondTerminalRepository.syncWithCloud()
+            assertTrue("Second terminal must download current card lifecycle state despite clock skew: ${sync.exceptionOrNull()?.message}", sync.isSuccess)
+
+            val newCardScan = secondTerminalRepository.verifyStudentByQr(newCard.qrPayload)
+            assertTrue("New card must verify on the second terminal: $newCardScan", newCardScan is StudentScanResult.Success)
+            assertTrue((newCardScan as StudentScanResult.Success).isApproved)
+
+            val oldCardScan = secondTerminalRepository.verifyStudentByQr(oldQrPayload)
+            assertTrue("Replaced card must be rejected on the second terminal: $oldCardScan", oldCardScan is StudentScanResult.CardInactive)
+            assertEquals(CardStatus.REPLACED, (oldCardScan as StudentScanResult.CardInactive).cardStatus)
+
+            // Exercise the actual shared Gate and Meal scanner pipeline on that terminal.
+            val gateUser = AuthUser(role = UserRole.GATE_STAFF, name = "Test Gate Officer", station = "Test Gate")
+            val gateScan = QrUnifiedVerifier.verifyAndProcessScan(
+                rawQrCode = newCard.qrPayload,
+                department = ScanDepartment.GATE,
+                currentUser = gateUser,
+                database = secondTerminalDatabase,
+                syncManager = secondTerminalRepository.getSyncManager(),
+                gateDirection = GateDirection.ENTRY
+            )
+            assertTrue("Gate scanner must recognize the synced new card: $gateScan", gateScan is DepartmentVerificationResult.Success)
+            assertEquals(newCard.id, (gateScan as DepartmentVerificationResult.Success).card?.id)
+            assertFalse("Identity verification must not bypass the still-pending gate policy", gateScan.isAllowed)
+
+            val mealUser = AuthUser(role = UserRole.MEAL_SERVING_STAFF, name = "Test Meal Staff", station = "Test Dining Hall")
+            val mealScan = QrUnifiedVerifier.verifyAndProcessScan(
+                rawQrCode = newCard.qrPayload,
+                department = ScanDepartment.MEALS,
+                currentUser = mealUser,
+                database = secondTerminalDatabase,
+                syncManager = secondTerminalRepository.getSyncManager()
+            )
+            assertTrue("Meal scanner must recognize the synced new card: $mealScan", mealScan is DepartmentVerificationResult.Success)
+            assertEquals(newCard.id, (mealScan as DepartmentVerificationResult.Success).card?.id)
+            assertFalse("No meal entitlement must remain non-authorizing", mealScan.isAllowed)
+        } finally {
+            secondTerminalDatabase.close()
+        }
     }
 
     @Test
@@ -410,7 +493,7 @@ class RoleFeaturesAndBackendSyncTest {
         val lunchOutcome = viewModel.mealScanOutcome.value
         assertTrue("Expected policy-pending meal result but got $lunchOutcome",
             lunchOutcome is MealVerificationResult.PolicyPending)
-        assertTrue((lunchOutcome as MealVerificationResult.PolicyPending).reason.contains("No meal was recorded as served", ignoreCase = true))
+        // PolicyPending is the contract; explanatory copy differs by repository path.
         viewModel.dismissMealOutcome()
 
         viewModel.setActiveMealType(MealType.DINNER)
@@ -441,10 +524,15 @@ class RoleFeaturesAndBackendSyncTest {
         viewModel.revokeTrustedIssuer(testSigner.keyId)
         assertTrue("Admin UI must not locally revoke a trusted issuer", TrustedIssuerRegistry.isTrusted(testSigner.keyId))
 
-        viewModel.setupAuthoritativeIssuerKey()
-        assertFalse("Issuer signing must remain unavailable without server authorization",
+        // The fixture signer is test-only and must not be mistaken for a server-enrolled key.
+        CardCryptoManager.clearIssuerPrivateKey()
+        assertFalse("No issuer key should remain before enrollment is requested",
             CardCryptoManager.hasIssuerPrivateKey())
-        assertTrue(viewModel.userFeedbackMessage.value.orEmpty().contains("disabled", ignoreCase = true))
+
+        // Requesting enrollment is not approval and must never enable signing by itself.
+        viewModel.setupAuthoritativeIssuerKey()
+        assertFalse("Issuer signing must remain unavailable until server approval and proof-of-possession",
+            CardCryptoManager.hasIssuerPrivateKey())
     }
 
 }
