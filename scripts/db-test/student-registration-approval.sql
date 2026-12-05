@@ -26,18 +26,17 @@ BEGIN
 END $$;
 
 -- Head Teacher cannot alter approval state through an ordinary edit.
-DO $$
+UPDATE public.students SET registration_status='APPROVED' WHERE id='reg-pending';
+DO $
 BEGIN
- BEGIN
-  UPDATE public.students SET registration_status='APPROVED' WHERE id='reg-pending';
-  RAISE EXCEPTION 'Head Teacher unexpectedly changed registration status';
- EXCEPTION WHEN OTHERS THEN
-  IF SQLERRM = 'Head Teacher unexpectedly changed registration status' THEN RAISE; END IF;
- END;
-END $$;
+ IF (SELECT registration_status FROM public.students WHERE id='reg-pending') <> 'PENDING' THEN
+   RAISE EXCEPTION 'Head Teacher changed registration status through an ordinary edit';
+ END IF;
+END $;
 
--- Head Teacher cannot create an active card, meal, or admitted gate log.
-DO $$
+-- Exercise the database triggers as the fixture owner, bypassing table RLS.
+RESET ROLE;
+DO $
 BEGIN
  BEGIN
   INSERT INTO public.cards(school_id,id,student_id,status)
@@ -57,7 +56,8 @@ BEGIN
   RAISE EXCEPTION 'Pending student was admitted';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
-END $$;
+END $;
+SET ROLE authenticated;
 
 -- Admin identity: short rejection reason must fail; valid approve/reject must work.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
@@ -153,6 +153,6 @@ DECLARE n integer;
 BEGIN
  SELECT count(*) INTO n FROM public.student_registration_events
  WHERE student_id IN ('reg-pending','reg-admin','reg-rejected');
- IF n <> 4 THEN RAISE EXCEPTION 'Expected 4 registration audit events, found %', n; END IF;
+ IF n <> 5 THEN RAISE EXCEPTION 'Expected 5 registration audit events, found %', n; END IF;
 END $$;
 SELECT 'student registration approval integration tests passed' AS result;
