@@ -726,7 +726,13 @@ class RoomStudentRepository(
 
         try {
             database.withTransaction {
-                // Mark previous active cards as REPLACED
+                // Replacements are two-sided: publish revocation of every old ACTIVE
+                // card as well as creation of the new credential. Without the old-card
+                // outbox entries, another terminal could keep accepting a stale badge.
+                val previousActiveCardIds = database.cardDao().getCardsForStudent(student.id)
+                    .filter { it.status == CardStatus.ACTIVE.name && !it.isDeleted }
+                    .map { it.id }
+
                 database.cardDao().markActiveCardsReplaced(
                     studentId = student.id,
                     newCardId = newCard.id,
@@ -734,11 +740,24 @@ class RoomStudentRepository(
                     reason = "Replaced by new card $cardIdentifier",
                     updatedAt = now
                 )
-                database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(newCard))
 
+                previousActiveCardIds.forEach { previousCardId ->
+                    val replacedCard = database.cardDao().getCardById(previousCardId)
+                        ?: throw IllegalStateException("Replaced card $previousCardId disappeared during issuance.")
+                    database.pendingChangeDao().enqueueChange(
+                        PendingChangeEntity(
+                            changeId = UUID.randomUUID().toString(),
+                            entityType = SyncEntityType.CARD,
+                            recordId = replacedCard.id,
+                            operationType = SyncOperationType.STATUS_CHANGE,
+                            createdAt = now
+                        )
+                    )
+                }
+
+                database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(newCard))
                 testFailureInterceptor?.invoke("issueCard_afterLocalWrites")
 
-                // Durable offline tracking: Record newly issued card
                 database.pendingChangeDao().enqueueChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
