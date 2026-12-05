@@ -76,7 +76,30 @@ SET ROLE authenticated;
 -- Admin identity: short rejection reason must fail; valid approve/reject must work.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 SELECT set_config('test.staff_role','ADMIN',false);
-DO $$
+
+-- Active-card sync retries must be idempotent, while revoked cards must never
+-- be restored by an administrator's upsert.
+INSERT INTO public.cards(school_id,id,student_id,status)
+VALUES ('ltc_school_01','card-retry','reg-admin','ACTIVE');
+INSERT INTO public.cards(school_id,id,student_id,status)
+VALUES ('ltc_school_01','card-retry','reg-admin','ACTIVE')
+ON CONFLICT (school_id,id) DO UPDATE SET status=EXCLUDED.status;
+UPDATE public.cards SET status='REPLACED' WHERE school_id='ltc_school_01' AND id='card-retry';
+DO $
+BEGIN
+  BEGIN
+    INSERT INTO public.cards(school_id,id,student_id,status)
+    VALUES ('ltc_school_01','card-retry','reg-admin','ACTIVE')
+    ON CONFLICT (school_id,id) DO UPDATE SET status=EXCLUDED.status;
+    RAISE EXCEPTION 'A revoked card was restored by an active-card upsert';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  IF (SELECT status FROM public.cards WHERE school_id='ltc_school_01' AND id='card-retry') <> 'REPLACED' THEN
+    RAISE EXCEPTION 'Rejected card reactivation changed the stored status';
+  END IF;
+END $;
+
+DO $
 BEGIN
  BEGIN
   PERFORM public.scholink_decide_student_registration('ltc_school_01','reg-pending','REJECT','too short');
