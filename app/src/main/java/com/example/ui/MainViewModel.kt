@@ -730,13 +730,17 @@ class MainViewModel(
     }
 
     fun registerNewStudent(student: Student, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
-        if (!requireAdminRole("Registering new students")) {
-            onComplete(false, "Access Denied: Administrator role required.")
+        val role = _currentUser.value?.role
+        if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
+            onComplete(false, "Access Denied: Admin or Head Teacher role required.")
             return
         }
+        val submittedStudent = student.copy(
+            registrationStatus = if (role == UserRole.ADMINISTRATOR) "APPROVED" else "PENDING"
+        )
         viewModelScope.launch {
             try {
-                val result = repository.addStudent(student)
+                val result = repository.addStudent(submittedStudent)
                 if (result.isFailure) {
                     val msg = result.exceptionOrNull()?.localizedMessage ?: "Failed to save the student record."
                     _userFeedbackMessage.value = msg
@@ -755,12 +759,16 @@ class MainViewModel(
                 }
 
                 val msg = if (syncResult.isSuccess) {
-                    "Student ${student.fullName} (${student.studentNumber}) was saved and synchronized. Confirm that a signed V2 ID card has been issued before printing."
+                    if (role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was submitted for Admin approval."
+                    } else {
+                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved and synchronized. Confirm that a signed V2 ID card has been issued before printing."
+                    }
                 } else {
                     val detail = syncResult.exceptionOrNull()?.localizedMessage
                         ?.takeIf { it.isNotBlank() }
                     buildString {
-                        append("Student ${student.fullName} (${student.studentNumber}) was saved on this device; cloud synchronization is pending.")
+                        append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; cloud synchronization is pending.")
                         append(" Confirm that a signed V2 ID card has been issued before printing.")
                         if (detail != null) append(" Details: ").append(detail)
                     }
@@ -778,8 +786,9 @@ class MainViewModel(
     }
 
     fun updateStudentDetails(student: Student, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
-        if (!requireAdminRole("Updating student records")) {
-            onComplete(false, "Access Denied: Administrator role required.")
+        val role = _currentUser.value?.role
+        if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
+            onComplete(false, "Access Denied: Admin or Head Teacher role required.")
             return
         }
         viewModelScope.launch {
