@@ -192,6 +192,21 @@ class MultiDepartmentScanningTest {
     }
 
     @Test
+    fun pendingRegistrationIsDeniedByOfflineRepositoryQrVerification() = runBlocking {
+        val pending = database.studentDao().getStudentById(dayScholarStudentId)!!
+            .copy(registrationStatus = "PENDING")
+        database.studentDao().insertOrUpdateStudent(pending)
+
+        val repository = RoomStudentRepository(database, InMemoryCloudBackend())
+        val result = repository.verifyStudentByQr(dayScholarQrPayload)
+
+        assertTrue(result is com.example.model.StudentScanResult.Success)
+        val decision = result as com.example.model.StudentScanResult.Success
+        assertFalse("A valid signature must not override pending registration", decision.isApproved)
+        assertTrue(decision.reason.contains("PENDING", ignoreCase = true))
+    }
+
+    @Test
     fun test01_GateWorkflow_EntryAndExitRecording() = runBlocking {
         val gateGuard = AuthUser(
             role = UserRole.GATE_STAFF,
