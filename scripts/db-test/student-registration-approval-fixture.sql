@@ -16,7 +16,18 @@ CREATE TABLE public.cards (
   status text NOT NULL,
   PRIMARY KEY (school_id, id)
 );
-GRANT INSERT, UPDATE ON public.cards TO authenticated;
+ALTER TABLE public.cards ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, UPDATE ON public.cards TO authenticated;
+CREATE POLICY "admins can create cards"
+  ON public.cards FOR INSERT TO authenticated
+  WITH CHECK (private.is_active_staff(school_id, ARRAY['ADMIN']::text[]));
+CREATE POLICY "admins can update cards without restoring revoked cards"
+  ON public.cards FOR UPDATE TO authenticated
+  USING (private.is_active_staff(school_id, ARRAY['ADMIN']::text[]))
+  WITH CHECK (
+    private.is_active_staff(school_id, ARRAY['ADMIN']::text[])
+    AND status <> 'ACTIVE'
+  );
 INSERT INTO auth.users(id) VALUES
  ('00000000-0000-4000-8000-000000000001'),
  ('00000000-0000-4000-8000-000000000002');
