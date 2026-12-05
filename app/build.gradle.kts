@@ -1,5 +1,12 @@
 import org.gradle.api.tasks.testing.Test
 
+val scholinkSchoolId = providers.gradleProperty("scholink.schoolId")
+  .orElse("ltc_school_01")
+  .get()
+require(Regex("^[A-Za-z0-9_-]+$").matches(scholinkSchoolId)) {
+  "Invalid scholink.schoolId Gradle property."
+}
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -23,6 +30,7 @@ android {
     versionName = System.getenv("VERSION_NAME") ?: "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    buildConfigField("String", "SCHOLINK_SCHOOL_ID", "\"$scholinkSchoolId\"")
   }
 
   signingConfigs {
