@@ -246,6 +246,19 @@ jobs:
           PGPASSWORD: postgres
         run: bash scripts/db-test/meal-sync-concurrency.sh
 
+      - name: Prepare synthetic registration approval fixtures
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-approval-fixture.sql
+      - name: Apply student registration approval migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205100000_scholink_student_registration_approval.sql
+      - name: Verify student registration approval security boundaries
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-approval.sql
+
 
   supabase-authenticated-role-tests:
     name: Authenticated Supabase role-boundary tests (staging)
