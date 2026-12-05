@@ -501,7 +501,7 @@ class RoomStudentRepository(
 
         // A card is ACTIVE only when a trusted issuer has produced a valid V2 payload.
         // Never persist an ACTIVE card with an empty/unsigned QR credential.
-        val firstCard = if (CardCryptoManager.hasIssuerPrivateKey()) {
+        val firstCard = if (student.registrationStatus == "APPROVED" && CardCryptoManager.hasIssuerPrivateKey()) {
             val cleanStudentNum = student.studentNumber.removePrefix("LTC-").removePrefix("OAK-")
             val cardId = "CRD-$cleanStudentNum-01"
             val signedPayload = runCatching { CardCryptoManager.signCardPayload(cardId) }
