@@ -274,7 +274,7 @@ class RoleFeaturesAndBackendSyncTest {
                 gateDirection = GateDirection.ENTRY
             )
             assertTrue("Gate scanner must recognize the synced new card: $gateScan", gateScan is DepartmentVerificationResult.Success)
-            assertEquals(newCard.id, (gateScan as DepartmentVerificationResult.Success).card.id)
+            assertEquals(newCard.id, (gateScan as DepartmentVerificationResult.Success).card?.id)
             assertFalse("Identity verification must not bypass the still-pending gate policy", gateScan.isAllowed)
 
             val mealUser = AuthUser(role = UserRole.MEAL_SERVING_STAFF, name = "Test Meal Staff", station = "Test Dining Hall")
@@ -286,7 +286,7 @@ class RoleFeaturesAndBackendSyncTest {
                 syncManager = secondTerminalRepository.getSyncManager()
             )
             assertTrue("Meal scanner must recognize the synced new card: $mealScan", mealScan is DepartmentVerificationResult.Success)
-            assertEquals(newCard.id, (mealScan as DepartmentVerificationResult.Success).card.id)
+            assertEquals(newCard.id, (mealScan as DepartmentVerificationResult.Success).card?.id)
             assertFalse("No meal entitlement must remain non-authorizing", mealScan.isAllowed)
         } finally {
             secondTerminalDatabase.close()
