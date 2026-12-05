@@ -190,6 +190,28 @@ object QrUnifiedVerifier {
         }
         val student = studentEntity.toDomain()
 
+        // Registration approval is a separate hard gate from fee/access status.
+        // Enforce it locally as well as in Supabase so offline terminals deny safely.
+        if (student.registrationStatus != "APPROVED") {
+            return@withContext DepartmentVerificationResult.Success(
+                student = student,
+                card = card,
+                department = department,
+                isAllowed = false,
+                statusHeadline = "REGISTRATION NOT APPROVED",
+                statusDetail = if (student.registrationStatus == "REJECTED") {
+                    "This student registration was rejected by an Administrator. Gate and meal service are denied."
+                } else {
+                    "This student registration is awaiting Admin approval. Gate and meal service are denied."
+                },
+                isOffline = isOffline,
+                syncTimestamp = lastSync,
+                mealType = if (department == ScanDepartment.MEALS) mealType else null,
+                mealStatus = if (department == ScanDepartment.MEALS) MealServingStatus.POLICY_PENDING else null,
+                isPolicyPending = true
+            )
+        }
+
         val todayStr = dateFormat.format(Date())
         val now = System.currentTimeMillis()
 
