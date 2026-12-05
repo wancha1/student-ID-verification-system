@@ -95,6 +95,18 @@ jobs:
             STORE_PASSWORD="$STORE_PASSWORD" \
             KEY_PASSWORD="$STORE_PASSWORD" \
             gradle --no-daemon --no-build-cache -Pscholink.schoolId=staging_school_01 assembleDebug assembleRelease
+      - name: Verify compiled APK backend and tenant
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_url='https://jzsjdybruowhlqzfqoej.supabase.co'
+          for variant in debug release; do
+            config="app/build/generated/source/buildConfig/$variant/com/example/BuildConfig.java"
+            test -s "$config"
+            grep -Fq "SUPABASE_URL = \"$expected_url\";" "$config"
+            grep -Fq 'SCHOLINK_SCHOOL_ID = "staging_school_01";' "$config"
+            echo "Verified compiled $variant BuildConfig targets isolated Scholink staging."
+          done
       - name: Prefetch Robolectric Android 14 runtime
         shell: bash
         run: |
