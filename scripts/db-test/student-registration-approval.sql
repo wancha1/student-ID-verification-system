@@ -1,6 +1,8 @@
 -- Direct database assertions for registration approval. Synthetic IDs only.
 \set ON_ERROR_STOP on
-SET ROLE authenticated;
+-- Run as the fixture owner so these assertions exercise SECURITY DEFINER triggers
+-- and RPC guards independently of the separate RLS role-boundary suite.
+RESET ROLE;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
 SELECT set_config('test.staff_authorized','true',false);
 SELECT set_config('test.staff_role','HEAD_TEACHER',false);
