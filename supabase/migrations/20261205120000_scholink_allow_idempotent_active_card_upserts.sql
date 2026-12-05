@@ -1,12 +1,15 @@
 -- Permit safe retries of active-card upserts without permitting revoked-card reactivation.
--- The existing update policy intentionally permits ACTIVE -> non-ACTIVE transitions only.
--- This additional policy permits ACTIVE -> ACTIVE refreshes, but its USING clause means
--- a LOST/REPLACED/DEACTIVATED row can never use it to become ACTIVE again.
+-- PostgreSQL combines permissive policies with OR across USING expressions and separately
+-- across WITH CHECK expressions. Therefore the old update policy must also restrict USING
+-- to rows that are currently ACTIVE; a second permissive policy alone cannot safely pair
+-- its USING and WITH CHECK conditions with the older policy.
 
+DROP POLICY IF EXISTS "admins can update cards without restoring revoked cards"
+  ON public.cards;
 DROP POLICY IF EXISTS "admins can refresh active cards without restoring revoked cards"
   ON public.cards;
 
-CREATE POLICY "admins can refresh active cards without restoring revoked cards"
+CREATE POLICY "admins can update active cards without restoring revoked cards"
 ON public.cards
 FOR UPDATE
 TO authenticated
@@ -16,5 +19,4 @@ USING (
 )
 WITH CHECK (
   private.is_active_staff(school_id, ARRAY['ADMIN']::text[])
-  AND status = 'ACTIVE'
 );
