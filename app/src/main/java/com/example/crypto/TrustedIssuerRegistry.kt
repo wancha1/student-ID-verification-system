@@ -93,6 +93,53 @@ object TrustedIssuerRegistry {
     }
 
     /**
+     * Replaces the local trust snapshot with keys fetched from the authenticated school API.
+     * This is intentionally internal: callers must obtain the rows from the server, never
+     * from QR payloads or user-entered values.
+     */
+    @Synchronized
+    internal fun replaceFromServer(entries: List<TrustedIssuerEntry>) {
+        val prefs = getPrefs()
+            ?: throw IllegalStateException("Trusted issuer registry is not initialized.")
+
+        val incoming = entries.associateBy { it.kid.trim().lowercase() }
+        require(incoming.size == entries.size) { "Server returned duplicate issuer key IDs." }
+
+        entries.forEach { entry ->
+            val cleanKid = entry.kid.trim().lowercase()
+            require(cleanKid.isNotBlank()) { "Server returned an empty issuer key ID." }
+            val decoded = CardCryptoUtils.decodePublicKeyFromBase64(entry.publicKeyBase64)
+            require(CardCryptoUtils.computeKeyId(decoded).equals(cleanKid, ignoreCase = true)) {
+                "Server issuer key ID does not match its public key."
+            }
+            val existing = getIssuerEntry(cleanKid)
+            require(existing?.isRevoked != true || entry.isRevoked) {
+                "A locally retained revoked issuer key cannot be reactivated."
+            }
+        }
+
+        // Preserve local revocation tombstones even if a server response omits an old key.
+        val retainedTombstones = getAllIssuers()
+            .filter { it.isRevoked && it.kid !in incoming.keys }
+        val snapshot = (entries + retainedTombstones).associateBy { it.kid.trim().lowercase() }
+
+        val editor = prefs.edit().clear()
+        editor.putStringSet(KEY_ISSUER_KIDS, snapshot.keys)
+        snapshot.values.forEach { entry ->
+            val kid = entry.kid.trim().lowercase()
+            editor.putString("$KEY_PREFIX_PUBKEY$kid", entry.publicKeyBase64)
+            editor.putString("$KEY_PREFIX_LABEL$kid", entry.label)
+            editor.putLong("$KEY_PREFIX_ENROLLED_AT$kid", entry.enrolledAt)
+            editor.putBoolean("$KEY_PREFIX_REVOKED$kid", entry.isRevoked)
+        }
+        check(editor.commit()) { "Could not persist the trusted issuer snapshot." }
+
+        keyCache.clear()
+        entryCache.clear()
+        loadAllFromStorage()
+    }
+
+    /**
      * Retrieves the trusted public key for the specified key identifier.
      * Returns null if the kid is unknown or if the key has been revoked.
      */
