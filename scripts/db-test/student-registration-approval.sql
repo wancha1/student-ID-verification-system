@@ -89,6 +89,10 @@ INSERT INTO public.cards(school_id,id,student_id,status)
 VALUES ('ltc_school_01','card-retry','reg-card-approved','ACTIVE')
 ON CONFLICT (school_id,id) DO UPDATE SET status=EXCLUDED.status;
 UPDATE public.cards SET status='REPLACED' WHERE school_id='ltc_school_01' AND id='card-retry';
+-- A retry after the server applied the revocation must also be idempotent.
+INSERT INTO public.cards(school_id,id,student_id,status)
+VALUES ('ltc_school_01','card-retry','reg-card-approved','REPLACED')
+ON CONFLICT (school_id,id) DO UPDATE SET status=EXCLUDED.status;
 DO $function$
 BEGIN
   BEGIN
