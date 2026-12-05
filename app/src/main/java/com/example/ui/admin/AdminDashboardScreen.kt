@@ -97,6 +97,7 @@ fun AdminDashboardScreen(
     onSelectStudent: (String) -> Unit,
     onQuickToggleFeeStatus: (studentId: String, currentStatus: FeeStatus) -> Unit,
     onAddStudent: (Student) -> Unit,
+    onDecideStudentRegistration: (studentId: String, decision: String, reason: String?) -> Unit = { _, _, _ -> },
     mealEligibility: List<MealEligibilityEntity> = emptyList(),
     onRefreshMealEligibility: () -> Unit = {},
     onSetMealEligibility: (studentIds: List<String>, mealType: String, eligible: Boolean) -> Unit = { _, _, _ -> },
@@ -110,6 +111,8 @@ fun AdminDashboardScreen(
 
     var showAddStudentDialog by remember { mutableStateOf(false) }
     var showMealEligibilityDialog by remember { mutableStateOf(false) }
+    var studentToReject by remember { mutableStateOf<Student?>(null) }
+    var rejectionReason by remember { mutableStateOf("") }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -303,6 +306,69 @@ fun AdminDashboardScreen(
                         students = allStudents,
                         scanLogs = scanLogs
                     )
+                }
+            }
+
+            // Admin review queue: only server-confirmed decisions change registration state.
+            if (user.role == UserRole.ADMINISTRATOR) {
+                item {
+                    val pendingRegistrations = allStudents.filter { it.registrationStatus == "PENDING" }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Pending registrations", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "${pendingRegistrations.size} awaiting Admin decision",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(color = PendingAmber.copy(alpha = 0.16f), shape = RoundedCornerShape(10.dp)) {
+                                    Text(
+                                        pendingRegistrations.size.toString(),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        color = PendingAmber,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (pendingRegistrations.isEmpty()) {
+                                Text("No registrations are waiting for approval.", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                pendingRegistrations.forEach { student ->
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(student.fullName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${student.studentNumber} • ${student.gradeClass}", style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        TextButton(
+                                            onClick = { onDecideStudentRegistration(student.id, "APPROVE", null) },
+                                            modifier = Modifier.testTag("approve_registration_${student.id}")
+                                        ) { Text("Approve", color = ApprovedGreen) }
+                                        TextButton(
+                                            onClick = { studentToReject = student; rejectionReason = "" },
+                                            modifier = Modifier.testTag("reject_registration_${student.id}")
+                                        ) { Text("Reject", color = RejectedRed) }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -590,6 +656,42 @@ fun AdminDashboardScreen(
             onDismiss = { showMealEligibilityDialog = false },
             onApply = { studentIds, mealType, eligible ->
                 onSetMealEligibility(studentIds, mealType, eligible)
+            }
+        )
+    }
+
+    if (user.role == UserRole.ADMINISTRATOR && studentToReject != null) {
+        AlertDialog(
+            onDismissRequest = { studentToReject = null; rejectionReason = "" },
+            title = { Text("Reject registration") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Reject ${studentToReject?.fullName ?: "this student"}? The reason is recorded in the registration audit.")
+                    OutlinedTextField(
+                        value = rejectionReason,
+                        onValueChange = { rejectionReason = it },
+                        label = { Text("Reason for rejection") },
+                        supportingText = { Text("Enter at least 10 characters.") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth().testTag("input_registration_rejection_reason")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = studentToReject
+                        if (target != null && rejectionReason.trim().length >= 10) {
+                            onDecideStudentRegistration(target.id, "REJECT", rejectionReason.trim())
+                            studentToReject = null
+                            rejectionReason = ""
+                        }
+                    },
+                    enabled = rejectionReason.trim().length >= 10
+                ) { Text("Confirm rejection") }
+            },
+            dismissButton = {
+                TextButton(onClick = { studentToReject = null; rejectionReason = "" }) { Text("Cancel") }
             }
         )
     }
