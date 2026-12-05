@@ -768,8 +768,12 @@ class MainViewModel(
                     val detail = syncResult.exceptionOrNull()?.localizedMessage
                         ?.takeIf { it.isNotBlank() }
                     buildString {
-                        append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; cloud synchronization is pending.")
-                        append(" Confirm that a signed V2 ID card has been issued before printing.")
+                        if (role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                            append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; submission to Admin is pending cloud synchronization.")
+                        } else {
+                            append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; cloud synchronization is pending.")
+                            append(" Confirm that a signed V2 ID card has been issued before printing.")
+                        }
                         if (detail != null) append(" Details: ").append(detail)
                     }
                 }
