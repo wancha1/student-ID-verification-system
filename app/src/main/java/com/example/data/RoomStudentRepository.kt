@@ -241,8 +241,19 @@ class RoomStudentRepository(
 
                 val student = studentEntity.toDomain()
 
-                // 5. Evaluate fee and day-scholar gate access rules
-                if (!student.isDayScholar) {
+                // 5. Registration approval is a prerequisite for every gate decision.
+                // This check must be repeated on the offline terminal; server-side write
+                // guards alone cannot protect a stale local cache.
+                if (student.registrationStatus != "APPROVED") {
+                    StudentScanResult.Success(
+                        student = student,
+                        card = card,
+                        isApproved = false,
+                        reason = "Student registration is ${student.registrationStatus}. Refer to Administration.",
+                        isOfflineData = isOffline,
+                        lastSyncTimestamp = lastSync
+                    )
+                } else if (!student.isDayScholar) {
                     StudentScanResult.Success(
                         student = student,
                         card = card,
@@ -358,8 +369,17 @@ class RoomStudentRepository(
             }
         }
 
-        // Active Card exists: Check student gate authorization criteria
-        return if (!student.isDayScholar) {
+        // Active Card exists: registration approval is a prerequisite, including offline.
+        return if (student.registrationStatus != "APPROVED") {
+            StudentScanResult.Success(
+                student = student,
+                card = activeCard,
+                isApproved = false,
+                reason = "Student registration is ${student.registrationStatus}. Refer to Administration.",
+                isOfflineData = isOffline,
+                lastSyncTimestamp = lastSync
+            )
+        } else if (!student.isDayScholar) {
             StudentScanResult.Success(
                 student = student,
                 card = activeCard,
