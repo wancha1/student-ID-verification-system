@@ -1,5 +1,7 @@
 package com.example.ui
 
+import com.example.BuildConfig
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -1365,7 +1367,7 @@ class MainViewModel(
             try {
                 val coordinator = IssuerEnrollmentCoordinator(context)
                 val requestId = coordinator.requestEnrollment(
-                    schoolId = "ltc_school_01",
+                    schoolId = BuildConfig.SCHOLINK_SCHOOL_ID,
                     deviceLabel = android.os.Build.MODEL.take(120),
                     preferStrongBox = preferStrongBox
                 )
