@@ -1,6 +1,7 @@
 package com.example.ui.admin
 
 import android.os.Build
+import com.example.BuildConfig
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -107,7 +108,7 @@ fun IssuerEnrollmentScreen(
                     onClick = {
                         runAction {
                             val id = coordinator.requestEnrollment(
-                                schoolId = "ltc_school_01",
+                                schoolId = BuildConfig.SCHOLINK_SCHOOL_ID,
                                 deviceLabel = Build.MODEL.take(120)
                             )
                             requestId = id
