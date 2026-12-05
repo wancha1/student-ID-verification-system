@@ -181,6 +181,13 @@ class IssuerEnrollmentCoordinator(context: Context) {
                 )
             }
         }
+        // An unexpectedly empty response must not erase a previously provisioned
+        // active trust snapshot. Revocations are represented explicitly as tombstones.
+        if (entries.isEmpty() && TrustedIssuerRegistry.getAllIssuers().any { !it.isRevoked }) {
+            throw IllegalStateException(
+                "The server returned an empty issuer trust snapshot; the previously verified snapshot was retained."
+            )
+        }
         TrustedIssuerRegistry.replaceFromServer(entries)
         return entries.count { !it.isRevoked }
     }
