@@ -154,13 +154,22 @@ fun StudentAccessApp(
         com.example.util.FeedbackHelper.playStartupSound(context)
     }
 
-    // Restore signing authority only after the signed-in leadership session
-    // confirms this exact device key is still trusted and has not been revoked.
+    // Every authenticated staff terminal receives the same server-authorized issuer
+    // public-key snapshot. This is required for offline gate and meal verification.
+    // Only leadership terminals may restore the private signing capability.
     LaunchedEffect(currentUser?.role) {
         val role = currentUser?.role
-        if (role == UserRole.ADMINISTRATOR || role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+        if (role != null) {
+            val coordinator = IssuerEnrollmentCoordinator(context)
             runCatching {
-                IssuerEnrollmentCoordinator(context).restoreTrustedIssuerSigner("ltc_school_01")
+                coordinator.syncTrustedIssuerKeys("ltc_school_01")
+            }
+            if (role == UserRole.ADMINISTRATOR || role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                runCatching {
+                    coordinator.restoreTrustedIssuerSigner("ltc_school_01")
+                }
+            } else {
+                CardCryptoManager.clearIssuerPrivateKey()
             }
         } else {
             CardCryptoManager.clearIssuerPrivateKey()
