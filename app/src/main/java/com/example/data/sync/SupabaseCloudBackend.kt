@@ -2,6 +2,7 @@ package com.example.data.sync
 
 import android.content.Context
 import android.net.Uri
+import com.example.BuildConfig
 import com.example.data.auth.SupabaseClientFactory
 import com.example.data.local.AttendanceRecordEntity
 import com.example.data.local.CardEntity
@@ -32,7 +33,7 @@ import java.io.File
  * Supabase RLS remains authoritative; this guard prevents unauthorized writes
  * from being queued or attempted by read-only operational roles.
  */
-internal const val SCHOLINK_LTC_SCHOOL_ID = "ltc_school_01"
+internal val SCHOLINK_LTC_SCHOOL_ID = BuildConfig.SCHOLINK_SCHOOL_ID
 
 internal fun canWriteStudentRecords(role: String): Boolean = role in setOf("ADMIN", "HEAD_TEACHER")
 
@@ -827,7 +828,7 @@ class SupabaseCloudBackend(
     }
 
     private companion object {
-        const val LTC_SCHOOL_ID = SCHOLINK_LTC_SCHOOL_ID
+        val LTC_SCHOOL_ID = SCHOLINK_LTC_SCHOOL_ID
         const val PHOTO_BUCKET = "student-photos"
         const val MAX_PHOTO_BYTES = 5 * 1024 * 1024
         const val PAGE_SIZE = 500L
