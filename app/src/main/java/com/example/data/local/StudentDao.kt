@@ -39,6 +39,9 @@ interface StudentDao {
     @Query("UPDATE students SET accessStatus = :newStatus, updatedAt = :updatedAt WHERE id = :studentId")
     suspend fun updateAccessStatus(studentId: String, newStatus: String, updatedAt: Long)
 
+    @Query("UPDATE students SET registrationStatus = :status, updatedAt = :updatedAt WHERE id = :studentId")
+    suspend fun updateRegistrationStatus(studentId: String, status: String, updatedAt: Long)
+
     @Query("SELECT * FROM students WHERE accessStatus = :status AND isDeleted = 0 ORDER BY name ASC")
     fun getStudentsByAccessStatus(status: String): Flow<List<StudentEntity>>
 
