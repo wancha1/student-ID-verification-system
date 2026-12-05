@@ -85,7 +85,7 @@ INSERT INTO public.cards(school_id,id,student_id,status)
 VALUES ('ltc_school_01','card-retry','reg-admin','ACTIVE')
 ON CONFLICT (school_id,id) DO UPDATE SET status=EXCLUDED.status;
 UPDATE public.cards SET status='REPLACED' WHERE school_id='ltc_school_01' AND id='card-retry';
-DO $
+DO $function$
 BEGIN
   BEGIN
     INSERT INTO public.cards(school_id,id,student_id,status)
@@ -97,9 +97,9 @@ BEGIN
   IF (SELECT status FROM public.cards WHERE school_id='ltc_school_01' AND id='card-retry') <> 'REPLACED' THEN
     RAISE EXCEPTION 'Rejected card reactivation changed the stored status';
   END IF;
-END $;
+END $function$;
 
-DO $
+DO $function$
 BEGIN
  BEGIN
   PERFORM public.scholink_decide_student_registration('ltc_school_01','reg-pending','REJECT','too short');
