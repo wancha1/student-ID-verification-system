@@ -246,8 +246,13 @@ class SyncManager(
                     // Photo refresh does not block access-record synchronization.
                 }
 
-                // 6. Fetch modified card records from cloud
-                val fetchCardsResult = remoteCloudDataSource.fetchCardsUpdatedSince((lastSuccessfulSyncTime - 5000).coerceAtLeast(-1L))
+                // 6. Fetch the school card snapshot from cloud.
+                // Card lifecycle changes must reach offline verifiers even when device clocks
+                // differ: client-written updated_at_ms values are not a safe cross-device cursor.
+                // Card sets are bounded by issued credentials and the fetch implementation pages
+                // results; monotonic revocation handling below prevents stale ACTIVE rows reviving
+                // locally revoked credentials.
+                val fetchCardsResult = remoteCloudDataSource.fetchAllRemoteCards()
                 if (fetchCardsResult.isFailure) {
                     throw fetchCardsResult.exceptionOrNull() ?: IllegalStateException("Failed to fetch remote cards")
                 }
