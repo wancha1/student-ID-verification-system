@@ -13,7 +13,7 @@ class MealEligibilityPolicyTest {
         effectiveUntil: String? = null,
         lastSyncedAt: Long = 1_000_000L
     ) = MealEligibilityEntity(
-        schoolId = "ltc_school_01",
+        schoolId = BuildConfig.SCHOLINK_SCHOOL_ID,
         studentId = "student-test-01",
         mealType = "LUNCH",
         isEligible = isEligible,
