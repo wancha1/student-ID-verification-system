@@ -13,6 +13,7 @@ class StudentRegistrationApprovalPolicyTest {
         studentNumber = "LTC-TEST-001",
         firstName = "Synthetic",
         lastName = "Student",
+        gradeClass = "Senior 1-A",
         isDayScholar = true,
         feesStatus = FeeStatus.CLEARED,
         accessStatus = AccessStatus.APPROVED,
