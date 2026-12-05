@@ -596,6 +596,37 @@ class RoomStudentRepository(
         }
     }
 
+    override suspend fun decideStudentRegistration(
+        studentId: String,
+        decision: String,
+        reason: String?
+    ): Result<Unit> = withContext(ioDispatcher) {
+        val normalizedDecision = decision.trim().uppercase()
+        if (normalizedDecision !in setOf("APPROVE", "REJECT")) {
+            return@withContext Result.failure(IllegalArgumentException("Choose APPROVE or REJECT."))
+        }
+        if (normalizedDecision == "REJECT" && reason.orEmpty().trim().length < 10) {
+            return@withContext Result.failure(IllegalArgumentException("A rejection reason of at least 10 characters is required."))
+        }
+        val current = database.studentDao().getStudentById(studentId)
+            ?: return@withContext Result.failure(NoSuchElementException("Student registration not found on this device."))
+        if (current.registrationStatus != "PENDING") {
+            return@withContext Result.failure(IllegalStateException("Only pending registrations can be decided."))
+        }
+
+        // The server RPC is authoritative. Never queue a local status change while offline.
+        val remote = remoteCloudDataSource.decideStudentRegistration(studentId, normalizedDecision, reason?.trim())
+        if (remote.isFailure) return@withContext Result.failure(
+            remote.exceptionOrNull() ?: IllegalStateException("The server did not confirm the decision.")
+        )
+        val confirmedStatus = remote.getOrThrow()
+        if (confirmedStatus !in setOf("APPROVED", "REJECTED")) {
+            return@withContext Result.failure(IllegalStateException("The server returned an unknown registration status."))
+        }
+        database.studentDao().updateRegistrationStatus(studentId, confirmedStatus, System.currentTimeMillis())
+        Result.success(Unit)
+    }
+
     override suspend fun deleteStudent(studentId: String): Result<Unit> = withContext(ioDispatcher) {
         val now = System.currentTimeMillis()
         try {
