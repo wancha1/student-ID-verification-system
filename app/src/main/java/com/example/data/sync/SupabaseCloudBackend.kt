@@ -149,7 +149,8 @@ class SupabaseCloudBackend(
                 notes = privateProfile?.notes.orEmpty(),
                 qrToken = row.qrToken.orEmpty(),
                 updatedAt = row.updatedAtMs,
-                isDeleted = row.isDeleted
+                isDeleted = row.isDeleted,
+                registrationStatus = row.registrationStatus
             )
         }
     }
@@ -261,8 +262,8 @@ class SupabaseCloudBackend(
     override suspend fun pushStudentChanges(students: List<StudentEntity>): Result<Unit> = runCatching {
         if (students.isEmpty()) return@runCatching
         val role = activeRole()
-        if (!canWriteStudentRecords(role)) {
-            throw SecurityException("Only an administrator can update student records and photos.")
+        if (role !in setOf("ADMIN", "HEAD_TEACHER")) {
+            throw SecurityException("Only an Admin or Head Teacher can submit or edit student records.")
         }
 
         for (student in students) {
@@ -557,7 +558,8 @@ class SupabaseCloudBackend(
         @SerialName("academic_year") val academicYear: String? = null,
         @SerialName("qr_token") val qrToken: String? = null,
         @SerialName("updated_at_ms") val updatedAtMs: Long,
-        @SerialName("is_deleted") val isDeleted: Boolean = false
+        @SerialName("is_deleted") val isDeleted: Boolean = false,
+        @SerialName("registration_status") val registrationStatus: String = "APPROVED"
     ) {
         companion object {
             fun from(s: StudentEntity, school: String, photo: String?): StudentRow {
@@ -574,7 +576,7 @@ class SupabaseCloudBackend(
                 transportRoute = s.transportRoute, gender = s.gender,
                 avatarColorSeed = s.avatarColorSeed, homeroomTeacher = s.homeroomTeacher,
                 academicYear = s.academicYear, qrToken = s.qrToken, updatedAtMs = s.updatedAt,
-                    isDeleted = s.isDeleted
+                    isDeleted = s.isDeleted, registrationStatus = s.registrationStatus
                 )
             }
         }
