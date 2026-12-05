@@ -1,17 +1,12 @@
 -- Synthetic-only prerequisites for the student registration approval integration test.
 -- Run after scripts/db-test/bootstrap.sql and the LTC school seed.
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
-CREATE TABLE public.staff_memberships (
-  school_id text NOT NULL REFERENCES public.schools(id),
-  user_id uuid NOT NULL REFERENCES auth.users(id),
-  role text NOT NULL,
-  is_active boolean NOT NULL DEFAULT true,
-  PRIMARY KEY (school_id, user_id)
-);
+-- staff_memberships is created by the earlier migration chain in this job.
 ALTER TABLE public.students
-  ADD CONSTRAINT students_school_id_id_test_unique UNIQUE (school_id, id),
-  ADD COLUMN created_at timestamptz NOT NULL DEFAULT now(),
-  ADD COLUMN updated_at_ms bigint NOT NULL DEFAULT 0;
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at_ms bigint NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS students_school_id_id_registration_test_uidx
+  ON public.students (school_id, id);
 GRANT INSERT ON public.students TO authenticated;
 GRANT UPDATE ON public.students TO authenticated;
 CREATE TABLE public.cards (
