@@ -1,0 +1,158 @@
+-- Direct database assertions for registration approval. Synthetic IDs only.
+\set ON_ERROR_STOP on
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_authorized','true',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+
+-- Head Teacher submissions must be pending.
+INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
+VALUES ('reg-pending','ltc_school_01','SYN-REG-001','Synthetic Pending','Senior 1-A',false);
+DO $$
+BEGIN
+ IF (SELECT registration_status FROM public.students WHERE id='reg-pending') <> 'PENDING' THEN
+   RAISE EXCEPTION 'Head Teacher registration was not PENDING';
+ END IF;
+END $$;
+
+-- Head Teacher cannot decide registrations.
+DO $$
+BEGIN
+ BEGIN
+  PERFORM public.scholink_decide_student_registration('ltc_school_01','reg-pending','APPROVE',NULL);
+  RAISE EXCEPTION 'Head Teacher unexpectedly approved a registration';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+
+-- Head Teacher cannot alter approval state through an ordinary edit.
+DO $$
+BEGIN
+ BEGIN
+  UPDATE public.students SET registration_status='APPROVED' WHERE id='reg-pending';
+  RAISE EXCEPTION 'Head Teacher unexpectedly changed registration status';
+ EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM = 'Head Teacher unexpectedly changed registration status' THEN RAISE; END IF;
+ END;
+END $$;
+
+-- Head Teacher cannot create an active card, meal, or admitted gate log.
+DO $$
+BEGIN
+ BEGIN
+  INSERT INTO public.cards(school_id,id,student_id,status)
+  VALUES ('ltc_school_01','card-pending','reg-pending','ACTIVE');
+  RAISE EXCEPTION 'Pending student received an active card';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+  INSERT INTO public.meals(school_id,id,student_id,student_number,student_name,grade_class,meal_type,meal_date,status,serving_station,timestamp_ms)
+  VALUES ('ltc_school_01','meal-pending','reg-pending','SYN-REG-001','Synthetic Pending','Senior 1-A','LUNCH','2026-12-05','SERVED','TEST',1);
+  RAISE EXCEPTION 'Pending student received a meal record';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+  INSERT INTO public.gate_logs(school_id,id,student_id,student_number,student_name,decision,gate_location,timestamp_ms)
+  VALUES ('ltc_school_01','gate-pending','reg-pending','SYN-REG-001','Synthetic Pending','ALLOW','TEST',1);
+  RAISE EXCEPTION 'Pending student was admitted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+
+-- Admin identity: short rejection reason must fail; valid approve/reject must work.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+DO $$
+BEGIN
+ BEGIN
+  PERFORM public.scholink_decide_student_registration('ltc_school_01','reg-pending','REJECT','too short');
+  RAISE EXCEPTION 'Short rejection reason was accepted';
+ EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM = 'Short rejection reason was accepted' THEN RAISE; END IF;
+ END;
+END $$;
+SELECT public.scholink_decide_student_registration('ltc_school_01','reg-pending','APPROVE',NULL);
+DO $$
+BEGIN
+ IF (SELECT registration_status FROM public.students WHERE id='reg-pending') <> 'APPROVED' THEN
+   RAISE EXCEPTION 'Admin approval did not persist';
+ END IF;
+END $$;
+
+-- Admin-created registrations are immediately approved.
+INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
+VALUES ('reg-admin','ltc_school_01','SYN-REG-002','Synthetic Admin','Senior 1-A',false);
+DO $$
+BEGIN
+ IF (SELECT registration_status FROM public.students WHERE id='reg-admin') <> 'APPROVED' THEN
+   RAISE EXCEPTION 'Admin registration was not auto-approved';
+ END IF;
+END $$;
+
+-- Another Head Teacher submission, then Admin rejection with a valid reason.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
+VALUES ('reg-rejected','ltc_school_01','SYN-REG-003','Synthetic Rejected','Senior 1-A',false);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+SELECT public.scholink_decide_student_registration('ltc_school_01','reg-rejected','REJECT','Duplicate enrollment');
+DO $$
+BEGIN
+ IF (SELECT registration_status FROM public.students WHERE id='reg-rejected') <> 'REJECTED' THEN
+   RAISE EXCEPTION 'Admin rejection did not persist';
+ END IF;
+END $$;
+
+-- Rejected registrations are also blocked at all three operational boundaries.
+DO $$
+BEGIN
+ BEGIN
+  INSERT INTO public.cards(school_id,id,student_id,status) VALUES ('ltc_school_01','card-rejected','reg-rejected','ACTIVE');
+  RAISE EXCEPTION 'Rejected student received an active card';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+  INSERT INTO public.meals(school_id,id,student_id,student_number,student_name,grade_class,meal_type,meal_date,status,serving_station,timestamp_ms)
+  VALUES ('ltc_school_01','meal-rejected','reg-rejected','SYN-REG-003','Synthetic Rejected','Senior 1-A','LUNCH','2026-12-05','SERVED','TEST',2);
+  RAISE EXCEPTION 'Rejected student received a meal record';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+  INSERT INTO public.gate_logs(school_id,id,student_id,student_number,student_name,decision,gate_location,timestamp_ms)
+  VALUES ('ltc_school_01','gate-rejected','reg-rejected','SYN-REG-003','Synthetic Rejected','ALLOW','TEST',2);
+  RAISE EXCEPTION 'Rejected student was admitted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+
+-- Denied scans for an unapproved student remain loggable.
+INSERT INTO public.gate_logs(school_id,id,student_id,student_number,student_name,decision,gate_location,timestamp_ms)
+VALUES ('ltc_school_01','gate-denied','reg-rejected','SYN-REG-003','Synthetic Rejected','DENY','TEST',3);
+
+-- Audit events cannot be edited or deleted (run as table owner to exercise trigger).
+RESET ROLE;
+DO $$
+BEGIN
+ BEGIN
+  UPDATE public.student_registration_events SET reason='tampered' WHERE student_id='reg-rejected';
+  RAISE EXCEPTION 'Registration audit event update was allowed';
+ EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM = 'Registration audit event update was allowed' THEN RAISE; END IF;
+ END;
+ BEGIN
+  DELETE FROM public.student_registration_events WHERE student_id='reg-rejected';
+  RAISE EXCEPTION 'Registration audit event delete was allowed';
+ EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM = 'Registration audit event delete was allowed' THEN RAISE; END IF;
+ END;
+END $$;
+
+DO $$
+DECLARE n integer;
+BEGIN
+ SELECT count(*) INTO n FROM public.student_registration_events
+ WHERE student_id IN ('reg-pending','reg-admin','reg-rejected');
+ IF n <> 4 THEN RAISE EXCEPTION 'Expected 4 registration audit events, found %', n; END IF;
+END $$;
+SELECT 'student registration approval integration tests passed' AS result;
