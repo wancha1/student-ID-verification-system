@@ -18,6 +18,9 @@ CREATE TABLE public.cards (
 );
 ALTER TABLE public.cards ENABLE ROW LEVEL SECURITY;
 GRANT SELECT, INSERT, UPDATE ON public.cards TO authenticated;
+CREATE POLICY "active staff can read own school cards"
+  ON public.cards FOR SELECT TO authenticated
+  USING (private.is_active_staff(school_id, NULL::text[]));
 CREATE POLICY "admins can create cards"
   ON public.cards FOR INSERT TO authenticated
   WITH CHECK (private.is_active_staff(school_id, ARRAY['ADMIN']::text[]));
