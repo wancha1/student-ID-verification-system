@@ -31,6 +31,7 @@ interface RemoteCloudDataSource {
     suspend fun fetchAllRemoteAttendanceRecords(): Result<List<AttendanceRecordEntity>>
     suspend fun fetchAllRemoteExamExceptions(): Result<List<ExamExceptionEntity>>
     suspend fun pushStudentChanges(students: List<StudentEntity>): Result<Unit>
+    suspend fun decideStudentRegistration(studentId: String, decision: String, reason: String?): Result<String>
     suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit>
     suspend fun pushGateLogs(logs: List<ScanLogEntity>): Result<Unit>
     suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<List<MealRecordSyncOutcome>>
@@ -108,6 +109,21 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
             }
         }
         Result.success(Unit)
+    }
+
+    override suspend fun decideStudentRegistration(studentId: String, decision: String, reason: String?): Result<String> = mutex.withLock {
+        if (decision !in setOf("APPROVE", "REJECT")) return@withLock Result.failure(IllegalArgumentException("Unknown registration decision."))
+        if (decision == "REJECT" && reason.orEmpty().trim().length < 10) {
+            return@withLock Result.failure(IllegalArgumentException("A rejection reason of at least 10 characters is required."))
+        }
+        val student = remoteStudentsMap[studentId]
+            ?: return@withLock Result.failure(NoSuchElementException("Student registration not found in the remote roster."))
+        if (student.registrationStatus != "PENDING") {
+            return@withLock Result.failure(IllegalStateException("Only pending registrations can be decided."))
+        }
+        val status = if (decision == "APPROVE") "APPROVED" else "REJECTED"
+        remoteStudentsMap[studentId] = student.copy(registrationStatus = status, updatedAt = System.currentTimeMillis())
+        Result.success(status)
     }
 
     override suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit> = mutex.withLock {
