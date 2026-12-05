@@ -14,10 +14,10 @@ CREATE OR REPLACE FUNCTION private.is_active_staff(p_school_id text, p_roles tex
 RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = ''
-AS $
+AS $function$
   SELECT COALESCE(current_setting('test.staff_authorized', true) = 'true', false)
      AND (p_roles IS NULL OR COALESCE(current_setting('test.staff_role', true) = ANY(p_roles), false))
-$;
+$function$;
 
 -- Head Teacher submissions must be pending.
 INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
