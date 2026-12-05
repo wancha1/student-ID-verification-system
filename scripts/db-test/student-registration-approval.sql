@@ -171,6 +171,25 @@ BEGIN
  END;
 END $$;
 
+-- Unknown QR identifiers must remain auditable even when the scanner has
+-- no matching student row. The allowed result is determined by the verifier,
+-- not by this trigger; the trigger must not turn an unknown scan into an error.
+INSERT INTO public.gate_logs(school_id,id,student_id,student_number,student_name,decision,gate_location,timestamp_ms)
+VALUES ('ltc_school_01','gate-unknown-allowed',NULL,'UNKNOWN-QR-001','Unknown QR','ALLOW','TEST',4);
+
+-- A known but deleted student must not be admitted.
+INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
+VALUES ('reg-deleted','ltc_school_01','SYN-REG-005','Synthetic Deleted','Senior 1-A',true);
+DO $function$
+BEGIN
+  BEGIN
+    INSERT INTO public.gate_logs(school_id,id,student_id,student_number,student_name,decision,gate_location,timestamp_ms)
+    VALUES ('ltc_school_01','gate-deleted','reg-deleted','SYN-REG-005','Synthetic Deleted','ALLOW','TEST',5);
+    RAISE EXCEPTION 'Deleted student was admitted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $function$;
+
 -- Denied scans for an unapproved student remain loggable.
 INSERT INTO public.gate_logs(school_id,id,student_id,student_number,student_name,decision,gate_location,timestamp_ms)
 VALUES ('ltc_school_01','gate-denied','reg-rejected','SYN-REG-003','Synthetic Rejected','DENY','TEST',3);
