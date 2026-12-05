@@ -285,6 +285,31 @@ class SupabaseCloudBackend(
         }
     }
 
+    override suspend fun decideStudentRegistration(
+        studentId: String,
+        decision: String,
+        reason: String?
+    ): Result<String> = runCatching {
+        if (activeRole() != "ADMIN") {
+            throw SecurityException("Only an Admin can approve or reject student registrations.")
+        }
+        if (decision !in setOf("APPROVE", "REJECT")) {
+            throw IllegalArgumentException("Choose APPROVE or REJECT.")
+        }
+        if (decision == "REJECT" && reason.orEmpty().trim().length < 10) {
+            throw IllegalArgumentException("A rejection reason of at least 10 characters is required.")
+        }
+        client.postgrest.rpc(
+            "scholink_decide_student_registration",
+            buildJsonObject {
+                put("p_school_id", schoolId)
+                put("p_student_id", studentId)
+                put("p_decision", decision)
+                put("p_reason", reason?.trim()?.takeIf { decision == "REJECT" }?.let(::JsonPrimitive) ?: JsonNull)
+            }
+        ).decodeAs<String>()
+    }
+
     override suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit> = runCatching {
         if (cards.isEmpty()) return@runCatching
         if (activeRole() != "ADMIN") throw SecurityException("Only an administrator can manage student cards.")
