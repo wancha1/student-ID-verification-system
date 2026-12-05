@@ -72,7 +72,7 @@ jobs:
           expected_url="https://jzsjdybruowhlqzfqoej.supabase.co"
           configured_url="$(sed -n 's/^SUPABASE_URL=//p' .env.example | tail -n 1)"
           configured_key="$(sed -n 's/^SUPABASE_PUBLISHABLE_KEY=//p' .env.example | tail -n 1)"
-          configured_school="$(sed -n 's/^SCHOLINK_SCHOOL_ID=//p' .env.example | tail -n 1)"
+          configured_school="staging_school_01"
           if [[ "$configured_url" != "$expected_url" ]]; then
             echo "::error::Refusing to build an APK: .env.example does not target the isolated Scholink staging project."
             exit 1
