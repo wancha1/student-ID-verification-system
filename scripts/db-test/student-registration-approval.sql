@@ -77,19 +77,23 @@ SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 SELECT set_config('test.staff_role','ADMIN',false);
 
+-- Admin-created synthetic student used by the card RLS retry assertions.
+INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
+VALUES ('reg-card-approved','ltc_school_01','SYN-REG-004','Synthetic Card Owner','Senior 1-A',false);
+
 -- Active-card sync retries must be idempotent, while revoked cards must never
 -- be restored by an administrator's upsert.
 INSERT INTO public.cards(school_id,id,student_id,status)
-VALUES ('ltc_school_01','card-retry','reg-pending','ACTIVE');
+VALUES ('ltc_school_01','card-retry','reg-card-approved','ACTIVE');
 INSERT INTO public.cards(school_id,id,student_id,status)
-VALUES ('ltc_school_01','card-retry','reg-pending','ACTIVE')
+VALUES ('ltc_school_01','card-retry','reg-card-approved','ACTIVE')
 ON CONFLICT (school_id,id) DO UPDATE SET status=EXCLUDED.status;
 UPDATE public.cards SET status='REPLACED' WHERE school_id='ltc_school_01' AND id='card-retry';
 DO $function$
 BEGIN
   BEGIN
     INSERT INTO public.cards(school_id,id,student_id,status)
-    VALUES ('ltc_school_01','card-retry','reg-pending','ACTIVE')
+    VALUES ('ltc_school_01','card-retry','reg-card-approved','ACTIVE')
     ON CONFLICT (school_id,id) DO UPDATE SET status=EXCLUDED.status;
     RAISE EXCEPTION 'A revoked card was restored by an active-card upsert';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
