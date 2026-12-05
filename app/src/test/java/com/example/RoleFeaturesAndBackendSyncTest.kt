@@ -16,6 +16,11 @@ import com.example.data.local.StudentEntity
 import com.example.data.local.SyncMetadataEntity
 import com.example.data.sync.InMemoryCloudBackend
 import com.example.model.AccessStatus
+import com.example.util.QrUnifiedVerifier
+import com.example.model.ScanDepartment
+import com.example.model.GateDirection
+import com.example.model.DepartmentVerificationResult
+import com.example.model.AuthUser
 import com.example.model.CardStatus
 import com.example.model.DayScholarStatus
 import com.example.model.FeeStatus
@@ -257,6 +262,32 @@ class RoleFeaturesAndBackendSyncTest {
             val oldCardScan = secondTerminalRepository.verifyStudentByQr(oldQrPayload)
             assertTrue("Replaced card must be rejected on the second terminal: $oldCardScan", oldCardScan is StudentScanResult.CardInactive)
             assertEquals(CardStatus.REPLACED, (oldCardScan as StudentScanResult.CardInactive).cardStatus)
+
+            // Exercise the actual shared Gate and Meal scanner pipeline on that terminal.
+            val gateUser = AuthUser(role = UserRole.GATE_STAFF, name = "Test Gate Officer", station = "Test Gate")
+            val gateScan = QrUnifiedVerifier.verifyAndProcessScan(
+                rawQrCode = newCard.qrPayload,
+                department = ScanDepartment.GATE,
+                currentUser = gateUser,
+                database = secondTerminalDatabase,
+                syncManager = secondTerminalRepository.getSyncManager(),
+                gateDirection = GateDirection.ENTRY
+            )
+            assertTrue("Gate scanner must recognize the synced new card: $gateScan", gateScan is DepartmentVerificationResult.Success)
+            assertEquals(newCard.id, (gateScan as DepartmentVerificationResult.Success).card.id)
+            assertFalse("Identity verification must not bypass the still-pending gate policy", gateScan.isAllowed)
+
+            val mealUser = AuthUser(role = UserRole.MEAL_SERVING_STAFF, name = "Test Meal Staff", station = "Test Dining Hall")
+            val mealScan = QrUnifiedVerifier.verifyAndProcessScan(
+                rawQrCode = newCard.qrPayload,
+                department = ScanDepartment.MEALS,
+                currentUser = mealUser,
+                database = secondTerminalDatabase,
+                syncManager = secondTerminalRepository.getSyncManager()
+            )
+            assertTrue("Meal scanner must recognize the synced new card: $mealScan", mealScan is DepartmentVerificationResult.Success)
+            assertEquals(newCard.id, (mealScan as DepartmentVerificationResult.Success).card.id)
+            assertFalse("No meal entitlement must remain non-authorizing", mealScan.isAllowed)
         } finally {
             secondTerminalDatabase.close()
         }
