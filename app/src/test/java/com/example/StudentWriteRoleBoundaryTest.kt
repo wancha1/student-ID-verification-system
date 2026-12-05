@@ -12,8 +12,10 @@ class StudentWriteRoleBoundaryTest {
     }
 
     @Test
-    fun headTeacherCannotWriteStudentRegistry() {
-        assertFalse(canWriteStudentRecords("HEAD_TEACHER"))
+    fun headTeacherCanCreateStudentRegistrationsForAdminReview() {
+        // Head Teacher-created registrations enter PENDING; this permission
+        // does not grant approval or card-issuance authority.
+        assertTrue(canWriteStudentRecords("HEAD_TEACHER"))
     }
 
     @Test
