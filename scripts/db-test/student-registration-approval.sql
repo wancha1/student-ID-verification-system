@@ -7,6 +7,18 @@ SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001'
 SELECT set_config('test.staff_authorized','true',false);
 SELECT set_config('test.staff_role','HEAD_TEACHER',false);
 
+-- Replace the production membership lookup only inside this isolated database
+-- test with the bootstrap's explicit synthetic actor claims. The separate
+-- authenticated role-boundary suite tests real membership/RLS enforcement.
+CREATE OR REPLACE FUNCTION private.is_active_staff(p_school_id text, p_roles text[])
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = ''
+AS $
+  SELECT COALESCE(current_setting('test.staff_authorized', true) = 'true', false)
+     AND (p_roles IS NULL OR COALESCE(current_setting('test.staff_role', true) = ANY(p_roles), false))
+$;
+
 -- Head Teacher submissions must be pending.
 INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
 VALUES ('reg-pending','ltc_school_01','SYN-REG-001','Synthetic Pending','Senior 1-A',false);
