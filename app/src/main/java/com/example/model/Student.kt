@@ -31,7 +31,9 @@ data class Student(
     val notes: String = "",
     val qrToken: String = UUID.randomUUID().toString().replace("-", "").take(8).uppercase(),
     val updatedAt: Long = System.currentTimeMillis(),
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    /** Server-authoritative registration approval state; independent of fees/access. */
+    val registrationStatus: String = "APPROVED"
 ) {
     val fullName: String get() = "$firstName $lastName"
     val name: String get() = fullName
