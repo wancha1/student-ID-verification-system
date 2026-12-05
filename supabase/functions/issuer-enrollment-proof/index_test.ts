@@ -17,6 +17,14 @@ function derInteger(value: Uint8Array): Uint8Array {
   return new Uint8Array([0x02, v.length, ...v]);
 }
 
+function webCryptoSignatureToDer(signature: Uint8Array): Uint8Array {
+  // WebCrypto implementations may expose ECDSA signatures as fixed-width
+  // P1363 (64 bytes for P-256) or DER. Normalize both to the Android/JCA form.
+  if (signature.length === 64) return p1363ToDer(signature);
+  if (signature.length >= 8 && signature[0] === 0x30) return signature;
+  throw new Error("Unexpected P-256 ECDSA signature encoding");
+}
+
 function p1363ToDer(raw: Uint8Array): Uint8Array {
   const r = derInteger(raw.slice(0, 32));
   const s = derInteger(raw.slice(32));
@@ -41,7 +49,7 @@ Deno.test("valid P-256 proof verifies with DER Android signature", async () => {
   const raw = new Uint8Array(await crypto.subtle.sign(
     { name: "ECDSA", hash: "SHA-256" }, pair.privateKey, asArrayBuffer(message),
   ));
-  const der = p1363ToDer(raw);
+  const der = webCryptoSignatureToDer(raw);
   if (derEcdsaToP1363(der).length !== 64) throw new Error("P-256 signature must decode to 64 bytes");
   if (!(await verifyIssuerProof({ spki, signatureDer: der, message }))) throw new Error("Valid proof did not verify");
 });
@@ -66,7 +74,7 @@ Deno.test("signature from a different key is rejected", async () => {
   const spki = new Uint8Array(await crypto.subtle.exportKey("spki", good.publicKey));
   const message = new TextEncoder().encode("Scholink issuer enrollment proof test");
   const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, wrong.privateKey, asArrayBuffer(message)));
-  if (await verifyIssuerProof({ spki, signatureDer: p1363ToDer(raw), message })) throw new Error("Wrong-key signature was accepted");
+  if (await verifyIssuerProof({ spki, signatureDer: webCryptoSignatureToDer(raw), message })) throw new Error("Wrong-key signature was accepted");
 });
 
 Deno.test("expired challenge is rejected", () => {
