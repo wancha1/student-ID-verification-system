@@ -646,6 +646,12 @@ class RoomStudentRepository(
         val student = database.studentDao().getStudentById(studentId)
             ?: return@withContext Result.failure(NoSuchElementException("Student $studentId not found"))
 
+        if (student.registrationStatus != "APPROVED") {
+            return@withContext Result.failure(
+                SecurityException("Student registration must be approved before an active ID card can be issued.")
+            )
+        }
+
         val now = System.currentTimeMillis()
         val cardIdentifier = customIdentifier?.trim()?.uppercase() ?: CardCryptoManager.generateSecureRandomCardId()
         val signedPayload = try {
@@ -749,6 +755,12 @@ class RoomStudentRepository(
     ): Result<Card> = withContext(ioDispatcher) {
         val student = database.studentDao().getStudentById(studentId)
             ?: return@withContext Result.failure(NoSuchElementException("Student $studentId not found"))
+
+        if (student.registrationStatus != "APPROVED") {
+            return@withContext Result.failure(
+                SecurityException("Student registration must be approved before an active ID card can be issued.")
+            )
+        }
 
         val now = System.currentTimeMillis()
         val newCardIdentifier = CardCryptoManager.generateSecureRandomCardId()
