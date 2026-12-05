@@ -8,7 +8,11 @@ import {
 } from "./issuer-proof.ts";
 
 function derInteger(value: Uint8Array): Uint8Array {
-  let v = value;
+  let firstSignificant = 0;
+  while (firstSignificant < value.length - 1 && value[firstSignificant] === 0) {
+    firstSignificant++;
+  }
+  let v = value.slice(firstSignificant);
   if ((v[0] & 0x80) !== 0) {
     const prefixed = new Uint8Array(v.length + 1);
     prefixed.set(v, 1);
