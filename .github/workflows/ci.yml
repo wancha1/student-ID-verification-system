@@ -254,6 +254,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205100000_scholink_student_registration_approval.sql
+      - name: Apply idempotent active-card sync policy
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205120000_scholink_allow_idempotent_active_card_upserts.sql
       - name: Verify student registration approval security boundaries
         env:
           PGPASSWORD: postgres
