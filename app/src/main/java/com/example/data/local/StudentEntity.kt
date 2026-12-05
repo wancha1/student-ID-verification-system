@@ -49,7 +49,9 @@ data class StudentEntity(
     @ColumnInfo(defaultValue = "")
     val qrToken: String = "",
     val updatedAt: Long,
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    @ColumnInfo(defaultValue = "APPROVED")
+    val registrationStatus: String = "APPROVED"
 ) {
     fun toDomain(): Student {
         val parsedFeeStatus = try {
@@ -95,7 +97,8 @@ data class StudentEntity(
             notes = notes,
             qrToken = resolvedToken,
             updatedAt = updatedAt,
-            isDeleted = isDeleted
+            isDeleted = isDeleted,
+            registrationStatus = registrationStatus
         )
     }
 
@@ -125,7 +128,8 @@ data class StudentEntity(
                 notes = student.notes,
                 qrToken = student.qrToken,
                 updatedAt = student.updatedAt,
-                isDeleted = student.isDeleted
+                isDeleted = student.isDeleted,
+                registrationStatus = student.registrationStatus
             )
         }
     }
