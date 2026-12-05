@@ -42,6 +42,7 @@ interface StudentRepository {
     suspend fun setMealEligibility(studentIds: List<String>, mealType: String, eligible: Boolean, effectiveFrom: String, effectiveUntil: String? = null): Result<Unit> = Result.failure(UnsupportedOperationException("Meal eligibility is not supported by this repository."))
     suspend fun addStudent(student: Student): Result<Unit>
     suspend fun updateStudent(student: Student): Result<Unit>
+    suspend fun decideStudentRegistration(studentId: String, decision: String, reason: String? = null): Result<Unit>
     suspend fun deleteStudent(studentId: String): Result<Unit>
 
     // Card Lifecycle Management
