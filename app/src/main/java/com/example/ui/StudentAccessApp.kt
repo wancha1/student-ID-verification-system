@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +93,9 @@ import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalRoleTheme
 import com.example.ui.theme.Navy900
 import com.example.ui.theme.RoleThemeWrapper
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,38 +153,89 @@ fun StudentAccessApp(
 
     val isAnyScannerOpen = isScannerOpen || isMealScannerOpen
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val issuerTrustSyncMutex = remember { Mutex() }
+    var issuerTrustSyncInProgress by remember { mutableStateOf(false) }
+    var issuerTrustSyncFailed by remember { mutableStateOf(false) }
+    var trustedIssuerCount by remember { mutableStateOf<Int?>(null) }
+
+    suspend fun refreshIssuerTrust(role: UserRole) {
+        issuerTrustSyncMutex.withLock {
+            issuerTrustSyncInProgress = true
+            try {
+                val coordinator = IssuerEnrollmentCoordinator(context)
+                trustedIssuerCount = coordinator.syncTrustedIssuerKeys("ltc_school_01")
+                issuerTrustSyncFailed = false
+                if (role == UserRole.ADMINISTRATOR || role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                    coordinator.restoreTrustedIssuerSigner("ltc_school_01")
+                } else {
+                    CardCryptoManager.clearIssuerPrivateKey()
+                }
+                if (trustedIssuerCount == 0) {
+                    snackbarHostState.showSnackbar(
+                        "No active issuer keys are installed. Signed student cards cannot be verified on this terminal.",
+                        duration = SnackbarDuration.Long
+                    )
+                }
+            } catch (error: Exception) {
+                issuerTrustSyncFailed = true
+                snackbarHostState.showSnackbar(
+                    "Issuer trust refresh failed. Using the last saved trust snapshot; recent enrollments or revocations may not be reflected.",
+                    duration = SnackbarDuration.Long
+                )
+            } finally {
+                issuerTrustSyncInProgress = false
+            }
+        }
+    }
+
+    fun openScannerWithTrustStatus(openScanner: () -> Unit) {
+        if (issuerTrustSyncInProgress) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("Issuer trust is refreshing. Try scanning again in a moment.")
+            }
+            return
+        }
+        if (issuerTrustSyncFailed) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(
+                    "Offline trust snapshot in use. Newly enrolled or revoked issuer keys may not be reflected.",
+                    duration = SnackbarDuration.Long
+                )
+            }
+        } else if (trustedIssuerCount == 0) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("No active trusted issuer keys are available on this terminal.")
+            }
+        }
+        openScanner()
+    }
 
     LaunchedEffect(Unit) {
         com.example.util.FeedbackHelper.playStartupSound(context)
     }
 
-    // Every authenticated staff terminal receives the same server-authorized issuer
-    // public-key snapshot. This is required for offline gate and meal verification.
-    // Only leadership terminals may restore the private signing capability.
+    // Refresh server-authorized issuer trust on login and whenever the app returns
+    // to the foreground. A failed refresh leaves the last verified snapshot intact.
     LaunchedEffect(currentUser?.role) {
         val role = currentUser?.role
         if (role != null) {
-            val coordinator = IssuerEnrollmentCoordinator(context)
-            runCatching {
-                coordinator.syncTrustedIssuerKeys("ltc_school_01")
-            }
-            if (role == UserRole.ADMINISTRATOR || role == UserRole.HEAD_TEACHER_MANAGEMENT) {
-                runCatching {
-                    coordinator.restoreTrustedIssuerSigner("ltc_school_01")
-                }
-            } else {
-                CardCryptoManager.clearIssuerPrivateKey()
-            }
+            refreshIssuerTrust(role)
         } else {
+            issuerTrustSyncFailed = false
+            trustedIssuerCount = null
             CardCryptoManager.clearIssuerPrivateKey()
         }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, context, viewModel) {
+    DisposableEffect(lifecycleOwner, context, viewModel, currentUser?.role) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) {
                 viewModel.restoreSupabaseSession(context)
+                currentUser?.role?.let { role ->
+                    coroutineScope.launch { refreshIssuerTrust(role) }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -724,7 +779,7 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         scanError = scanError,
                                         scanLogs = scanLogs,
                                         syncInfo = syncInfo,
-                                        onOpenScanner = { viewModel.openScanner() },
+                                        onOpenScanner = { openScannerWithTrustStatus { viewModel.openScanner() } }, 
                                         onDismissScanResult = { viewModel.dismissScanResult() },
                                         onTriggerSync = { viewModel.triggerCloudSync() },
                                         onToggleOnline = { viewModel.toggleNetworkOnline(it) },
@@ -859,7 +914,7 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         mealScanOutcome = mealScanOutcome,
                                         allStudents = allStudents,
                                         onSelectMealType = { viewModel.setActiveMealType(it) },
-                                        onOpenScanner = { viewModel.openMealScanner() },
+                                        onOpenScanner = { openScannerWithTrustStatus { viewModel.openMealScanner() } }, 
                                         onDismissScanOutcome = { viewModel.dismissMealOutcome() },
                                         onExport = { format ->
                                             viewModel.exportDataset("MEALS", format, context)
