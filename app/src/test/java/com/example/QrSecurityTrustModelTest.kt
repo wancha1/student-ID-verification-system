@@ -853,7 +853,7 @@ class QrSecurityTrustModelTest {
         assertFalse("Revocation tombstone must persist across restart", TrustedIssuerRegistry.isTrusted(secondSigner.keyId))
 
         try {
-            TrustedIssuerRegistry.replaceFromServer(listOf(firstEntry.copy(kid = secondSigner.keyId, isRevoked = false)))
+            TrustedIssuerRegistry.replaceFromServer(listOf(revokedEntry.copy(isRevoked = false)))
             fail("A server snapshot must not silently reactivate a locally retained revoked key.")
         } catch (expected: IllegalArgumentException) {
             assertTrue(expected.message!!.contains("cannot be reactivated", ignoreCase = true))
