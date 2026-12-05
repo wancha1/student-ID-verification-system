@@ -211,6 +211,45 @@ class RoleFeaturesAndBackendSyncTest {
     }
 
     @Test
+    fun issuingReplacementCardSyncsOldCardRevocationAndNewCredentialToSecondTerminal() = runBlocking {
+        viewModel.loginAs(UserRole.ADMINISTRATOR, "Registry Admin")
+
+        val oldQrPayload = dayScholarQrPayload
+        val issued = repository.issueCard(dayScholarStudentId, null, "Second-terminal sync test")
+        assertTrue("Admin should issue a V2 card for an approved student", issued.isSuccess)
+        val newCard = issued.getOrThrow()
+        assertTrue("New card must contain the canonical V2 QR payload", newCard.qrPayload.startsWith("LTC:V2:"))
+
+        val remoteCards = cloudBackend.fetchAllRemoteCards().getOrThrow()
+        val remoteOldCard = remoteCards.single { it.id == dayScholarCardId }
+        val remoteNewCard = remoteCards.single { it.id == newCard.id }
+        assertEquals("Old card revocation must reach cloud", CardStatus.REPLACED.name, remoteOldCard.status)
+        assertEquals("New card activation must reach cloud", CardStatus.ACTIVE.name, remoteNewCard.status)
+
+        // A separate Room database models a different physical gate terminal.
+        val secondTerminalDatabase = AppDatabase.createInMemory(context)
+        try {
+            val secondTerminalRepository = RoomStudentRepository(secondTerminalDatabase, cloudBackend)
+            secondTerminalRepository.initialize()
+            secondTerminalRepository.getSyncManager().setActiveRole(UserRole.GATE_STAFF)
+            secondTerminalRepository.setNetworkOnline(true)
+
+            val sync = secondTerminalRepository.syncWithCloud()
+            assertTrue("Second terminal must download roster and card records: ${sync.exceptionOrNull()?.message}", sync.isSuccess)
+
+            val newCardScan = secondTerminalRepository.verifyStudentByQr(newCard.qrPayload)
+            assertTrue("New card must verify on the second terminal: $newCardScan", newCardScan is StudentScanResult.Success)
+            assertTrue((newCardScan as StudentScanResult.Success).isApproved)
+
+            val oldCardScan = secondTerminalRepository.verifyStudentByQr(oldQrPayload)
+            assertTrue("Replaced card must be rejected on the second terminal: $oldCardScan", oldCardScan is StudentScanResult.CardInactive)
+            assertEquals(CardStatus.REPLACED, (oldCardScan as StudentScanResult.CardInactive).cardStatus)
+        } finally {
+            secondTerminalDatabase.close()
+        }
+    }
+
+    @Test
     fun administratorWithoutFinanceCannotEditFees_withFinanceSyncsFeeToCloudAndExposesAllCards() = runBlocking {
         // 1. Admin without finance access
         viewModel.loginAs(UserRole.ADMINISTRATOR, "Registry Admin", hasFinancePermission = false)
