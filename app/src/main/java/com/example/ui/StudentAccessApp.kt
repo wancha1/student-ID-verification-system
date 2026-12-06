@@ -85,6 +85,7 @@ import com.example.ui.guard.GuardDashboardScreen
 import com.example.ui.guard.GuardScannerScreen
 import com.example.ui.logs.GateAccessLogsScreen
 import com.example.ui.meals.MealsMasterScreen
+import com.example.ui.registration.StudentRegistrationWorkflowScreen
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalRoleTheme
 import com.example.ui.theme.Navy900
@@ -135,6 +136,7 @@ fun StudentAccessApp(
     var showRequirementsScreen by remember { mutableStateOf(false) }
     var showMealsScreen by remember { mutableStateOf(false) }
     var showHeadStudentsScreen by remember { mutableStateOf(false) }
+    var showRegistrationWorkflowScreen by remember { mutableStateOf(false) }
     var mealsTab by remember { mutableStateOf("SERVE") }
     var showBatchPrintDialog by remember { mutableStateOf(false) }
     var showOptionsMenu by remember { mutableStateOf(false) }
@@ -191,10 +193,11 @@ fun StudentAccessApp(
             val roleColor = roleTheme.primaryColor
             val isSubScreenOpen = isAnyScannerOpen || showLogsScreen || showGuardianAlertsScreen ||
                 showExeatScreen || showAttendanceScreen || showRequirementsScreen ||
-                showMealsScreen || showExamExceptionsScreen || (selectedStudentDetail != null)
+                showMealsScreen || showExamExceptionsScreen || showRegistrationWorkflowScreen || (selectedStudentDetail != null)
 
             BackHandler(enabled = showSignOutConfirm) { showSignOutConfirm = false }
             BackHandler(enabled = showBatchPrintDialog) { showBatchPrintDialog = false }
+            BackHandler(enabled = showRegistrationWorkflowScreen) { showRegistrationWorkflowScreen = false }
             BackHandler(enabled = showAllExportsDialog) { showAllExportsDialog = false }
             BackHandler(enabled = showLogsScreen) { showLogsScreen = false }
             BackHandler(enabled = showGuardianAlertsScreen) { showGuardianAlertsScreen = false }
@@ -305,6 +308,23 @@ fun StudentAccessApp(
                                         }
 
                                         if (user.role == UserRole.ADMINISTRATOR || user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                                            DropdownMenuItem(
+                                                text = { Text(if (user.role == UserRole.ADMINISTRATOR) "Student Registration Approvals" else "Submit Student Batch") },
+                                                leadingIcon = { Icon(Icons.Default.School, contentDescription = null) },
+                                                onClick = {
+                                                    showRegistrationWorkflowScreen = true
+                                                    showLogsScreen = false
+                                                    showGuardianAlertsScreen = false
+                                                    showExeatScreen = false
+                                                    showAttendanceScreen = false
+                                                    showRequirementsScreen = false
+                                                    showExamExceptionsScreen = false
+                                                    showMealsScreen = false
+                                                    showHeadStudentsScreen = false
+                                                    showOptionsMenu = false
+                                                },
+                                                modifier = Modifier.testTag("menu_student_registration_workflow")
+                                            )
                                             DropdownMenuItem(
                                                 text = { Text("Guardian WhatsApp Alerts") },
                                                 leadingIcon = { Icon(Icons.Default.History, contentDescription = null) },
@@ -441,7 +461,8 @@ if (user.role == UserRole.ADMINISTRATOR) {
                 bottomBar = {
                     if (!isAnyScannerOpen && selectedStudentDetail == null &&
                         !showGuardianAlertsScreen && !showExeatScreen &&
-                        !showAttendanceScreen && !showRequirementsScreen && !showExamExceptionsScreen) {
+                        !showAttendanceScreen && !showRequirementsScreen && !showExamExceptionsScreen &&
+                        !showRegistrationWorkflowScreen) {
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 2.dp,
@@ -590,7 +611,12 @@ if (user.role == UserRole.ADMINISTRATOR) {
                         .padding(contentPadding)
                         .consumeWindowInsets(contentPadding)
                 ) {
-                    if (showLogsScreen) {
+                    if (showRegistrationWorkflowScreen) {
+                        StudentRegistrationWorkflowScreen(
+                            isAdmin = user.role == UserRole.ADMINISTRATOR,
+                            onBack = { showRegistrationWorkflowScreen = false }
+                        )
+                    } else if (showLogsScreen) {
                         GateAccessLogsScreen(
                             scanLogs = scanLogs,
                             onBack = { showLogsScreen = false },
