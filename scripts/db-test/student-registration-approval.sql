@@ -21,6 +21,7 @@ CREATE TEMP TABLE registration_test_fixture (
   batch_id uuid PRIMARY KEY,
   records jsonb NOT NULL
 ) ON COMMIT DROP;
+GRANT SELECT ON registration_test_fixture TO authenticated;
 
 INSERT INTO registration_test_fixture (batch_id, records)
 SELECT
