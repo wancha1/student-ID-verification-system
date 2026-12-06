@@ -10,6 +10,7 @@ import com.example.data.registration.StudentRegistrationBatch
 import com.example.data.registration.StudentRegistrationDecision
 import com.example.data.registration.StudentRegistrationPayload
 import com.example.data.registration.StudentRegistrationRequest
+import com.example.data.registration.StudentRegistrationEvent
 import com.example.data.registration.StudentRegistrationService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,12 @@ class StudentRegistrationViewModel(
 
     private val _requests = MutableStateFlow<List<StudentRegistrationRequest>>(emptyList())
     val requests: StateFlow<List<StudentRegistrationRequest>> = _requests.asStateFlow()
+
+    private val _history = MutableStateFlow<List<StudentRegistrationEvent>>(emptyList())
+    val history: StateFlow<List<StudentRegistrationEvent>> = _history.asStateFlow()
+
+    private val _historyLoading = MutableStateFlow(false)
+    val historyLoading: StateFlow<Boolean> = _historyLoading.asStateFlow()
 
     private val _selectedBatch = MutableStateFlow<StudentRegistrationBatch?>(null)
     val selectedBatch: StateFlow<StudentRegistrationBatch?> = _selectedBatch.asStateFlow()
@@ -97,6 +104,26 @@ class StudentRegistrationViewModel(
                 _loading.value = false
             }
         }
+    }
+
+    fun loadHistory(requestId: String) {
+        viewModelScope.launch {
+            _historyLoading.value = true
+            try {
+                _history.value = service.fetchRequestEvents(requestId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _feedback.value = "Could not load registration history: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                _history.value = emptyList()
+            } finally {
+                _historyLoading.value = false
+            }
+        }
+    }
+
+    fun clearHistory() {
+        _history.value = emptyList()
     }
 
     fun toggleSelection(request: StudentRegistrationRequest) {
