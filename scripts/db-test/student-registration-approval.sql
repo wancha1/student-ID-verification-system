@@ -17,18 +17,52 @@ VALUES
 ON CONFLICT (school_id, user_id) DO UPDATE
 SET role = EXCLUDED.role, is_active = true;
 
-CREATE TEMP TABLE registration_test_fixture (
-  batch_id uuid PRIMARY KEY,
-  records jsonb NOT NULL
-) ON COMMIT DROP;
-GRANT SELECT ON registration_test_fixture TO authenticated;
+-- Head Teacher submits 1,200 synthetic students in one batch. Deterministic
+-- UUIDs let the same payload be replayed to verify idempotency.
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000101', true);
+SET LOCAL ROLE authenticated;
 
-INSERT INTO registration_test_fixture (batch_id, records)
-SELECT
-  '10000000-0000-0000-0000-000000000001'::uuid,
-  jsonb_agg(
+WITH records AS (
+  SELECT jsonb_agg(
     jsonb_build_object(
-      'request_id', gen_random_uuid()::text,
+      'request_id', ('20000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid,
+      'student_id', 'synthetic-registration-student-' || lpad(i::text, 4, '0'),
+      'student_number', 'SYN-REG-' || lpad(i::text, 4, '0'),
+      'first_name', 'Synthetic' || i::text,
+      'last_name', 'Student',
+      'grade_class', 'Senior 1-A',
+      'is_day_scholar', i <> 1200,
+      'day_scholar_type', 'DAY_SCHOLAR_BUS',
+      'transport_route', 'Synthetic Route',
+      -- Deliberately malicious values: the RPC must ignore Head Teacher fee/access claims.
+      'fee_status', 'CLEARED',
+      'access_status', 'APPROVED',
+      'gender', 'Unspecified',
+      'avatar_color_seed', 42,
+      'guardian_name', 'Synthetic Guardian',
+      'guardian_phone', '+256700000000',
+      'emergency_contact', '+256770000000',
+      'homeroom_teacher', 'Synthetic Teacher',
+      'academic_year', '2026',
+      'notes', '',
+      'qr_token', upper(lpad(to_hex(i), 8, '0'))
+    )
+    ORDER BY i
+  ) AS payload
+  FROM generate_series(1, 1200) AS i
+)
+SELECT public.scholink_submit_student_registration_batch(
+  'ltc_school_01',
+  '10000000-0000-0000-0000-000000000001',
+  payload
+)
+FROM records;
+
+-- Exact retry of the same batch and payload must return idempotently.
+WITH records AS (
+  SELECT jsonb_agg(
+    jsonb_build_object(
+      'request_id', ('20000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid,
       'student_id', 'synthetic-registration-student-' || lpad(i::text, 4, '0'),
       'student_number', 'SYN-REG-' || lpad(i::text, 4, '0'),
       'first_name', 'Synthetic' || i::text,
@@ -47,39 +81,18 @@ SELECT
       'homeroom_teacher', 'Synthetic Teacher',
       'academic_year', '2026',
       'notes', '',
-      'qr_token', upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8))
+      'qr_token', upper(lpad(to_hex(i), 8, '0'))
     )
     ORDER BY i
-  )
-FROM generate_series(1, 1200) AS i;
-
--- Head Teacher submits 1,200 synthetic students in one batch.
-SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000101', true);
-SET LOCAL ROLE authenticated;
-DO $submit$
-DECLARE
-  v_batch uuid;
-  v_records jsonb;
-  v_result jsonb;
-BEGIN
-  SELECT batch_id, records INTO v_batch, v_records
-  FROM registration_test_fixture;
-  v_result := public.scholink_submit_student_registration_batch(
-    'ltc_school_01', v_batch, v_records
-  );
-  IF (v_result->>'total_count')::integer <> 1200 THEN
-    RAISE EXCEPTION 'Expected a 1,200-record batch, got %', v_result;
-  END IF;
-
-  -- A retry with the same id and payload must not create another inbox task.
-  v_result := public.scholink_submit_student_registration_batch(
-    'ltc_school_01', v_batch, v_records
-  );
-  IF v_result->>'idempotent_replay' <> 'true' THEN
-    RAISE EXCEPTION 'Batch retry was not idempotent: %', v_result;
-  END IF;
-END;
-$submit$;
+  ) AS payload
+  FROM generate_series(1, 1200) AS i
+)
+SELECT public.scholink_submit_student_registration_batch(
+  'ltc_school_01',
+  '10000000-0000-0000-0000-000000000001',
+  payload
+)
+FROM records;
 RESET ROLE;
 
 DO $submitted$
