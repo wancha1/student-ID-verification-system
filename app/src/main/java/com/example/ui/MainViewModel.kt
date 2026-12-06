@@ -780,21 +780,31 @@ class MainViewModel(
                     Result.failure(error)
                 }
 
+                val activeCard = if (role == UserRole.ADMINISTRATOR) {
+                    runCatching { repository.getActiveCardForStudent(submittedStudent.id) }.getOrNull()
+                } else {
+                    null
+                }
+                val cardNotice = if (activeCard == null) {
+                    " NO ID CARD HAS BEEN ISSUED. Complete issuer enrollment on an authorized leadership device, then use Issue ID Card before printing."
+                } else {
+                    " A signed V2 ID card has been issued and is ready for print verification."
+                }
                 val msg = if (syncResult.isSuccess) {
                     if (role == UserRole.HEAD_TEACHER_MANAGEMENT) {
-                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was submitted for Admin approval."
+                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was submitted for Admin approval. Card issuance is locked until approval."
                     } else {
-                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved and synchronized. Confirm that a signed V2 ID card has been issued before printing."
+                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved and synchronized." + cardNotice
                     }
                 } else {
                     val detail = syncResult.exceptionOrNull()?.localizedMessage
                         ?.takeIf { it.isNotBlank() }
                     buildString {
                         if (role == UserRole.HEAD_TEACHER_MANAGEMENT) {
-                            append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; submission to Admin is pending cloud synchronization.")
+                            append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; submission to Admin is pending cloud synchronization. Card issuance is locked until approval.")
                         } else {
                             append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; cloud synchronization is pending.")
-                            append(" Confirm that a signed V2 ID card has been issued before printing.")
+                            append(cardNotice)
                         }
                         if (detail != null) append(" Details: ").append(detail)
                     }

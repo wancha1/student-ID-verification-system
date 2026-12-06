@@ -535,4 +535,62 @@ class RoleFeaturesAndBackendSyncTest {
             CardCryptoManager.hasIssuerPrivateKey())
     }
 
+
+    @Test
+    fun initialCardIssuanceUsesRandomIdsAndAcademicYearValidityForUnusualStudentNumbers() = runBlocking {
+        val studentNumbers = listOf("LTC/2026/001", "2024.001", "A 12")
+
+        studentNumbers.forEachIndexed { index, studentNumber ->
+            val student = Student(
+                id = "RANDOM-CARD-REGRESSION-$index",
+                studentNumber = studentNumber,
+                firstName = "Synthetic",
+                lastName = "Card$index",
+                gradeClass = "Senior 1-A",
+                academicYear = "2026/2027"
+            )
+
+            val saved = repository.addStudent(student)
+            assertTrue("Student $studentNumber should save: ${saved.exceptionOrNull()?.message}", saved.isSuccess)
+
+            val issuedCard = requireNotNull(repository.getActiveCardForStudent(student.id)) {
+                "Approved student $studentNumber should receive a signed card while issuer is enrolled."
+            }
+            assertTrue(
+                "Card ID must be random and canonical, never derived from student number: ${issuedCard.cardIdentifier}",
+                issuedCard.cardIdentifier.matches(Regex("^CRD-[0-9A-F]{32}$"))
+            )
+            assertFalse(
+                "Card ID must not contain the human student number",
+                issuedCard.cardIdentifier.contains(studentNumber, ignoreCase = true)
+            )
+
+            val parts = issuedCard.qrPayload.split(":")
+            assertEquals("LTC", parts[0])
+            assertEquals("V2", parts[1])
+            assertEquals(issuedCard.cardIdentifier, parts[3])
+            assertEquals("2026-01-01", parts[4])
+            assertEquals("2027-12-31", parts[5])
+            assertTrue(
+                "Academic-year QR signature must verify",
+                CardCryptoManager.verifyCardSignature(
+                    kid = parts[2],
+                    cardId = parts[3],
+                    validFrom = parts[4],
+                    validUntil = parts[5],
+                    signatureBase64Url = parts[6],
+                    publicKey = testSigner.publicKey
+                )
+            )
+        }
+
+        val customIdAttempt = repository.issueCard(
+            studentId = dayScholarStudentId,
+            customIdentifier = "CRD-LTC/2026/001-01",
+            reason = "Regression: caller-supplied student-number-derived ID"
+        )
+        assertTrue("Caller-supplied card IDs must be rejected", customIdAttempt.isFailure)
+    }
+
+
 }

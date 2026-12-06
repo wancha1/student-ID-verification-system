@@ -522,11 +522,10 @@ class RoomStudentRepository(
         // A card is ACTIVE only when a trusted issuer has produced a valid V2 payload.
         // Never persist an ACTIVE card with an empty/unsigned QR credential.
         val firstCard = if (student.registrationStatus == "APPROVED" && CardCryptoManager.hasIssuerPrivateKey()) {
-            val cleanStudentNum = student.studentNumber.removePrefix("LTC-").removePrefix("OAK-")
-            val cardId = "CRD-$cleanStudentNum-01"
-            val signedPayload = runCatching { CardCryptoManager.signCardPayload(cardId) }
-                .getOrNull()
-                ?.takeIf { it.startsWith("LTC:V2:") }
+            val cardId = CardCryptoManager.generateSecureRandomCardId()
+            val signedPayload = runCatching {
+                CardCryptoManager.signCardPayload(cardId, academicYear = student.academicYear)
+            }.getOrNull()?.takeIf { it.startsWith("LTC:V2:") }
             signedPayload?.let {
                 Card(
                     id = UUID.randomUUID().toString(),
@@ -704,9 +703,14 @@ class RoomStudentRepository(
         }
 
         val now = System.currentTimeMillis()
-        val cardIdentifier = customIdentifier?.trim()?.uppercase() ?: CardCryptoManager.generateSecureRandomCardId()
+        if (!customIdentifier.isNullOrBlank()) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Custom card identifiers are disabled. Card IDs must be generated randomly.")
+            )
+        }
+        val cardIdentifier = CardCryptoManager.generateSecureRandomCardId()
         val signedPayload = try {
-            CardCryptoManager.signCardPayload(cardIdentifier)
+            CardCryptoManager.signCardPayload(cardIdentifier, academicYear = student.academicYear)
         } catch (e: Exception) {
             return@withContext Result.failure(e)
         }
@@ -835,7 +839,7 @@ class RoomStudentRepository(
         val now = System.currentTimeMillis()
         val newCardIdentifier = CardCryptoManager.generateSecureRandomCardId()
         val signedPayload = try {
-            CardCryptoManager.signCardPayload(newCardIdentifier)
+            CardCryptoManager.signCardPayload(newCardIdentifier, academicYear = student.academicYear)
         } catch (e: Exception) {
             return@withContext Result.failure(e)
         }
@@ -912,7 +916,7 @@ class RoomStudentRepository(
         val now = System.currentTimeMillis()
         val newCardIdentifier = CardCryptoManager.generateSecureRandomCardId()
         val signedPayload = try {
-            CardCryptoManager.signCardPayload(newCardIdentifier)
+            CardCryptoManager.signCardPayload(newCardIdentifier, academicYear = student.academicYear)
         } catch (e: Exception) {
             return@withContext Result.failure(e)
         }
@@ -1205,31 +1209,31 @@ class RoomStudentRepository(
             for (stu in initialStudents) {
                 val entity = StudentEntity.fromDomain(stu)
                 val profile = StudentProfileEntity.fromStudent(stu)
-                val cardIdentifier = "CRD-${stu.studentNumber.removePrefix("LTC-")}-01"
+                val cardIdentifier = CardCryptoManager.generateSecureRandomCardId()
                 val signedPayload = if (CardCryptoManager.hasIssuerPrivateKey()) {
-                    try {
-                        CardCryptoManager.signCardPayload(cardIdentifier)
-                    } catch (_: Exception) {
-                        ""
-                    }
+                    runCatching {
+                        CardCryptoManager.signCardPayload(cardIdentifier, academicYear = stu.academicYear)
+                    }.getOrNull()?.takeIf { it.startsWith("LTC:V2:") }
                 } else {
-                    ""
+                    null
                 }
-                val card = Card(
-                    id = UUID.randomUUID().toString(),
-                    cardIdentifier = cardIdentifier,
-                    studentId = stu.id,
-                    studentNumber = stu.studentNumber,
-                    qrPayload = signedPayload,
-                    status = CardStatus.ACTIVE,
-                    issueDate = now,
-                    activationDate = now,
-                    reason = "Initial enrollment card issuance",
-                    updatedAt = now
-                )
+                val card = signedPayload?.let {
+                    Card(
+                        id = UUID.randomUUID().toString(),
+                        cardIdentifier = cardIdentifier,
+                        studentId = stu.id,
+                        studentNumber = stu.studentNumber,
+                        qrPayload = it,
+                        status = CardStatus.ACTIVE,
+                        issueDate = now,
+                        activationDate = now,
+                        reason = "Initial enrollment card issuance",
+                        updatedAt = now
+                    )
+                }
                 database.studentDao().insertOrUpdateStudent(entity)
                 database.studentProfileDao().insertOrUpdateProfile(profile)
-                database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(card))
+                card?.let { database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(it)) }
             }
         }
     }

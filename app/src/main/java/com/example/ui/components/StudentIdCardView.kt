@@ -87,8 +87,10 @@ fun PrintableStudentIdCard(
     }
     val cardIdStr = card?.cardIdentifier ?: "UNISSUED-${student.studentNumber.removePrefix("LTC-").removePrefix("OAK-")}"
     val cardStatus = card?.status ?: CardStatus.DEACTIVATED
-    val effectiveQrPayload = remember(card?.qrPayload) {
-        card?.qrPayload?.takeIf { it.isNotBlank() }
+    val effectiveQrPayload = remember(card?.status, card?.qrPayload) {
+        card?.qrPayload?.takeIf {
+            card.status == CardStatus.ACTIVE && it.startsWith("LTC:V2:")
+        }
     }
 
     Card(
@@ -333,7 +335,7 @@ fun PrintableStudentIdCard(
 fun VisualQrMatrix(
     payload: String,
     modifier: Modifier = Modifier.fillMaxSize(),
-    addLtcLogo: Boolean = true
+    addLtcLogo: Boolean = false
 ) {
     val bitmap = remember(payload, addLtcLogo) {
         QrCodeGenerator.generateQrBitmap(

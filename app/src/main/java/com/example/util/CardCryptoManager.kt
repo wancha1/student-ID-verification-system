@@ -99,7 +99,8 @@ object CardCryptoManager {
     fun signCardPayload(
         cardId: String,
         validFrom: String? = null,
-        validUntil: String? = null
+        validUntil: String? = null,
+        academicYear: String? = null
     ): String {
         val effectiveSigner = activeSigner
             ?: throw IllegalStateException(
@@ -110,7 +111,7 @@ object CardCryptoManager {
         val cleanCardId = cardId.trim().uppercase()
         require(cleanCardId.isNotBlank()) { "Card ID must not be blank" }
 
-        val (defaultFrom, defaultUntil) = CardDateUtils.getDefaultValidityRange()
+        val (defaultFrom, defaultUntil) = CardDateUtils.getDefaultValidityRange(academicYear)
         val effectiveFrom = if (!validFrom.isNullOrBlank()) validFrom.trim() else defaultFrom
         val effectiveUntil = if (!validUntil.isNullOrBlank()) validUntil.trim() else defaultUntil
 
