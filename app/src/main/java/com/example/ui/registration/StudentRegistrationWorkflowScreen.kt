@@ -154,8 +154,9 @@ fun StudentRegistrationWorkflowScreen(
                         }
                         Button(
                             onClick = {
-                                viewModel.submitBatch(previewRecords)
-                                previewRecords = emptyList()
+                                viewModel.submitBatch(previewRecords) {
+                                    previewRecords = emptyList()
+                                }
                             },
                             enabled = !submitting
                         ) {
