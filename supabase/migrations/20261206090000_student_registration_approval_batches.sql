@@ -188,7 +188,7 @@ BEGIN
     SELECT 1
     FROM jsonb_to_recordset(p_records) AS x(student_id text, student_number text)
     GROUP BY upper(btrim(x.student_number))
-    HAVING x.student_number IS NULL OR btrim(x.student_number) = '' OR count(*) > 1
+    HAVING upper(btrim(x.student_number)) IS NULL OR upper(btrim(x.student_number)) = '' OR count(*) > 1
   ) THEN
     RAISE EXCEPTION 'Duplicate or missing student numbers in batch';
   END IF;
