@@ -220,11 +220,14 @@ BEGIN
     v_student_id := NULLIF(btrim(v_record->>'student_id'), '');
     v_student_number := upper(NULLIF(btrim(v_record->>'student_number'), ''));
 
-    IF v_student_id IS NULL OR v_student_number IS NULL
-       OR NULLIF(v_record->>'request_id', '') IS NULL
-       OR NULLIF(btrim(v_record->>'first_name'), '') IS NULL
-       OR NULLIF(btrim(v_record->>'last_name'), '') IS NULL
-       OR NULLIF(btrim(v_record->>'grade_class'), '') IS NULL THEN
+    IF NOT (
+      v_student_id IS NOT NULL
+      AND v_student_number IS NOT NULL
+      AND NULLIF(v_record->>'request_id', '') IS NOT NULL
+      AND NULLIF(btrim(v_record->>'first_name'), '') IS NOT NULL
+      AND NULLIF(btrim(v_record->>'last_name'), '') IS NOT NULL
+      AND NULLIF(btrim(v_record->>'grade_class'), '') IS NOT NULL
+    ) THEN
       RAISE EXCEPTION 'Each student requires student_id, student_number, first_name, last_name and grade_class';
     END IF;
 
