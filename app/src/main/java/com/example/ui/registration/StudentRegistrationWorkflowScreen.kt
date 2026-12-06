@@ -1,0 +1,446 @@
+package com.example.ui.registration
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Divider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.registration.StudentRegistrationBatch
+import com.example.data.registration.StudentRegistrationPayload
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import java.util.UUID
+
+@Composable
+fun StudentRegistrationWorkflowScreen(
+    isAdmin: Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: StudentRegistrationViewModel = viewModel(
+        factory = StudentRegistrationViewModel.factory(LocalContext.current)
+    )
+) {
+    val context = LocalContext.current
+    val batches by viewModel.batches.collectAsState()
+    val requests by viewModel.requests.collectAsState()
+    val selectedBatch by viewModel.selectedBatch.collectAsState()
+    val selectedRequests by viewModel.selectedRequests.collectAsState()
+    val page by viewModel.page.collectAsState()
+    val loading by viewModel.loading.collectAsState()
+    val submitting by viewModel.submitting.collectAsState()
+    val feedback by viewModel.feedback.collectAsState()
+
+    var previewRecords by remember { mutableStateOf<List<StudentRegistrationPayload>>(emptyList()) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    var showRejectDialog by remember { mutableStateOf(false) }
+    var rejectionReason by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    val csvPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val csv = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader()
+                            ?.use { it.readText() }
+                            ?: error("Could not open the selected file.")
+                    }
+                    previewRecords = parseStudentCsv(csv)
+                    importError = null
+                } catch (error: Exception) {
+                    previewRecords = emptyList()
+                    importError = error.localizedMessage ?: "Could not read this CSV file."
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshBatches()
+    }
+
+    Scaffold(modifier = modifier.fillMaxSize()) { insets ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(insets)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = {
+                    if (selectedBatch != null) viewModel.closeBatch() else onBack()
+                }) {
+                    Text("Back")
+                }
+                Text(
+                    text = if (isAdmin) "Registration approvals" else "Student batch submissions",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            feedback?.let {
+                Text(it, color = MaterialTheme.colorScheme.primary)
+            }
+            importError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error)
+            }
+
+            if (selectedBatch == null) {
+                if (!isAdmin) {
+                    Text(
+                        "Upload a CSV roster. Each row becomes a pending registration request; no student record or active card is created until an Admin approves it.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedButton(
+                        onClick = { csvPicker.launch(arrayOf("text/*", "application/vnd.ms-excel")) },
+                        enabled = !submitting
+                    ) {
+                        Text("Choose student CSV")
+                    }
+
+                    if (previewRecords.isNotEmpty()) {
+                        Text(
+                            "Preview: ${previewRecords.size} students",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text("Showing the first ${minOf(previewRecords.size, 8)} rows")
+                        previewRecords.take(8).forEach { record ->
+                            Text("${record.studentNumber} • ${record.firstName} ${record.lastName} • ${record.gradeClass}")
+                        }
+                        Button(
+                            onClick = {
+                                viewModel.submitBatch(previewRecords)
+                                previewRecords = emptyList()
+                            },
+                            enabled = !submitting
+                        ) {
+                            Text(if (submitting) "Submitting…" else "Submit ${previewRecords.size} records")
+                        }
+                    }
+                }
+
+                Text(
+                    if (isAdmin) "Pending and completed batches" else "Your submitted batches",
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (loading && batches.isEmpty()) {
+                    CircularProgressIndicator()
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(batches, key = { it.id }) { batch ->
+                            BatchCard(batch = batch, onClick = { viewModel.openBatch(batch) })
+                        }
+                    }
+                }
+            } else {
+                val batch = selectedBatch!!
+                Text(
+                    "${batch.totalCount} student records • ${batch.submissionType.lowercase()} • ${batch.status.lowercase()}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (isAdmin) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { viewModel.selectCurrentPage() }) {
+                            Text("Select page")
+                        }
+                        TextButton(onClick = { viewModel.clearSelection() }) {
+                            Text("Clear selection")
+                        }
+                    }
+                    Text("${selectedRequests.size} selected across pages")
+                }
+
+                if (loading) {
+                    CircularProgressIndicator()
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(requests, key = { it.id }) { request ->
+                            val firstName = request.payload.string("first_name")
+                            val lastName = request.payload.string("last_name")
+                            val grade = request.payload.string("grade_class")
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isAdmin && request.status == "PENDING") {
+                                        Checkbox(
+                                            checked = selectedRequests.containsKey(request.id),
+                                            onCheckedChange = { viewModel.toggleSelection(request) }
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "${request.studentNumber} • $firstName $lastName",
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(grade, style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            request.status,
+                                            color = when (request.status) {
+                                                "APPROVED" -> MaterialTheme.colorScheme.primary
+                                                "REJECTED" -> MaterialTheme.colorScheme.error
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                        if (!request.rejectionReason.isNullOrBlank()) {
+                                            Text(
+                                                "Reason: ${request.rejectionReason}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { viewModel.loadPage(page - 1) }, enabled = page > 0 && !loading) {
+                        Text("Previous")
+                    }
+                    Text("Page ${page + 1} of ${maxOf(1, (batch.totalCount + 49) / 50)}")
+                    TextButton(
+                        onClick = { viewModel.loadPage(page + 1) },
+                        enabled = requests.size == 50 && (page + 1) * 50 < batch.totalCount && !loading
+                    ) {
+                        Text("Next")
+                    }
+                }
+
+                if (isAdmin) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { viewModel.approveSelected() },
+                            enabled = selectedRequests.isNotEmpty() && !submitting
+                        ) {
+                            Text(if (submitting) "Processing…" else "Approve selected")
+                        }
+                        OutlinedButton(
+                            onClick = { showRejectDialog = true },
+                            enabled = selectedRequests.isNotEmpty() && !submitting
+                        ) {
+                            Text("Reject selected")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showRejectDialog) {
+        AlertDialog(
+            onDismissRequest = { showRejectDialog = false },
+            title = { Text("Reject selected students") },
+            text = {
+                OutlinedTextField(
+                    value = rejectionReason,
+                    onValueChange = { rejectionReason = it },
+                    label = { Text("Required rejection reason") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.rejectSelected(rejectionReason)
+                        if (rejectionReason.isNotBlank()) {
+                            rejectionReason = ""
+                            showRejectDialog = false
+                        }
+                    },
+                    enabled = rejectionReason.isNotBlank() && !submitting
+                ) {
+                    Text("Confirm rejection")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRejectDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun BatchCard(batch: StudentRegistrationBatch, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text("${batch.totalCount} students", fontWeight = FontWeight.SemiBold)
+            Text("${batch.submissionType.lowercase()} • ${batch.status.lowercase()}")
+            Text(batch.submittedAt, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+private fun JsonObject.string(key: String): String =
+    this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+private fun parseStudentCsv(csv: String): List<StudentRegistrationPayload> {
+    val rows = parseCsvRows(csv).filter { row -> row.any { it.isNotBlank() } }
+    require(rows.size >= 2) { "CSV must include a header and at least one student row." }
+
+    val headers = rows.first().map { it.trim().lowercase() }
+    val required = listOf("student_number", "first_name", "last_name", "grade_class")
+    val missing = required.filter { it !in headers }
+    require(missing.isEmpty()) { "Missing required CSV columns: ${missing.joinToString(", ")}" }
+
+    fun field(row: List<String>, name: String): String {
+        val index = headers.indexOf(name)
+        return if (index >= 0) row.getOrNull(index).orEmpty().trim() else ""
+    }
+
+    return rows.drop(1).mapIndexedNotNull { index, row ->
+        if (row.all { it.isBlank() }) return@mapIndexedNotNull null
+        val studentNumber = field(row, "student_number").uppercase()
+        val firstName = field(row, "first_name")
+        val lastName = field(row, "last_name")
+        val gradeClass = field(row, "grade_class")
+        require(studentNumber.isNotBlank() && firstName.isNotBlank() && lastName.isNotBlank() && gradeClass.isNotBlank()) {
+            "Row ${index + 2}: student number, first name, last name and grade/class are required."
+        }
+
+        val dayScholarText = field(row, "is_day_scholar").lowercase()
+        val isDayScholar = when (dayScholarText) {
+            "", "false", "no", "0", "boarder" -> false
+            "true", "yes", "1", "day" -> true
+            else -> error("Row ${index + 2}: is_day_scholar must be true/false, yes/no, day/boarder or 1/0.")
+        }
+        val feeStatus = field(row, "fee_status").uppercase().ifBlank { "OUTSTANDING" }
+        require(feeStatus in setOf("CLEARED", "OUTSTANDING")) {
+            "Row ${index + 2}: fee_status must be CLEARED or OUTSTANDING."
+        }
+        val accessStatus = field(row, "access_status").uppercase().ifBlank {
+            when {
+                !isDayScholar -> "RESTRICTED_BOARDER"
+                feeStatus == "OUTSTANDING" -> "RESTRICTED_FEES"
+                else -> "APPROVED"
+            }
+        }
+        require(accessStatus in setOf("APPROVED", "RESTRICTED_FEES", "RESTRICTED_BOARDER", "SUSPENDED", "INACTIVE")) {
+            "Row ${index + 2}: invalid access_status."
+        }
+
+        StudentRegistrationPayload(
+            requestId = UUID.randomUUID().toString(),
+            studentId = UUID.randomUUID().toString(),
+            studentNumber = studentNumber,
+            firstName = firstName,
+            lastName = lastName,
+            gradeClass = gradeClass,
+            isDayScholar = isDayScholar,
+            dayScholarType = field(row, "day_scholar_type").ifBlank { "DAY_SCHOLAR_BUS" },
+            transportRoute = field(row, "transport_route"),
+            feeStatus = feeStatus,
+            accessStatus = accessStatus,
+            gender = field(row, "gender").ifBlank { "Unspecified" },
+            avatarColorSeed = 42L,
+            guardianName = field(row, "guardian_name"),
+            guardianPhone = field(row, "guardian_phone"),
+            emergencyContact = field(row, "emergency_contact"),
+            homeroomTeacher = field(row, "homeroom_teacher"),
+            academicYear = field(row, "academic_year"),
+            notes = field(row, "notes"),
+            qrToken = UUID.randomUUID().toString().replace("-", "").take(8).uppercase()
+        )
+    }.also {
+        require(it.isNotEmpty()) { "No student rows were found in the CSV." }
+        require(it.size <= 1500) { "A single batch cannot exceed 1,500 students." }
+        require(it.map { record -> record.studentNumber }.distinct().size == it.size) {
+            "The CSV contains duplicate student numbers."
+        }
+    }
+}
+
+private fun parseCsvRows(input: String): List<List<String>> {
+    val rows = mutableListOf<List<String>>()
+    var row = mutableListOf<String>()
+    val field = StringBuilder()
+    var quoted = false
+    var index = 0
+
+    while (index < input.length) {
+        val char = input[index]
+        when {
+            char == '"' && quoted && index + 1 < input.length && input[index + 1] == '"' -> {
+                field.append('"')
+                index++
+            }
+            char == '"' -> quoted = !quoted
+            char == ',' && !quoted -> {
+                row.add(field.toString())
+                field.setLength(0)
+            }
+            (char == '\n' || char == '\r') && !quoted -> {
+                if (char == '\r' && index + 1 < input.length && input[index + 1] == '\n') index++
+                row.add(field.toString())
+                field.setLength(0)
+                rows.add(row)
+                row = mutableListOf()
+            }
+            else -> field.append(char)
+        }
+        index++
+    }
+
+    require(!quoted) { "CSV contains an unclosed quoted field." }
+    if (field.isNotEmpty() || row.isNotEmpty()) {
+        row.add(field.toString())
+        rows.add(row)
+    }
+    return rows
+}
