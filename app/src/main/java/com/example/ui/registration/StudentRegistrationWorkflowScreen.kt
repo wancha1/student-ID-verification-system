@@ -144,6 +144,11 @@ fun StudentRegistrationWorkflowScreen(
                         "Upload a CSV roster. Each row becomes a pending registration request; no student record or active card is created until an Admin approves it.",
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    Text(
+                        "Fee clearance and gate access are assigned separately by authorized staff. CSV values cannot grant either permission.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     OutlinedButton(
                         onClick = { csvPicker.launch(arrayOf("text/*", "application/vnd.ms-excel")) },
                         enabled = !submitting
