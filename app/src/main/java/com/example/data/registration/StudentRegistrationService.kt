@@ -1,6 +1,5 @@
 package com.example.data.registration
 
-import com.example.data.auth.LTC_SCHOOL_ID
 import com.example.model.Student
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
@@ -16,6 +15,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import java.util.UUID
 
+private const val LTC_SCHOOL_ID = "ltc_school_01"
 private const val REGISTRATION_PAGE_SIZE = 50
 
 @Serializable
