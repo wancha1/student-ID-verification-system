@@ -46,6 +46,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.longOrNull
 import java.util.UUID
 
 @Composable
@@ -71,6 +73,11 @@ fun StudentRegistrationWorkflowScreen(
     var importError by remember { mutableStateOf<String?>(null) }
     var showRejectDialog by remember { mutableStateOf(false) }
     var rejectionReason by remember { mutableStateOf("") }
+    var editingPayload by remember { mutableStateOf<StudentRegistrationPayload?>(null) }
+    var editStudentNumber by remember { mutableStateOf("") }
+    var editFirstName by remember { mutableStateOf("") }
+    var editLastName by remember { mutableStateOf("") }
+    var editGradeClass by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     val csvPicker = rememberLauncherForActivityResult(
@@ -240,6 +247,21 @@ fun StudentRegistrationWorkflowScreen(
                                                 color = MaterialTheme.colorScheme.error
                                             )
                                         }
+                                        if (!isAdmin && request.status == "REJECTED") {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val payload = request.toRegistrationPayload()
+                                                    editingPayload = payload
+                                                    editStudentNumber = payload.studentNumber
+                                                    editFirstName = payload.firstName
+                                                    editLastName = payload.lastName
+                                                    editGradeClass = payload.gradeClass
+                                                },
+                                                enabled = !submitting
+                                            ) {
+                                                Text("Edit & resubmit")
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -284,6 +306,73 @@ fun StudentRegistrationWorkflowScreen(
         }
     }
 
+    if (editingPayload != null) {
+        AlertDialog(
+            onDismissRequest = { editingPayload = null },
+            title = { Text("Correct rejected student") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = editStudentNumber,
+                        onValueChange = { editStudentNumber = it },
+                        label = { Text("Student number") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editFirstName,
+                        onValueChange = { editFirstName = it },
+                        label = { Text("First name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editLastName,
+                        onValueChange = { editLastName = it },
+                        label = { Text("Last name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editGradeClass,
+                        onValueChange = { editGradeClass = it },
+                        label = { Text("Class / stream") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val corrected = editingPayload!!.copy(
+                            studentNumber = editStudentNumber.trim().uppercase(),
+                            firstName = editFirstName.trim(),
+                            lastName = editLastName.trim(),
+                            gradeClass = editGradeClass.trim()
+                        )
+                        if (corrected.studentNumber.isNotBlank() &&
+                            corrected.firstName.isNotBlank() &&
+                            corrected.lastName.isNotBlank() &&
+                            corrected.gradeClass.isNotBlank()
+                        ) {
+                            viewModel.submitBatch(listOf(corrected)) {
+                                editingPayload = null
+                                viewModel.closeBatch()
+                            }
+                        }
+                    },
+                    enabled = !submitting &&
+                        editStudentNumber.isNotBlank() &&
+                        editFirstName.isNotBlank() &&
+                        editLastName.isNotBlank() &&
+                        editGradeClass.isNotBlank()
+                ) {
+                    Text(if (submitting) "Submitting…" else "Resubmit same record")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingPayload = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showRejectDialog) {
         AlertDialog(
             onDismissRequest = { showRejectDialog = false },
@@ -326,6 +415,32 @@ private fun BatchCard(batch: StudentRegistrationBatch, onClick: () -> Unit) {
             Text(batch.submittedAt, style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+private fun StudentRegistrationRequest.toRegistrationPayload(): StudentRegistrationPayload {
+    val data = payload
+    return StudentRegistrationPayload(
+        requestId = id,
+        studentId = studentId,
+        studentNumber = studentNumber,
+        firstName = data.string("first_name"),
+        lastName = data.string("last_name"),
+        gradeClass = data.string("grade_class"),
+        isDayScholar = data["is_day_scholar"]?.jsonPrimitive?.booleanOrNull ?: false,
+        dayScholarType = data.string("day_scholar_type").ifBlank { "DAY_SCHOLAR_BUS" },
+        transportRoute = data.string("transport_route"),
+        feeStatus = data.string("fee_status").ifBlank { "OUTSTANDING" },
+        accessStatus = data.string("access_status").ifBlank { "RESTRICTED_FEES" },
+        gender = data.string("gender").ifBlank { "Unspecified" },
+        avatarColorSeed = data["avatar_color_seed"]?.jsonPrimitive?.longOrNull ?: 42L,
+        guardianName = data.string("guardian_name"),
+        guardianPhone = data.string("guardian_phone"),
+        emergencyContact = data.string("emergency_contact"),
+        homeroomTeacher = data.string("homeroom_teacher"),
+        academicYear = data.string("academic_year"),
+        notes = data.string("notes"),
+        qrToken = data.string("qr_token")
+    )
 }
 
 private fun JsonObject.string(key: String): String =
