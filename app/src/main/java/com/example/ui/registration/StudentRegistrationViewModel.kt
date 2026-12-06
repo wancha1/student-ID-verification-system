@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class StudentRegistrationViewModel(
     private val service: StudentRegistrationService,
@@ -45,6 +46,10 @@ class StudentRegistrationViewModel(
 
     private val _feedback = MutableStateFlow<String?>(null)
     val feedback: StateFlow<String?> = _feedback.asStateFlow()
+
+    // Retain the same idempotency key and payload after an uncertain network result.
+    private var pendingBatchId: String? = null
+    private var pendingBatchRecords: List<StudentRegistrationPayload>? = null
 
     fun refreshBatches() {
         viewModelScope.launch {
@@ -113,18 +118,33 @@ class StudentRegistrationViewModel(
         _selectedRequests.value = emptyMap()
     }
 
-    fun submitBatch(records: List<StudentRegistrationPayload>) {
-        if (_submitting.value) return
+    fun submitBatch(
+        records: List<StudentRegistrationPayload>,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (_submitting.value || records.isEmpty()) return
+        val batchId = if (pendingBatchRecords == records && pendingBatchId != null) {
+            pendingBatchId!!
+        } else {
+            UUID.randomUUID().toString().also {
+                pendingBatchId = it
+                pendingBatchRecords = records.toList()
+            }
+        }
         viewModelScope.launch {
             _submitting.value = true
             try {
-                val batchId = service.submitBatch(records)
+                service.submitBatch(records, batchId)
+                pendingBatchId = null
+                pendingBatchRecords = null
                 _feedback.value = "Submitted ${records.size} student records. Batch reference: ${batchId.take(8)}"
+                onSuccess()
                 refreshBatches()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _feedback.value = "Batch submission failed: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                // Keep the same batch ID so a retry cannot create a duplicate inbox task.
+                _feedback.value = "Batch submission was not confirmed. You can retry safely. Details: ${error.localizedMessage ?: error.javaClass.simpleName}"
             } finally {
                 _submitting.value = false
             }
