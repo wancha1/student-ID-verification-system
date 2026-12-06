@@ -290,6 +290,11 @@ RESET ROLE;
 
 DO $decisions$
 BEGIN
+  IF (SELECT has_finance_access FROM public.staff_memberships
+      WHERE school_id = 'ltc_school_01'
+        AND user_id = '00000000-0000-0000-0000-000000000102') THEN
+    RAISE EXCEPTION 'Synthetic approving Admin must not have finance permission';
+  END IF;
   IF (SELECT count(*) FROM public.students
       WHERE id LIKE 'synthetic-registration-student-%') <> 55 THEN
     RAISE EXCEPTION 'Expected exactly 55 approved student rows';
