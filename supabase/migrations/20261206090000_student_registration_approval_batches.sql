@@ -418,25 +418,15 @@ BEGIN
     v_now_ms := floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint;
 
     IF v_decision = 'APPROVED' THEN
-      v_fee_status := upper(COALESCE(NULLIF(v_payload->>'fee_status', ''), 'OUTSTANDING'));
-      IF v_fee_status NOT IN ('CLEARED', 'OUTSTANDING') THEN
-        RAISE EXCEPTION 'Invalid fee_status in student submission';
-      END IF;
-
-      v_access_status := upper(COALESCE(
-        NULLIF(v_payload->>'access_status', ''),
-        CASE
-          WHEN COALESCE((v_payload->>'is_day_scholar')::boolean, false) = false
-            THEN 'RESTRICTED_BOARDER'
-          WHEN v_fee_status = 'OUTSTANDING' THEN 'RESTRICTED_FEES'
-          ELSE 'APPROVED'
-        END
-      ));
-      IF v_access_status NOT IN (
-        'APPROVED', 'RESTRICTED_FEES', 'RESTRICTED_BOARDER', 'SUSPENDED', 'INACTIVE'
-      ) THEN
-        RAISE EXCEPTION 'Invalid access_status in student submission';
-      END IF;
+      -- A Head Teacher cannot set fee clearance or gate authorization.
+      -- New registrations fail closed until an authorized finance/admin workflow
+      -- changes those independent operational states after registration approval.
+      v_fee_status := 'OUTSTANDING';
+      v_access_status := CASE
+        WHEN COALESCE((v_payload->>'is_day_scholar')::boolean, false)
+          THEN 'RESTRICTED_FEES'
+        ELSE 'RESTRICTED_BOARDER'
+      END;
 
       v_grade_class := btrim(v_payload->>'grade_class');
 
