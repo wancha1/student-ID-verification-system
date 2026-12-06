@@ -1,8 +1,10 @@
 package com.example.ui.auth
 
+import android.content.Intent
+import android.net.Uri
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,8 +28,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -40,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,8 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import com.example.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -90,6 +93,7 @@ fun SupabaseStaffLoginScreen(
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
+    var showRecoveryDialog by remember { mutableStateOf(false) }
     var errorMessage by remember {
         mutableStateOf(
             if (authenticator == null) {
@@ -122,29 +126,66 @@ fun SupabaseStaffLoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.ltc_school_crest),
-                contentDescription = "Lira Town College crest",
-                modifier = Modifier.size(84.dp)
-            )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
+            Box(
+                modifier = Modifier
+                    .size(76.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFFF5DFA5), champagne, Color(0xFFB88B3B))
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(24.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.School,
+                        contentDescription = null,
+                        tint = midnight,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Text(
+                        "LTC",
+                        color = midnight,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(22.dp))
             Text(
                 text = "LIRA TOWN COLLEGE",
-                color = champagne,
-                fontSize = 12.sp,
+                color = Color.White,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.5.sp,
+                letterSpacing = 3.sp,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = "Student Access System",
+                text = "Every student.\nAccounted for.",
                 color = Color.White,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                lineHeight = 34.sp
             )
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "A secure identity and access workspace for the people who keep LTC moving.",
+                color = Color.White.copy(alpha = 0.76f),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                lineHeight = 22.sp,
+                modifier = Modifier.fillMaxWidth(0.88f)
+            )
+            Spacer(Modifier.height(28.dp))
 
             Card(
                 modifier = Modifier
@@ -210,8 +251,16 @@ fun SupabaseStaffLoginScreen(
                         ),
                         shape = RoundedCornerShape(15.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFFB88B3B),
+                            focusedTextColor = Color(0xFF142236),
+                            unfocusedTextColor = Color(0xFF142236),
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White,
                             focusedLabelColor = Color(0xFF8D6827),
+                            unfocusedLabelColor = Color(0xFF627286),
+                            focusedPlaceholderColor = Color(0xFF627286),
+                            unfocusedPlaceholderColor = Color(0xFF627286),
+                            focusedBorderColor = Color(0xFFB88B3B),
+                            unfocusedBorderColor = Color(0xFFB8C2CC),
                             cursorColor = Color(0xFF8D6827)
                         ),
                         modifier = Modifier.fillMaxWidth()
@@ -241,12 +290,32 @@ fun SupabaseStaffLoginScreen(
                         ),
                         shape = RoundedCornerShape(15.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFFB88B3B),
+                            focusedTextColor = Color(0xFF142236),
+                            unfocusedTextColor = Color(0xFF142236),
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White,
                             focusedLabelColor = Color(0xFF8D6827),
+                            unfocusedLabelColor = Color(0xFF627286),
+                            focusedPlaceholderColor = Color(0xFF627286),
+                            unfocusedPlaceholderColor = Color(0xFF627286),
+                            focusedBorderColor = Color(0xFFB88B3B),
+                            unfocusedBorderColor = Color(0xFFB8C2CC),
                             cursorColor = Color(0xFF8D6827)
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = { showRecoveryDialog = true },
+                            enabled = !isLoading
+                        ) {
+                            Text("Forgot password?")
+                        }
+                    }
 
                     if (errorMessage != null) {
                         Surface(
@@ -344,6 +413,56 @@ fun SupabaseStaffLoginScreen(
                         )
                     }
                 }
+            }
+
+            if (showRecoveryDialog) {
+                AlertDialog(
+                    onDismissRequest = { showRecoveryDialog = false },
+                    title = { Text("Recover staff account access") },
+                    text = {
+                        Text(
+                            "Contact the Scholink administrator using your registered staff email. " +
+                                "Do not send your password. The administrator will guide you through the secure reset process.\n\n" +
+                                "Email: wanchaaaron@gmail.com\nWhatsApp / telephone: +256 772 604 777"
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showRecoveryDialog = false
+                                val body = "Hello Scholink administrator, I need help recovering access to my staff account. Registered email: " +
+                                    email.trim() + ". Please guide me through the secure password reset process."
+                                val uri = Uri.parse(
+                                    "mailto:wanchaaaron@gmail.com?subject=Scholink%20account%20recovery&body=" +
+                                        Uri.encode(body)
+                                )
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_SENDTO, uri))
+                                }.onFailure {
+                                    errorMessage = "No email application is available. Use WhatsApp at +256772604777."
+                                }
+                            }
+                        ) { Text("Email administrator") }
+                    },
+                    dismissButton = {
+                        Row {
+                            TextButton(
+                                onClick = {
+                                    showRecoveryDialog = false
+                                    val body = "Hello, I need help recovering my Scholink staff account. Registered email: " +
+                                        email.trim() + ". Please guide me through the secure password reset process."
+                                    val uri = Uri.parse("https://wa.me/256772604777?text=" + Uri.encode(body))
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                    }.onFailure {
+                                        errorMessage = "Could not open WhatsApp. Call +256772604777."
+                                    }
+                                }
+                            ) { Text("WhatsApp") }
+                            TextButton(onClick = { showRecoveryDialog = false }) { Text("Close") }
+                        }
+                    }
+                )
             }
 
             Spacer(Modifier.height(20.dp))

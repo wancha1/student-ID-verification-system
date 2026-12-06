@@ -11,6 +11,7 @@ import android.util.Base64
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.ByteArrayOutputStream
+import com.example.util.ImageStorageHelper
 import com.example.util.QrCodeGenerator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -88,18 +89,33 @@ private fun printStudentCards(
         .replace("\"", "&quot;")
         .replace("'", "&#39;")
 
+    fun bitmapDataUri(bitmap: Bitmap, png: Boolean, quality: Int): String? {
+        return try {
+            val output = ByteArrayOutputStream()
+            val format = if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+            if (!bitmap.compress(format, quality, output)) return null
+            val mime = if (png) "png" else "jpeg"
+            "data:image/$mime;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     fun qrDataUri(payload: String): String? {
         val bitmap = QrCodeGenerator.generateQrBitmap(
             content = payload,
-            size = 360,
+            size = 280,
             foregroundColor = AndroidColor.BLACK,
             backgroundColor = AndroidColor.WHITE,
             addLtcLogo = false
         ) ?: return null
-        val output = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
-        bitmap.recycle()
-        return "data:image/png;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+        return bitmapDataUri(bitmap, png = true, quality = 100)
+    }
+
+    fun photoDataUri(photoPath: String?): String? {
+        if (photoPath.isNullOrBlank()) return null
+        val bitmap = ImageStorageHelper.loadBitmap(context, photoPath, maxDimension = 256) ?: return null
+        return bitmapDataUri(bitmap, png = false, quality = 82)
     }
 
     val pages = buildString {
@@ -112,11 +128,13 @@ private fun printStudentCards(
                     it.qrPayload.startsWith("LTC:V2:")
             }
             val qr = card?.qrPayload?.let(::qrDataUri)
+            val photo = photoDataUri(student.photoUrl)
             val cardId = card?.cardIdentifier ?: "CARD NOT ISSUED"
             append("""
                 <section class="face front">
                   <header><span class="crest">LTC</span><div><strong>LIRA TOWN COLLEGE</strong><small>LIRA, UGANDA · STUDENT ID</small></div><span class="year">${html(student.academicYear)}</span></header>
                   <main>
+                    ${if (photo != null) "<img class=\"photo\" alt=\"Student photograph\" src=\"$photo\"/>" else "<div class=\"photo-placeholder\">PHOTO<br/>UNAVAILABLE</div>"}
                     <div class="identity"><strong>${html(student.fullName.uppercase())}</strong><span>CLASS: ${html(student.gradeClass)}</span><span>STUDENT NO: ${html(student.studentNumber)}</span><span>CARD: ${html(cardId)}</span></div>
                     ${if (qr != null) "<img class=\"qr\" alt=\"Student verification QR\" src=\"$qr\"/>" else "<div class=\"qr-error\">QR UNAVAILABLE</div>"}
                   </main>
@@ -152,6 +170,8 @@ private fun printStudentCards(
           .crest { width: 7mm; height: 7mm; border-radius: 50%; background: #e8c77a; color: #102941; font-size: 7pt; font-weight: bold; display: flex; align-items: center; justify-content: center; }
           .year { font-size: 6pt; color: #f4d78f; }
           main { height: 35mm; padding: 2mm 2.5mm; display: flex; align-items: center; gap: 2mm; }
+          .photo, .photo-placeholder { width: 17mm; height: 23mm; flex: 0 0 17mm; object-fit: cover; border: .25mm solid #cbd5e1; border-radius: 1mm; }
+          .photo-placeholder { display: flex; align-items: center; justify-content: center; text-align: center; color: #64748b; font-size: 4.5pt; }
           .identity { display: flex; flex-direction: column; gap: 1.4mm; min-width: 0; flex: 1; }
           .identity strong { font-size: 7.5pt; line-height: 1.1; overflow-wrap: anywhere; }
           .identity span { font-size: 5.5pt; overflow-wrap: anywhere; }

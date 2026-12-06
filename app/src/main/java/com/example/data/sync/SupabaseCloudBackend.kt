@@ -13,10 +13,22 @@ import com.example.model.FeeStatus
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.storage.storage
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
+
+/**
+ * Client-side mirror of the server-side student registry write boundary.
+ * Supabase RLS remains authoritative; this guard prevents unauthorized writes
+ * from being queued or attempted by read-only operational roles.
+ */
+internal fun canWriteStudentRecords(role: String): Boolean = role == "ADMIN"
 
 /**
  * Supabase is the only production cloud backend for LTC V1.
@@ -243,17 +255,15 @@ class SupabaseCloudBackend(
     override suspend fun pushStudentChanges(students: List<StudentEntity>): Result<Unit> = runCatching {
         if (students.isEmpty()) return@runCatching
         val role = activeRole()
-        if (role !in setOf("ADMIN", "HEAD_TEACHER")) {
-            throw SecurityException("Only school leadership can update student records.")
+        if (!canWriteStudentRecords(role)) {
+            throw SecurityException("Only an administrator can update student records and photos.")
         }
 
         for (student in students) {
             val photoPath = uploadPhotoIfLocal(student)
-            if (role == "ADMIN") {
-                client.from("students").upsert(
-                    StudentRow.from(student, schoolId, photoPath)
-                ) { onConflict = "school_id,id" }
-            }
+            client.from("students").upsert(
+                StudentRow.from(student, schoolId, photoPath)
+            ) { onConflict = "school_id,id" }
             client.from("student_private").upsert(
                 StudentPrivateRow(
                     schoolId = schoolId,
@@ -284,9 +294,13 @@ class SupabaseCloudBackend(
             throw SecurityException("Only gate staff can upload gate verification records.")
         }
         logs.forEach { log ->
-            client.from("gate_logs").upsert(GateLogRow.from(log, schoolId)) {
-                onConflict = "school_id,id"
-            }
+            val row = GateLogRow.from(log, schoolId)
+            client.postgrest.rpc(
+                "scholink_insert_gate_log_once",
+                buildJsonObject {
+                    put("p_row", Json.encodeToJsonElement(GateLogRow.serializer(), row))
+                }
+            )
         }
     }
 
@@ -296,11 +310,13 @@ class SupabaseCloudBackend(
             throw SecurityException("Only meal staff can upload meal records.")
         }
         meals.forEach { meal ->
-            client.from("meals").upsert(MealRow.from(meal, schoolId)) {
-                // Database-level natural key prevents the same student receiving
-                // duplicate servings from two devices on the same meal date.
-                onConflict = "school_id,student_id,meal_type,meal_date"
-            }
+            val row = MealRow.from(meal, schoolId)
+            client.postgrest.rpc(
+                "scholink_insert_meal_once",
+                buildJsonObject {
+                    put("p_row", Json.encodeToJsonElement(MealRow.serializer(), row))
+                }
+            )
         }
     }
 
@@ -322,12 +338,30 @@ class SupabaseCloudBackend(
         if (role !in setOf("ADMIN", "HEAD_TEACHER", "BURSAR")) {
             throw SecurityException("Only the bursar or school leadership can sync exam exceptions.")
         }
-        if (role == "BURSAR" && exceptions.any { it.isApproved }) {
-            throw SecurityException("A bursar can submit requests but cannot approve exam exceptions.")
+        if (role == "BURSAR" && exceptions.any { it.decisionStatus != "PENDING" }) {
+            throw SecurityException("A bursar can submit requests but cannot decide exam exceptions.")
         }
         exceptions.forEach { record ->
-            client.from("exam_exceptions").upsert(ExamExceptionRow.from(record, schoolId)) {
-                onConflict = "school_id,student_id,exam_code"
+            when (record.decisionStatus) {
+                "APPROVED", "REJECTED" -> {
+                    if (role !in setOf("ADMIN", "HEAD_TEACHER")) {
+                        throw SecurityException("Only school leadership can decide exam exceptions.")
+                    }
+                    // Final decisions are made server-side and are idempotent on retry.
+                    client.postgrest.rpc(
+                        "scholink_decide_exam_exception",
+                        buildJsonObject {
+                            put("p_school_id", schoolId)
+                            put("p_record_id", record.id)
+                            put("p_decision", record.decisionStatus)
+                            record.decisionReason?.let { put("p_reason", it) }
+                        }
+                    )
+                }
+                "PENDING" -> client.from("exam_exceptions").upsert(ExamExceptionRow.from(record, schoolId)) {
+                    onConflict = "school_id,student_id,exam_code"
+                }
+                else -> throw IllegalArgumentException("Unknown exam decision status: ${record.decisionStatus}")
             }
         }
     }
@@ -656,18 +690,34 @@ class SupabaseCloudBackend(
         @SerialName("approved_by_head_teacher") val approvedByHeadTeacher: String?,
         @SerialName("requested_at_ms") val requestedAt: Long,
         @SerialName("approved_at_ms") val approvedAt: Long?,
+        @SerialName("decision_status") val decisionStatus: String = if (isApproved) "APPROVED" else "PENDING",
+        @SerialName("decision_reason") val decisionReason: String? = null,
         @SerialName("updated_at_ms") val updatedAt: Long
     ) {
         fun toEntity() = ExamExceptionEntity(
-            id, studentId, studentNumber, studentName, examCode, requestedByBursar,
-            recommendationReason, isApproved, approvedByHeadTeacher, requestedAt, approvedAt, true
+            id = id,
+            studentId = studentId,
+            studentNumber = studentNumber,
+            studentName = studentName,
+            examCode = examCode,
+            requestedByBursar = requestedByBursar,
+            recommendationReason = recommendationReason,
+            isApproved = isApproved,
+            approvedByHeadTeacher = approvedByHeadTeacher,
+            requestedAt = requestedAt,
+            approvedAt = approvedAt,
+            isSyncedToCloud = true,
+            decisionStatus = decisionStatus,
+            decisionReason = decisionReason,
+            updatedAt = updatedAt
         )
         companion object {
             fun from(e: ExamExceptionEntity, school: String) = ExamExceptionRow(
                 school, e.id, e.studentId, e.studentNumber, e.studentName, e.examCode,
                 e.requestedByBursar, e.recommendationReason, e.isApproved,
                 e.approvedByHeadTeacher, e.requestedAt, e.approvedAt,
-                e.approvedAt ?: e.requestedAt
+                e.decisionStatus, e.decisionReason,
+                e.updatedAt
             )
         }
     }
