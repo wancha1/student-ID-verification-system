@@ -156,6 +156,8 @@ jobs:
         run: supabase start
       - name: Replay every canonical migration from an empty database
         run: supabase db reset --local
+      - name: Exercise student registration approvals with 1,200 synthetic students
+        run: psql "postgresql://postgres:postgres@127.0.0.1:54342/postgres" -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-approval.sql
       - name: Stop disposable local Supabase stack
         if: always()
         run: supabase stop --no-backup
