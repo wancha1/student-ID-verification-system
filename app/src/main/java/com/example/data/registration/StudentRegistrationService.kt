@@ -91,6 +91,18 @@ data class StudentRegistrationPayload(
     }
 }
 
+@Serializable
+data class StudentRegistrationEvent(
+    val id: String,
+    @SerialName("request_id") val requestId: String,
+    @SerialName("batch_id") val batchId: String,
+    @SerialName("actor_user_id") val actorUserId: String,
+    @SerialName("event_type") val eventType: String,
+    val reason: String? = null,
+    @SerialName("payload_snapshot") val payloadSnapshot: JsonObject,
+    @SerialName("occurred_at") val occurredAt: String
+)
+
 data class StudentRegistrationDecision(
     val requestId: String,
     val decision: String,
@@ -127,6 +139,16 @@ class StudentRegistrationService(
             }
             order("student_number", Order.ASCENDING)
             range(start..(start + pageSize - 1))
+        }.decodeList()
+    }
+
+    suspend fun fetchRequestEvents(requestId: String): List<StudentRegistrationEvent> {
+        return client.from("student_registration_events").select {
+            filter {
+                eq("school_id", schoolId)
+                eq("request_id", requestId)
+            }
+            order("occurred_at", Order.ASCENDING)
         }.decodeList()
     }
 
