@@ -69,10 +69,13 @@ fun StudentRegistrationWorkflowScreen(
     val loading by viewModel.loading.collectAsState()
     val submitting by viewModel.submitting.collectAsState()
     val feedback by viewModel.feedback.collectAsState()
+    val history by viewModel.history.collectAsState()
+    val historyLoading by viewModel.historyLoading.collectAsState()
 
     var previewRecords by remember { mutableStateOf<List<StudentRegistrationPayload>>(emptyList()) }
     var importError by remember { mutableStateOf<String?>(null) }
     var showRejectDialog by remember { mutableStateOf(false) }
+    var historyRequest by remember { mutableStateOf<StudentRegistrationRequest?>(null) }
     var rejectionReason by remember { mutableStateOf("") }
     var editingPayload by remember { mutableStateOf<StudentRegistrationPayload?>(null) }
     var editStudentNumber by remember { mutableStateOf("") }
@@ -146,6 +149,16 @@ fun StudentRegistrationWorkflowScreen(
                     )
                     Text(
                         "Fee clearance and gate access are assigned separately by authorized staff. CSV values cannot grant either permission.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "CSV columns: student_number, first_name, last_name, grade_class. Optional: is_day_scholar, day_scholar_type, transport_route, gender, guardian_name, guardian_phone, emergency_contact, homeroom_teacher, academic_year, notes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Save the roster as a UTF-8 CSV. Use one student per row; quote values containing commas. Maximum 1,500 students per batch.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -252,6 +265,14 @@ fun StudentRegistrationWorkflowScreen(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.error
                                             )
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                historyRequest = request
+                                                viewModel.loadHistory(request.id)
+                                            }
+                                        ) {
+                                            Text("View history")
                                         }
                                         if (!isAdmin && request.status == "REJECTED") {
                                             OutlinedButton(
@@ -375,6 +396,52 @@ fun StudentRegistrationWorkflowScreen(
             },
             dismissButton = {
                 TextButton(onClick = { editingPayload = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (historyRequest != null) {
+        val student = historyRequest!!
+        AlertDialog(
+            onDismissRequest = {
+                historyRequest = null
+                viewModel.clearHistory()
+            },
+            title = { Text("Registration history • ${student.studentNumber}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (historyLoading) {
+                        CircularProgressIndicator()
+                    } else if (history.isEmpty()) {
+                        Text("No history events were returned.")
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(history, key = { it.id }) { event ->
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        event.eventType.replace('_', ' '),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(event.occurredAt, style = MaterialTheme.typography.bodySmall)
+                                    if (!event.reason.isNullOrBlank()) {
+                                        Text("Reason: ${event.reason}", color = MaterialTheme.colorScheme.error)
+                                    }
+                                    Text(
+                                        "Submitted values: ${event.payloadSnapshot.string("student_number")} • ${event.payloadSnapshot.string("first_name")} ${event.payloadSnapshot.string("last_name")} • ${event.payloadSnapshot.string("grade_class")}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Divider()
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    historyRequest = null
+                    viewModel.clearHistory()
+                }) { Text("Close") }
             }
         )
     }
