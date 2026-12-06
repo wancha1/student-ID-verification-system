@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.registration.StudentRegistrationBatch
 import com.example.data.registration.StudentRegistrationPayload
+import com.example.data.registration.StudentRegistrationRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
