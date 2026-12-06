@@ -34,11 +34,11 @@ SELECT
       'first_name', 'Synthetic' || i::text,
       'last_name', 'Student',
       'grade_class', 'Senior 1-A',
-      'is_day_scholar', true,
+      'is_day_scholar', i <> 1200,
       'day_scholar_type', 'DAY_SCHOLAR_BUS',
       'transport_route', 'Synthetic Route',
-      'fee_status', 'OUTSTANDING',
-      'access_status', 'RESTRICTED_FEES',
+      'fee_status', 'CLEARED',
+      'access_status', 'APPROVED',
       'gender', 'Unspecified',
       'avatar_color_seed', 42,
       'guardian_name', 'Synthetic Guardian',
@@ -284,6 +284,12 @@ BEGIN
   IF (SELECT count(*) FROM public.student_private
       WHERE student_id LIKE 'synthetic-registration-student-%') <> 55 THEN
     RAISE EXCEPTION 'Expected 55 private profiles for approved students';
+  END IF;
+  IF (SELECT fee_status FROM public.students
+      WHERE id = 'synthetic-registration-student-0001') <> 'OUTSTANDING'
+     OR (SELECT access_status FROM public.students
+      WHERE id = 'synthetic-registration-student-0001') <> 'RESTRICTED_FEES' THEN
+    RAISE EXCEPTION 'Head Teacher payload overrode server-assigned fee or gate status';
   END IF;
   IF (SELECT count(*) FROM public.cards
       WHERE student_id LIKE 'synthetic-registration-student-%') <> 0 THEN
