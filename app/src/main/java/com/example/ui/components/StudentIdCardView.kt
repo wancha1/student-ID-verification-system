@@ -88,9 +88,9 @@ fun PrintableStudentIdCard(
     val cardIdStr = card?.cardIdentifier ?: "UNISSUED-${student.studentNumber.removePrefix("LTC-").removePrefix("OAK-")}"
     val cardStatus = card?.status ?: CardStatus.DEACTIVATED
     val effectiveQrPayload = remember(card?.status, card?.qrPayload) {
-        card?.qrPayload?.takeIf {
-            card.status == CardStatus.ACTIVE && it.startsWith("LTC:V2:")
-        }
+        card?.takeIf {
+            it.status == CardStatus.ACTIVE && it.qrPayload.startsWith("LTC:V2:")
+        }?.qrPayload
     }
 
     Card(
