@@ -221,7 +221,8 @@ BEGIN
     v_student_number := upper(NULLIF(btrim(v_record->>'student_number'), ''));
 
     IF v_student_id IS NULL OR v_student_number IS NULL
-       OR COALESCE(v_record->>'request_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+       OR NULLIF(v_record->>'request_id', '') IS NULL
+       OR NULLIF(btrim(v_record->>'first_name'), '') IS NULL
        OR NULLIF(btrim(v_record->>'last_name'), '') IS NULL
        OR NULLIF(btrim(v_record->>'grade_class'), '') IS NULL THEN
       RAISE EXCEPTION 'Each student requires student_id, student_number, first_name, last_name and grade_class';
