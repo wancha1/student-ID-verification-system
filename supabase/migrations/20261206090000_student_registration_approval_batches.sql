@@ -138,6 +138,36 @@ CREATE TRIGGER student_registration_events_append_only
   FOR EACH ROW
   EXECUTE FUNCTION private.prevent_student_registration_event_mutation();
 
+-- Allow the approval RPC to create a new student in the fail-closed
+-- OUTSTANDING state without granting the Admin finance privileges. This
+-- transaction-local capability cannot be used to clear fees or update fees.
+CREATE OR REPLACE FUNCTION private.guard_student_fee_status()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.fee_status <> 'CLEARED'
+       AND NOT private.has_finance_access(NEW.school_id)
+       AND NOT (
+         NEW.fee_status = 'OUTSTANDING'
+         AND pg_catalog.current_setting('app.scholink_registration_approval', true) = 'true'
+       ) THEN
+      RAISE EXCEPTION 'Explicit finance permission is required to set a non-cleared fee status';
+    END IF;
+  ELSIF NEW.fee_status IS DISTINCT FROM OLD.fee_status
+        AND NOT private.has_finance_access(NEW.school_id) THEN
+    RAISE EXCEPTION 'Explicit finance permission is required to change fee status';
+  END IF;
+  RETURN NEW;
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION private.guard_student_fee_status()
+  FROM PUBLIC, anon, authenticated;
+
 -- A single batch is one Admin inbox task. Individual request rows carry decisions.
 -- The caller supplies a stable batch UUID so a retried submit is idempotent.
 CREATE OR REPLACE FUNCTION public.scholink_submit_student_registration_batch(
@@ -430,6 +460,7 @@ BEGIN
 
       v_grade_class := btrim(v_payload->>'grade_class');
 
+      PERFORM pg_catalog.set_config('app.scholink_registration_approval', 'true', true);
       INSERT INTO public.students (
         school_id, id, student_number, name, first_name, last_name,
         photo_path, access_status, grade_class, class_name, stream,
@@ -460,6 +491,7 @@ BEGIN
         false,
         v_fee_status
       );
+      PERFORM pg_catalog.set_config('app.scholink_registration_approval', 'false', true);
 
       INSERT INTO public.student_private (
         school_id, student_id, guardian_name, guardian_phone,
