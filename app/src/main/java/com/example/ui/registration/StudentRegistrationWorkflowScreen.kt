@@ -82,6 +82,16 @@ fun StudentRegistrationWorkflowScreen(
     var editFirstName by remember { mutableStateOf("") }
     var editLastName by remember { mutableStateOf("") }
     var editGradeClass by remember { mutableStateOf("") }
+    var editIsDayScholar by remember { mutableStateOf(false) }
+    var editDayScholarType by remember { mutableStateOf("") }
+    var editTransportRoute by remember { mutableStateOf("") }
+    var editGender by remember { mutableStateOf("") }
+    var editGuardianName by remember { mutableStateOf("") }
+    var editGuardianPhone by remember { mutableStateOf("") }
+    var editEmergencyContact by remember { mutableStateOf("") }
+    var editHomeroomTeacher by remember { mutableStateOf("") }
+    var editAcademicYear by remember { mutableStateOf("") }
+    var editNotes by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     val csvPicker = rememberLauncherForActivityResult(
@@ -283,6 +293,16 @@ fun StudentRegistrationWorkflowScreen(
                                                     editFirstName = payload.firstName
                                                     editLastName = payload.lastName
                                                     editGradeClass = payload.gradeClass
+                                                    editIsDayScholar = payload.isDayScholar
+                                                    editDayScholarType = payload.dayScholarType
+                                                    editTransportRoute = payload.transportRoute
+                                                    editGender = payload.gender
+                                                    editGuardianName = payload.guardianName
+                                                    editGuardianPhone = payload.guardianPhone
+                                                    editEmergencyContact = payload.emergencyContact
+                                                    editHomeroomTeacher = payload.homeroomTeacher
+                                                    editAcademicYear = payload.academicYear
+                                                    editNotes = payload.notes
                                                 },
                                                 enabled = !submitting
                                             ) {
@@ -363,6 +383,67 @@ fun StudentRegistrationWorkflowScreen(
                         label = { Text("Class / stream") },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = editIsDayScholar,
+                            onCheckedChange = { editIsDayScholar = it }
+                        )
+                        Text("Day scholar")
+                    }
+                    OutlinedTextField(
+                        value = editDayScholarType,
+                        onValueChange = { editDayScholarType = it },
+                        label = { Text("Day scholar type") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editTransportRoute,
+                        onValueChange = { editTransportRoute = it },
+                        label = { Text("Transport route") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editGender,
+                        onValueChange = { editGender = it },
+                        label = { Text("Gender") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editGuardianName,
+                        onValueChange = { editGuardianName = it },
+                        label = { Text("Guardian name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editGuardianPhone,
+                        onValueChange = { editGuardianPhone = it },
+                        label = { Text("Guardian phone") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editEmergencyContact,
+                        onValueChange = { editEmergencyContact = it },
+                        label = { Text("Emergency contact") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editHomeroomTeacher,
+                        onValueChange = { editHomeroomTeacher = it },
+                        label = { Text("Homeroom teacher") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editAcademicYear,
+                        onValueChange = { editAcademicYear = it },
+                        label = { Text("Academic year") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editNotes,
+                        onValueChange = { editNotes = it },
+                        label = { Text("Notes") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             },
             confirmButton = {
@@ -372,7 +453,17 @@ fun StudentRegistrationWorkflowScreen(
                             studentNumber = editStudentNumber.trim().uppercase(),
                             firstName = editFirstName.trim(),
                             lastName = editLastName.trim(),
-                            gradeClass = editGradeClass.trim()
+                            gradeClass = editGradeClass.trim(),
+                            isDayScholar = editIsDayScholar,
+                            dayScholarType = editDayScholarType.trim(),
+                            transportRoute = editTransportRoute.trim(),
+                            gender = editGender.trim().ifBlank { "Unspecified" },
+                            guardianName = editGuardianName.trim(),
+                            guardianPhone = editGuardianPhone.trim(),
+                            emergencyContact = editEmergencyContact.trim(),
+                            homeroomTeacher = editHomeroomTeacher.trim(),
+                            academicYear = editAcademicYear.trim(),
+                            notes = editNotes.trim()
                         )
                         if (corrected.studentNumber.isNotBlank() &&
                             corrected.firstName.isNotBlank() &&
