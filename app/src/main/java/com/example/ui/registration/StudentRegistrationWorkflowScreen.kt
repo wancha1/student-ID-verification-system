@@ -430,8 +430,6 @@ private fun StudentRegistrationRequest.toRegistrationPayload(): StudentRegistrat
         isDayScholar = data["is_day_scholar"]?.jsonPrimitive?.booleanOrNull ?: false,
         dayScholarType = data.string("day_scholar_type").ifBlank { "DAY_SCHOLAR_BUS" },
         transportRoute = data.string("transport_route"),
-        feeStatus = data.string("fee_status").ifBlank { "OUTSTANDING" },
-        accessStatus = data.string("access_status").ifBlank { "RESTRICTED_FEES" },
         gender = data.string("gender").ifBlank { "Unspecified" },
         avatarColorSeed = data["avatar_color_seed"]?.jsonPrimitive?.longOrNull ?: 42L,
         guardianName = data.string("guardian_name"),
@@ -451,7 +449,7 @@ private fun parseStudentCsv(csv: String): List<StudentRegistrationPayload> {
     val rows = parseCsvRows(csv).filter { row -> row.any { it.isNotBlank() } }
     require(rows.size >= 2) { "CSV must include a header and at least one student row." }
 
-    val headers = rows.first().map { it.trim().lowercase() }
+    val headers = rows.first().map { it.trim().removePrefix("\uFEFF").lowercase() }
     val required = listOf("student_number", "first_name", "last_name", "grade_class")
     val missing = required.filter { it !in headers }
     require(missing.isEmpty()) { "Missing required CSV columns: ${missing.joinToString(", ")}" }
@@ -477,21 +475,6 @@ private fun parseStudentCsv(csv: String): List<StudentRegistrationPayload> {
             "true", "yes", "1", "day" -> true
             else -> error("Row ${index + 2}: is_day_scholar must be true/false, yes/no, day/boarder or 1/0.")
         }
-        val feeStatus = field(row, "fee_status").uppercase().ifBlank { "OUTSTANDING" }
-        require(feeStatus in setOf("CLEARED", "OUTSTANDING")) {
-            "Row ${index + 2}: fee_status must be CLEARED or OUTSTANDING."
-        }
-        val accessStatus = field(row, "access_status").uppercase().ifBlank {
-            when {
-                !isDayScholar -> "RESTRICTED_BOARDER"
-                feeStatus == "OUTSTANDING" -> "RESTRICTED_FEES"
-                else -> "APPROVED"
-            }
-        }
-        require(accessStatus in setOf("APPROVED", "RESTRICTED_FEES", "RESTRICTED_BOARDER", "SUSPENDED", "INACTIVE")) {
-            "Row ${index + 2}: invalid access_status."
-        }
-
         StudentRegistrationPayload(
             requestId = UUID.randomUUID().toString(),
             studentId = UUID.randomUUID().toString(),
@@ -502,8 +485,6 @@ private fun parseStudentCsv(csv: String): List<StudentRegistrationPayload> {
             isDayScholar = isDayScholar,
             dayScholarType = field(row, "day_scholar_type").ifBlank { "DAY_SCHOLAR_BUS" },
             transportRoute = field(row, "transport_route"),
-            feeStatus = feeStatus,
-            accessStatus = accessStatus,
             gender = field(row, "gender").ifBlank { "Unspecified" },
             avatarColorSeed = 42L,
             guardianName = field(row, "guardian_name"),
