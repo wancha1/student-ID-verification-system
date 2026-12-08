@@ -22,6 +22,8 @@ enum class MealType(
     val timeWindow: String get() = operatingHours
 }
 
+enum class MealSyncState { PENDING, SYNCED, DUPLICATE_CONFLICT, REJECTED_BY_SERVER }
+
 enum class MealServingStatus {
     SERVED,
     BLOCKED_DOUBLE_SERVING,
@@ -41,8 +43,10 @@ data class MealRecord(
     val serverName: String = "Chef Jackson Omondi",
     val status: MealServingStatus = MealServingStatus.SERVED,
     val notes: String = "",
-    /** True when another device already recorded this student's meal for the same date. */
-    val syncConflict: Boolean = false
+    /** True when another device or the server rejected this event as a terminal conflict. */
+    val syncConflict: Boolean = false,
+    val syncStatus: MealSyncState = MealSyncState.PENDING,
+    val syncError: String? = null
 )
 
 sealed class MealVerificationResult {
