@@ -343,7 +343,7 @@ class LtcSystemVerificationTest {
                 accessStatus = AccessStatus.RESTRICTED_FEES
             )
             repository.addStudent(outstandingStudent)
-            val card = repository.issueCard(outstandingStudent.id, "CRD-0002", "Initial card").getOrThrow()
+            val card = repository.issueCard(outstandingStudent.id, null, "Initial card").getOrThrow()
 
             val viewModel = MainViewModel(repository)
             val context = ApplicationProvider.getApplicationContext<Context>()
