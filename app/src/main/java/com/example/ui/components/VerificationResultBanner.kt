@@ -369,23 +369,23 @@ private fun StudentSuccessVerificationView(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isApproved) ApprovedGreenLight else RejectedRedLight,
-                        border = BorderStroke(1.dp, if (isApproved) ApprovedGreen else RejectedRed),
+                        color = if (isPolicyPending) PendingAmberLight else if (isApproved) ApprovedGreenLight else RejectedRedLight,
+                        border = BorderStroke(1.dp, if (isPolicyPending) PendingAmber else if (isApproved) ApprovedGreen else RejectedRed),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
-                                text = "FEES STATUS",
+                                text = if (isPolicyPending) "GATE DECISION" else "FEES STATUS",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isApproved) ApprovedGreenDark else RejectedRedDark
+                                color = if (isPolicyPending) PendingAmber else if (isApproved) ApprovedGreenDark else RejectedRedDark
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = if (isApproved) "CLEARED" else "OUTSTANDING",
+                                text = if (isPolicyPending) "PENDING" else if (isApproved) "CLEARED" else "OUTSTANDING",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isApproved) ApprovedGreenText else RejectedRedText
+                                color = if (isPolicyPending) PendingAmber else if (isApproved) ApprovedGreenText else RejectedRedText
                             )
                         }
                     }
@@ -425,14 +425,14 @@ private fun StudentSuccessVerificationView(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = if (isApproved) Icons.Default.DirectionsBus else Icons.Default.ErrorOutline,
+                                imageVector = if (isPolicyPending) Icons.Default.Warning else if (isApproved) Icons.Default.DirectionsBus else Icons.Default.ErrorOutline,
                                 contentDescription = null,
-                                tint = if (isApproved) MaterialTheme.colorScheme.primary else RejectedRed,
+                                tint = if (isPolicyPending) PendingAmber else if (isApproved) MaterialTheme.colorScheme.primary else RejectedRed,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (isApproved) "Access Instruction" else "Action Required",
+                                text = if (isPolicyPending) "Policy Status" else if (isApproved) "Access Instruction" else "Action Required",
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }

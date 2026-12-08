@@ -359,81 +359,29 @@ class LtcSystemVerificationTest {
             assertTrue(initialScan is StudentScanResult.Success)
             assertFalse("Outstanding fee student must initially be denied", (initialScan as StudentScanResult.Success).isApproved)
 
-            // 1. Override with invalid supervisor PIN -> Rejected!
-            var overrideSuccess = false
-            viewModel.authorizeEmergencyOverride(
-                studentId = studentNumber,
-                supervisorName = "Mrs. Clara Nambi",
-                overridePin = "0000",
-                reason = "Guardian promises payment tomorrow",
-                context = context
-            ) { success, _ -> overrideSuccess = success }
-            assertFalse("Override with invalid PIN must fail", overrideSuccess)
-            assertFalse("Scan result must remain unapproved after failed override", (viewModel.activeScanResult.value as StudentScanResult.Success).isApproved)
-
-            // Gate staff cannot authorize an override even with the supervisor PIN.
-            var gateOverrideSuccess = false
-            viewModel.authorizeEmergencyOverride(
-                studentId = studentNumber,
-                supervisorName = "Mrs. Clara Nambi",
-                overridePin = "7891",
-                reason = "Gate staff must not self-authorize a supervisor override",
-                context = context
-            ) { success, _ -> gateOverrideSuccess = success }
-            assertFalse("Gate staff must not authorize an emergency override", gateOverrideSuccess)
-
-            // 2. Unknown QR remains blocked even when a senior supervisor is signed in.
+            // Even a valid supervisor PIN cannot bypass an unapproved gate policy.
             viewModel.loginAs(UserRole.ADMINISTRATOR)
-            viewModel.handleBarcodeScan("INVALID_MALFORMED_QR_XYZ", context)
-            var invalidOverrideSuccess = false
-            viewModel.authorizeEmergencyOverride(
-                studentId = "unknown-id",
-                supervisorName = "Mrs. Clara Nambi",
-                overridePin = "7891",
-                reason = "Manual bypass attempt",
-                context = context
-            ) { success, _ -> invalidOverrideSuccess = success }
-            assertFalse("Emergency override must NEVER authorize an invalid or unknown QR code", invalidOverrideSuccess)
-
-            // 3. A valid scan for one student must never authorize a different target.
             viewModel.handleBarcodeScan(card.qrPayload, context)
-            var mismatchedTargetSuccess = false
-            viewModel.authorizeEmergencyOverride(
-                studentId = "STU-OTHER-0001",
-                supervisorName = "Mrs. Clara Nambi",
-                overridePin = "7891",
-                reason = "Attempt to reuse the scan for another student",
-                context = context
-            ) { success, _ -> mismatchedTargetSuccess = success }
-            assertFalse("Override target must match the student on the scanned card", mismatchedTargetSuccess)
-            assertFalse(
-                "Mismatched target must not approve the current scan",
-                (viewModel.activeScanResult.value as StudentScanResult.Success).isApproved
-            )
-
-            // 4. Valid supervisor override on the identified student -> Approved & Logged!
             var validOverrideSuccess = false
             viewModel.authorizeEmergencyOverride(
                 studentId = studentNumber,
                 supervisorName = "Mrs. Clara Nambi",
                 overridePin = "7891",
-                reason = "Guardian signed payment commitment note with Principal",
+                reason = "Attempt to bypass the pending gate policy",
                 context = context
             ) { success, _ -> validOverrideSuccess = success }
 
-            assertTrue("Emergency override with valid PIN must succeed", validOverrideSuccess)
-            val approvedResult = viewModel.activeScanResult.value
-            assertTrue(approvedResult is StudentScanResult.Success)
-            assertTrue("Scan result must now be Approved", (approvedResult as StudentScanResult.Success).isApproved)
-            assertTrue(approvedResult.reason.contains("EMERGENCY SUPERVISOR OVERRIDE"))
+            assertFalse("Supervisor override must remain disabled until LTC approves gate policy", validOverrideSuccess)
+            val pendingResult = viewModel.activeScanResult.value
+            assertTrue(pendingResult is StudentScanResult.Success)
+            assertFalse((pendingResult as StudentScanResult.Success).isApproved)
+            assertTrue(pendingResult.isPolicyPending)
+            assertTrue(pendingResult.reason.contains("No movement authorization"))
 
-            // Verify audit log entry
             val logs = repository.scanLogsFlow.first()
-            val latestLog = logs.first()
-            assertEquals(GateVerificationDecision.APPROVED, latestLog.decision)
-            assertTrue("Audit attribution must use the authenticated session identity", latestLog.guardName.contains("System Administrator"))
-            assertFalse("Caller-supplied supervisor names must not be trusted", latestLog.guardName.contains("Mrs. Clara Nambi"))
-            assertTrue(latestLog.reason.contains("EMERGENCY SUPERVISOR OVERRIDE"))
+            assertTrue("No gate scan may be logged as approved while policy is pending", logs.none {
+                it.decision == GateVerificationDecision.APPROVED && it.studentId == outstandingStudent.id
+            })
 
             // Inactive/revoked cards are not a fee exception and must never be overridden.
             assertTrue(repository.deactivateCard(outstandingStudent.id, card.id, "Test card revocation").isSuccess)

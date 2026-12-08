@@ -167,9 +167,42 @@ class QrSecurityTrustModelTest {
         val scanResult = roomRepository.verifyStudentByQr(validPayload1)
         assertTrue("Scan result must be Success", scanResult is StudentScanResult.Success)
         val success = scanResult as StudentScanResult.Success
-        assertTrue("Eligible student with cleared fees must be approved", success.isApproved)
+        assertFalse("A valid card confirms identity, not gate movement permission", success.isApproved)
+        assertTrue("Gate policy remains pending until approved by the school", success.isPolicyPending)
+        assertTrue(success.reason.contains("No movement authorization"))
         assertEquals("Julius Okot", success.student.fullName)
         assertEquals(cardId1, success.card?.cardIdentifier)
+    }
+
+    @Test
+    fun boarderAndOutstandingFeeStudentsAreIdentityVerifiedWithoutGateDecision() = runBlocking {
+        val original = database.studentDao().getStudentById(studentId1)!!
+        val cases = listOf(
+            original.copy(
+                isDayScholar = false,
+                dayScholarType = DayScholarStatus.BOARDER.name,
+                feesStatus = FeeStatus.CLEARED.name,
+                outstandingAmount = 0.0
+            ),
+            original.copy(
+                isDayScholar = true,
+                dayScholarType = DayScholarStatus.DAY_SCHOLAR_WALK.name,
+                feesStatus = FeeStatus.OUTSTANDING.name,
+                outstandingAmount = 250000.0
+            )
+        )
+        for (student in cases) {
+            database.studentDao().insertOrUpdateStudent(student)
+            val result = roomRepository.verifyStudentByQr(validPayload1)
+            assertTrue(result is StudentScanResult.Success)
+            val identity = result as StudentScanResult.Success
+            assertFalse(identity.isApproved)
+            assertTrue(identity.isPolicyPending)
+            assertEquals(student.id, identity.student.id)
+            assertFalse(identity.reason.contains("fees", ignoreCase = true))
+            assertFalse(identity.reason.contains("boarding", ignoreCase = true))
+            assertTrue(identity.reason.contains("No movement authorization"))
+        }
     }
 
     // =========================================================================

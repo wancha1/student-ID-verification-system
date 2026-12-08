@@ -241,46 +241,22 @@ class RoomStudentRepository(
 
                 val student = studentEntity.toDomain()
 
-                // 5. Registration approval is a prerequisite for every gate decision.
-                // This check must be repeated on the offline terminal; server-side write
-                // guards alone cannot protect a stale local cache.
-                if (student.registrationStatus != "APPROVED") {
-                    StudentScanResult.Success(
-                        student = student,
-                        card = card,
-                        isApproved = false,
-                        reason = "Student registration is ${student.registrationStatus}. Refer to Administration.",
-                        isOfflineData = isOffline,
-                        lastSyncTimestamp = lastSync
-                    )
-                } else if (!student.isDayScholar) {
-                    StudentScanResult.Success(
-                        student = student,
-                        card = card,
-                        isApproved = false,
-                        reason = "Student is enrolled as a Boarding student and cannot pass Day Scholar gate.",
-                        isOfflineData = isOffline,
-                        lastSyncTimestamp = lastSync
-                    )
-                } else if (student.feesStatus == FeeStatus.OUTSTANDING) {
-                    StudentScanResult.Success(
-                        student = student,
-                        card = card,
-                        isApproved = false,
-                        reason = "School fees are outstanding. Refer the student to the school office.",
-                        isOfflineData = isOffline,
-                        lastSyncTimestamp = lastSync
-                    )
+                // Gate policy is not approved/configured. This verifier confirms identity only;
+                // fee and boarding attributes must never authorize or deny gate movement.
+                val reason = if (student.registrationStatus != "APPROVED") {
+                    "Student identity and active card verified. Registration status is ${student.registrationStatus}; refer to Administration. No gate movement authorization was issued."
                 } else {
-                    StudentScanResult.Success(
-                        student = student,
-                        card = card,
-                        isApproved = true,
-                        reason = "Entry Approved: Authentic V2 Card (${card.cardIdentifier}) verified & Fees Cleared.",
-                        isOfflineData = isOffline,
-                        lastSyncTimestamp = lastSync
-                    )
+                    "Student identity and active card verified. Gate policy is pending school approval. No movement authorization was issued."
                 }
+                StudentScanResult.Success(
+                    student = student,
+                    card = card,
+                    isApproved = false,
+                    reason = reason,
+                    isOfflineData = isOffline,
+                    lastSyncTimestamp = lastSync,
+                    isPolicyPending = true
+                )
             }
         }
     }
@@ -369,44 +345,22 @@ class RoomStudentRepository(
             }
         }
 
-        // Active Card exists: registration approval is a prerequisite, including offline.
-        return if (student.registrationStatus != "APPROVED") {
-            StudentScanResult.Success(
-                student = student,
-                card = activeCard,
-                isApproved = false,
-                reason = "Student registration is ${student.registrationStatus}. Refer to Administration.",
-                isOfflineData = isOffline,
-                lastSyncTimestamp = lastSync
-            )
-        } else if (!student.isDayScholar) {
-            StudentScanResult.Success(
-                student = student,
-                card = activeCard,
-                isApproved = false,
-                reason = "Student is enrolled as a Boarding student and cannot pass Day Scholar gate.",
-                isOfflineData = isOffline,
-                lastSyncTimestamp = lastSync
-            )
-        } else if (student.feesStatus == FeeStatus.OUTSTANDING) {
-            StudentScanResult.Success(
-                student = student,
-                card = activeCard,
-                isApproved = false,
-                reason = "School fees are outstanding. Refer the student to the school office.",
-                isOfflineData = isOffline,
-                lastSyncTimestamp = lastSync
-            )
+        // The card and student identity are valid. Gate policy remains pending regardless
+        // of fee or boarding attributes; no movement authorization is issued.
+        val reason = if (student.registrationStatus != "APPROVED") {
+            "Student identity found; registration status is ${student.registrationStatus}. No gate movement authorization was issued."
         } else {
-            StudentScanResult.Success(
-                student = student,
-                card = activeCard,
-                isApproved = true,
-                reason = "Entry Approved: Fees Cleared & Card Active (${activeCard.cardIdentifier}).",
-                isOfflineData = isOffline,
-                lastSyncTimestamp = lastSync
-            )
+            "Student identity and active card found. Gate policy is pending school approval. No movement authorization was issued."
         }
+        return StudentScanResult.Success(
+            student = student,
+            card = activeCard,
+            isApproved = false,
+            reason = reason,
+            isOfflineData = isOffline,
+            lastSyncTimestamp = lastSync,
+            isPolicyPending = true
+        )
     }
 
     override suspend fun refreshMealEligibility(): Result<List<MealEligibilityEntity>> {

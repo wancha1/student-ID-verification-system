@@ -434,7 +434,7 @@ class MainViewModel(
                 val direction = _gateDirection.value.name
                 verifiedResult.copy(
                     isApproved = false,
-                    reason = "Identity and active card verified. $direction movement is not authorized until the school approves the gate policy. No movement authorization was issued.",
+                    reason = "Identity and active card verified. Gate policy is pending school approval. No movement authorization was issued.",
                     isPolicyPending = true
                 )
             } else {
@@ -463,7 +463,7 @@ class MainViewModel(
                             cardIdentifier = card?.cardIdentifier ?: "CRD-UNKNOWN",
                             qrPayload = card?.qrPayload ?: rawCode,
                             decision = if (scanResult.isPolicyPending) GateVerificationDecision.POLICY_PENDING else if (scanResult.isApproved) GateVerificationDecision.APPROVED else GateVerificationDecision.NOT_APPROVED,
-                            feeStatus = student.feesStatus,
+                            feeStatus = null,
                             cardStatus = card?.status ?: CardStatus.ACTIVE,
                             isDayScholar = student.isDayScholar,
                             isApproved = scanResult.isApproved,
@@ -584,6 +584,66 @@ class MainViewModel(
                     }
                 }
             }
+        }
+    }
+
+
+    /**
+     * Manual fallback for a missing or unreadable QR badge.
+     * A roster match identifies the student only; it never verifies a credential or authorizes movement.
+     */
+    fun handleManualGateLookup(studentIdentifier: String, context: Context? = null) {
+        if (!requirePermission(StaffPermission.VERIFY_GATE_ACCESS, "Manual gate identity lookup")) return
+        viewModelScope.launch {
+            val student = repository.getStudentById(studentIdentifier)
+                ?: repository.getStudentByStudentNumber(studentIdentifier)
+            if (student == null || student.isDeleted) {
+                _userFeedbackMessage.value = "No active student record matched the manual lookup."
+                return@launch
+            }
+
+            val offline = !syncInfo.value.isOnline
+            val lastSync = syncInfo.value.lastSyncTimestamp
+            val reason = "MANUAL_NAME_LOOKUP: QR badge unavailable or unreadable. Student matched against the local roster by name/number. No QR credential was verified and no gate movement authorization was issued."
+            val result = StudentScanResult.Success(
+                student = student,
+                card = null,
+                isApproved = false,
+                reason = reason,
+                isOfflineData = offline,
+                lastSyncTimestamp = lastSync,
+                isPolicyPending = true
+            )
+            _isScannerOpen.value = false
+            _activeScanResult.value = result
+            _currentScannedStudent.value = student
+            _currentScannedCard.value = null
+            _scanError.value = null
+
+            repository.logVerificationScan(
+                ScanLog(
+                    studentId = student.id,
+                    studentNumber = student.studentNumber,
+                    studentName = student.fullName,
+                    gradeClass = student.gradeClass,
+                    cardId = null,
+                    cardIdentifier = null,
+                    qrPayload = "MANUAL_LOOKUP",
+                    decision = GateVerificationDecision.POLICY_PENDING,
+                    feeStatus = null,
+                    cardStatus = null,
+                    isDayScholar = student.isDayScholar,
+                    isApproved = false,
+                    reason = reason,
+                    isOfflineDecision = offline,
+                    dataSyncTimestampAtScan = lastSync,
+                    guardName = _currentUser.value?.name ?: "Security Guard",
+                    deviceIdentifier = _currentUser.value?.station ?: "GateTerminal",
+                    gateLocation = _currentUser.value?.station ?: "Gate"
+                )
+            )
+            _userFeedbackMessage.value = "Student identity found through manual roster lookup. No gate movement was authorized."
+            context?.let { FeedbackHelper.playVerifiedSoundAndHaptic(it) }
         }
     }
 
@@ -918,9 +978,8 @@ class MainViewModel(
     }
 
     /**
-     * Authenticated Supervisor Emergency Gate Override.
-     * Allows authorized supervisors to admit a student with outstanding fees/issues,
-     * while strictly recording the action in the audit log and preventing unknown card bypasses.
+     * Supervisor PINs cannot override the school's unconfigured gate policy.
+     * This remains disabled until LTC formally approves a gate movement policy.
      */
     fun authorizeEmergencyOverride(
         studentId: String,
@@ -930,114 +989,9 @@ class MainViewModel(
         context: Context,
         onResult: (Boolean, String) -> Unit = { _, _ -> }
     ) {
-        val authenticatedSupervisor = _currentUser.value
-        if (authenticatedSupervisor == null ||
-            authenticatedSupervisor.role !in setOf(
-                UserRole.ADMINISTRATOR,
-                UserRole.HEAD_TEACHER_MANAGEMENT
-            )
-        ) {
-            val err = "Emergency override requires an authenticated Administrator or Head Teacher session."
-            _userFeedbackMessage.value = err
-            onResult(false, err)
-            return
-        }
-
-        if (!com.example.util.SecurityManager.verifySupervisorOverridePin(context, overridePin)) {
-            val err = "Invalid supervisor PIN. Emergency override denied."
-            _userFeedbackMessage.value = err
-            onResult(false, err)
-            return
-        }
-
-        val currentScan = _activeScanResult.value
-        // A supervisor may override a decision only for the exact student whose
-        // valid card was just scanned. Never let a valid scan for Student A be
-        // reused to approve Student B.
-        val scannedStudent = when (currentScan) {
-            is StudentScanResult.Success -> currentScan.student
-            is StudentScanResult.CardInactive -> {
-                val err = "Security restriction: Inactive, revoked, or replaced cards cannot be overridden."
-                _userFeedbackMessage.value = err
-                onResult(false, err)
-                return
-            }
-            else -> null
-        }
-        if (scannedStudent == null) {
-            val err = "Security restriction: Emergency override cannot authorize unknown or invalid QR cards."
-            _userFeedbackMessage.value = err
-            onResult(false, err)
-            return
-        }
-        if (!scannedStudent.id.equals(studentId, ignoreCase = true) &&
-            !scannedStudent.studentNumber.equals(studentId, ignoreCase = true)
-        ) {
-            val err = "Security restriction: Override target must match the student identified by the current scan."
-            _userFeedbackMessage.value = err
-            onResult(false, err)
-            return
-        }
-
-        val scannedCard = (currentScan as? StudentScanResult.Success)?.card ?: run {
-            val err = "Security restriction: A verified student card is required for an emergency override."
-            _userFeedbackMessage.value = err
-            onResult(false, err)
-            return
-        }
-
-        viewModelScope.launch {
-            val student = repository.getStudentById(scannedStudent.id)
-                ?: repository.getStudentByStudentNumber(scannedStudent.studentNumber)
-            if (student == null) {
-                val err = "Student not found in school registry."
-                _userFeedbackMessage.value = err
-                onResult(false, err)
-                return@launch
-            }
-
-            // The displayed name is not an authority source. Attribute the action
-            // to the authenticated session identity so a caller cannot forge the audit trail.
-            val authenticatedName = authenticatedSupervisor.name
-            val overrideReason = "EMERGENCY SUPERVISOR OVERRIDE: $reason (Authorized by $authenticatedName)"
-
-            // Record this explicit emergency override in the persistent audit log
-            repository.logVerificationScan(
-                ScanLog(
-                    studentId = student.id,
-                    studentNumber = student.studentNumber,
-                    studentName = student.fullName,
-                    gradeClass = student.gradeClass,
-                    cardId = scannedCard.id,
-                    cardIdentifier = scannedCard.cardIdentifier,
-                    qrPayload = scannedCard.qrPayload,
-                    decision = GateVerificationDecision.APPROVED,
-                    feeStatus = student.feesStatus,
-                    cardStatus = scannedCard.status,
-                    isDayScholar = student.isDayScholar,
-                    isApproved = true,
-                    reason = overrideReason,
-                    isOfflineDecision = true,
-                    guardName = "$authenticatedName (Supervisor Override)",
-                    deviceIdentifier = "GateTerminal-01",
-                    gateLocation = "Gate 1 (Main Entrance)"
-                )
-            )
-
-            // Update active scan result to Approved with supervisor override attribution
-            _activeScanResult.value = StudentScanResult.Success(
-                student = student,
-                card = scannedCard,
-                isApproved = true,
-                reason = overrideReason,
-                isOfflineData = true,
-                lastSyncTimestamp = System.currentTimeMillis()
-            )
-
-            com.example.util.FeedbackHelper.playFeedback(context, true)
-            _userFeedbackMessage.value = "Emergency gate access authorized by supervisor $authenticatedName."
-            onResult(true, "Emergency override authorized.")
-        }
+        val message = "Gate policy is pending school approval. Supervisor overrides are disabled; no movement authorization can be issued."
+        _userFeedbackMessage.value = message
+        onResult(false, message)
     }
 
     fun issueExeatPass(pass: ExeatPass) {

@@ -41,11 +41,15 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,11 +86,13 @@ import java.util.Locale
 @Composable
 fun GuardDashboardScreen(
     user: AuthUser,
+    students: List<Student>,
     activeScanResult: StudentScanResult?,
     activeScannedStudent: Student?,
     scanError: String?,
     scanLogs: List<ScanLog>,
     syncInfo: SyncInfo,
+    onManualLookup: (String) -> Unit,
     onOpenScanner: () -> Unit,
     onDismissScanResult: () -> Unit,
     onTriggerSync: () -> Unit,
@@ -95,6 +101,16 @@ fun GuardDashboardScreen(
     modifier: Modifier = Modifier
 ) {
     val roleTheme = LocalRoleTheme.current
+    var manualSearchQuery by remember { mutableStateOf("") }
+    val manualSearchResults = remember(students, manualSearchQuery) {
+        val query = manualSearchQuery.trim()
+        if (query.length < 2) emptyList()
+        else students.filter { student ->
+            student.fullName.contains(query, ignoreCase = true) ||
+                student.studentNumber.contains(query, ignoreCase = true) ||
+                student.gradeClass.contains(query, ignoreCase = true)
+        }.take(5)
+    }
 
     if (activeScanResult != null) {
         VerificationResultDisplay(
@@ -203,6 +219,85 @@ fun GuardDashboardScreen(
                             onTriggerSync = onTriggerSync,
                             onToggleOnline = onToggleOnline
                         )
+                    }
+                }
+            }
+
+            // Manual fallback when the physical QR is missing or unreadable.
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "QR MISSING OR UNREADABLE?",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Search the local student roster by name or student number. This identifies the student only; it does not verify a QR credential or authorize gate movement.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = manualSearchQuery,
+                            onValueChange = { manualSearchQuery = it },
+                            modifier = Modifier.fillMaxWidth().testTag("field_gate_manual_search"),
+                            singleLine = true,
+                            label = { Text("Student name or number") }
+                        )
+                        if (manualSearchQuery.trim().length >= 2) {
+                            if (manualSearchResults.isEmpty()) {
+                                Text(
+                                    text = "No matching student in this device's local roster.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                manualSearchResults.forEach { student ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                onManualLookup(student.id)
+                                                manualSearchQuery = ""
+                                            }
+                                            .padding(10.dp)
+                                            .testTag("manual_gate_lookup_${student.id}"),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = student.fullName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = "${student.studentNumber} • ${student.gradeClass}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                onManualLookup(student.id)
+                                                manualSearchQuery = ""
+                                            }
+                                        ) {
+                                            Text("Review")
+                                        }
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                                }
+                            }
+                        }
                     }
                 }
             }

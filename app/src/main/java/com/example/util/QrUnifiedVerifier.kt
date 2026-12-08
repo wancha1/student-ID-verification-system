@@ -198,11 +198,13 @@ object QrUnifiedVerifier {
                 card = card,
                 department = department,
                 isAllowed = false,
-                statusHeadline = "REGISTRATION NOT APPROVED",
-                statusDetail = if (student.registrationStatus == "REJECTED") {
-                    "This student registration was rejected by an Administrator. Gate and meal service are denied."
+                statusHeadline = if (department == ScanDepartment.GATE) "GATE POLICY PENDING" else "REGISTRATION REVIEW PENDING",
+                statusDetail = if (department == ScanDepartment.GATE) {
+                    "Student identity and active card are recognized; registration status is ${student.registrationStatus}. Refer to Administration for record review. No movement authorization was issued."
+                } else if (student.registrationStatus == "REJECTED") {
+                    "This student registration was rejected by an Administrator. No meal was recorded; refer to Administration."
                 } else {
-                    "This student registration is awaiting Admin approval. Gate and meal service are denied."
+                    "This student registration is awaiting Admin approval. No meal was recorded; refer to Administration."
                 },
                 isOffline = isOffline,
                 syncTimestamp = lastSync,
@@ -234,7 +236,7 @@ object QrUnifiedVerifier {
                     qrPayload = card.qrPayload,
                     timestamp = now,
                     decision = "POLICY_PENDING",
-                    feeStatus = student.feesStatus.name,
+                    feeStatus = null,
                     cardStatus = card.status.name,
                     isDayScholar = student.isDayScholar,
                     isApproved = false,

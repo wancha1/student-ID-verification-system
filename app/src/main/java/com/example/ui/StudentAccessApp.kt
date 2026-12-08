@@ -779,11 +779,13 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                 } else {
                                     GuardDashboardScreen(
                                         user = user,
+                                        students = allStudents,
                                         activeScanResult = activeScanResult,
                                         activeScannedStudent = activeScannedStudent,
                                         scanError = scanError,
                                         scanLogs = scanLogs,
                                         syncInfo = syncInfo,
+                                        onManualLookup = { viewModel.handleManualGateLookup(it, context) },
                                         onOpenScanner = { openScannerWithTrustStatus { viewModel.openScanner() } }, 
                                         onDismissScanResult = { viewModel.dismissScanResult() },
                                         onTriggerSync = { viewModel.triggerCloudSync() },

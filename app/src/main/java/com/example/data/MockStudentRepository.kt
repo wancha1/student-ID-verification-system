@@ -199,36 +199,22 @@ class MockStudentRepository : StudentRepository {
                     )
                 }
 
-                // 5. Evaluate fee and day-scholar gate access rules
-                if (!student.isDayScholar) {
-                    StudentScanResult.Success(
-                        student = student,
-                        card = card,
-                        isApproved = false,
-                        reason = "Student is enrolled as a Boarding student and cannot pass Day Scholar gate.",
-                        isOfflineData = isOffline,
-                        lastSyncTimestamp = lastSync
-                    )
-                } else if (student.feesStatus == FeeStatus.OUTSTANDING) {
-                    val formattedAmt = String.format(Locale.US, "%,.0f", student.outstandingAmount)
-                    StudentScanResult.Success(
-                        student = student,
-                        card = card,
-                        isApproved = false,
-                        reason = "School fees are outstanding (Balance: UGX $formattedAmt). Direct to Bursar.",
-                        isOfflineData = isOffline,
-                        lastSyncTimestamp = lastSync
-                    )
+                // Gate policy is not approved/configured. This verifier confirms identity only;
+                // fee and boarding attributes must never authorize or deny gate movement.
+                val reason = if (student.registrationStatus != "APPROVED") {
+                    "Student identity and active card verified. Registration status is ${student.registrationStatus}; refer to Administration. No gate movement authorization was issued."
                 } else {
-                    StudentScanResult.Success(
-                        student = student,
-                        card = card,
-                        isApproved = true,
-                        reason = "Entry Approved: Authentic V2 Card (${card.cardIdentifier}) verified & Fees Cleared.",
-                        isOfflineData = isOffline,
-                        lastSyncTimestamp = lastSync
-                    )
+                    "Student identity and active card verified. Gate policy is pending school approval. No movement authorization was issued."
                 }
+                StudentScanResult.Success(
+                    student = student,
+                    card = card,
+                    isApproved = false,
+                    reason = reason,
+                    isOfflineData = isOffline,
+                    lastSyncTimestamp = lastSync,
+                    isPolicyPending = true
+                )
             }
         }
     }
@@ -280,35 +266,15 @@ class MockStudentRepository : StudentRepository {
             }
         }
 
-        return if (!student.isDayScholar) {
-            StudentScanResult.Success(
-                student = student,
-                card = activeCard,
-                isApproved = false,
-                reason = "Student is enrolled as a Boarding student and cannot pass Day Scholar gate.",
-                isOfflineData = isOffline,
-                lastSyncTimestamp = lastSync
-            )
-        } else if (student.feesStatus == FeeStatus.OUTSTANDING) {
-            val formattedAmt = String.format(Locale.US, "%,.0f", student.outstandingAmount)
-            StudentScanResult.Success(
-                student = student,
-                card = activeCard,
-                isApproved = false,
-                reason = "School fees are outstanding (Balance: UGX $formattedAmt). Direct to Bursar.",
-                isOfflineData = isOffline,
-                lastSyncTimestamp = lastSync
-            )
-        } else {
-            StudentScanResult.Success(
-                student = student,
-                card = activeCard,
-                isApproved = true,
-                reason = "Entry Approved: Fees Cleared & Card Active (${activeCard.cardIdentifier}).",
-                isOfflineData = isOffline,
-                lastSyncTimestamp = lastSync
-            )
-        }
+        return StudentScanResult.Success(
+            student = student,
+            card = activeCard,
+            isApproved = false,
+            reason = "Student identity found through the local roster. Gate policy is pending school approval. No movement authorization was issued.",
+            isOfflineData = isOffline,
+            lastSyncTimestamp = lastSync,
+            isPolicyPending = true
+        )
     }
 
     override suspend fun updateFeeStatus(

@@ -16,6 +16,7 @@ import com.example.model.CardStatus
 import com.example.model.DayScholarStatus
 import com.example.model.DepartmentVerificationResult
 import com.example.model.FeeStatus
+import com.example.model.GateVerificationDecision
 import com.example.model.MealServingStatus
 import com.example.model.MealType
 import com.example.model.ScanDepartment
@@ -181,6 +182,32 @@ class RoleScannerRoutingTest {
         assertFalse("A valid identity alone must not authorize gate movement", result.isApproved)
         assertTrue("Gate movement must remain policy-pending", result.isPolicyPending)
         assertTrue(result.reason.contains("No movement authorization was issued"))
+    }
+
+    @Test
+    fun manualRosterLookupShowsIdentityAndWritesPolicyPendingAudit() = runBlocking {
+        assertTrue(viewModel.authenticateAndLogin(context, UserRole.GATE_STAFF, "2222"))
+        viewModel.handleManualGateLookup(studentId, context)
+        val result = withTimeout(5_000) {
+            viewModel.activeScanResult.first { it != null }
+        }
+        assertTrue(result is StudentScanResult.Success)
+        val identity = result as StudentScanResult.Success
+        assertEquals(studentId, identity.student.id)
+        assertNull("Manual lookup must not claim a QR card was verified", identity.card)
+        assertFalse(identity.isApproved)
+        assertTrue(identity.isPolicyPending)
+        assertTrue(identity.reason.contains("MANUAL_NAME_LOOKUP"))
+        assertTrue(identity.reason.contains("No gate movement authorization"))
+
+        val logs = withTimeout(5_000) {
+            repository.scanLogsFlow.first { entries -> entries.any { it.reason.contains("MANUAL_NAME_LOOKUP") } }
+        }
+        val log = logs.first { it.reason.contains("MANUAL_NAME_LOOKUP") }
+        assertEquals(GateVerificationDecision.POLICY_PENDING, log.decision)
+        assertFalse(log.isApproved)
+        assertEquals(null, log.cardIdentifier)
+        assertEquals("MANUAL_LOOKUP", log.qrPayload)
     }
 
     @Test

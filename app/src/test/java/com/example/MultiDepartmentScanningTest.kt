@@ -202,8 +202,47 @@ class MultiDepartmentScanningTest {
 
         assertTrue(result is com.example.model.StudentScanResult.Success)
         val decision = result as com.example.model.StudentScanResult.Success
-        assertFalse("A valid signature must not override pending registration", decision.isApproved)
+        assertFalse("A valid signature must not authorize movement while registration is pending", decision.isApproved)
+        assertTrue(decision.isPolicyPending)
         assertTrue(decision.reason.contains("PENDING", ignoreCase = true))
+        assertTrue(decision.reason.contains("No gate movement authorization"))
+    }
+
+    @Test
+    fun gatePolicyRemainsPendingForBoarderWithOutstandingFees() = runBlocking {
+        val gateGuard = AuthUser(
+            role = UserRole.GATE_STAFF,
+            name = "Officer James",
+            station = "Main Gate 1"
+        )
+        val repository = RoomStudentRepository(database, InMemoryCloudBackend())
+        val legacyResult = repository.verifyStudentByQr(boarderQrPayload)
+        assertTrue(legacyResult is com.example.model.StudentScanResult.Success)
+        val legacyIdentity = legacyResult as com.example.model.StudentScanResult.Success
+        assertFalse(legacyIdentity.isApproved)
+        assertTrue(legacyIdentity.isPolicyPending)
+        assertTrue(legacyIdentity.reason.contains("No movement authorization"))
+
+        val gateResult = QrUnifiedVerifier.verifyAndProcessScan(
+            rawQrCode = boarderQrPayload,
+            department = ScanDepartment.GATE,
+            currentUser = gateGuard,
+            database = database,
+            syncManager = syncManager,
+            gateDirection = GateDirection.ENTRY
+        )
+        assertTrue(gateResult is DepartmentVerificationResult.Success)
+        val pending = gateResult as DepartmentVerificationResult.Success
+        assertFalse(pending.isAllowed)
+        assertTrue(pending.isPolicyPending)
+        assertTrue(pending.statusDetail.contains("No movement authorization"))
+        assertFalse(pending.statusDetail.contains("fee", ignoreCase = true))
+        assertFalse(pending.statusDetail.contains("boarder", ignoreCase = true))
+
+        val gateLog = database.scanLogDao().getAllLogsFlow().first().first { it.studentId == boarderStudentId }
+        assertEquals("POLICY_PENDING", gateLog.decision)
+        assertFalse(gateLog.isApproved)
+        assertEquals(null, gateLog.feeStatus)
     }
 
     @Test
