@@ -40,5 +40,6 @@ class MealSyncOutcomeTest {
         assertEquals(1, canonicalRecords.size)
         assertEquals("event-device-a", canonicalRecords.single().id)
         assertTrue(canonicalRecords.single().isSyncedToCloud)
+        assertEquals("SYNCED", canonicalRecords.single().syncStatus)
     }
 }
