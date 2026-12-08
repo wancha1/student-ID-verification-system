@@ -483,7 +483,7 @@ class MockStudentRepository : StudentRepository {
         val student = getStudentById(studentId) ?: return Result.failure(Exception("Student not found"))
         val now = System.currentTimeMillis()
         val newCardIdentifier = CardCryptoManager.generateSecureRandomCardId()
-        val signedPayload = CardCryptoManager.signCardPayload(newCardIdentifier)
+        val signedPayload = CardCryptoManager.signCardPayload(newCardIdentifier, academicYear = student.academicYear)
 
         val newCard = Card(
             id = UUID.randomUUID().toString(),
@@ -513,7 +513,7 @@ class MockStudentRepository : StudentRepository {
         val student = getStudentById(studentId) ?: return Result.failure(Exception("Student not found"))
         val now = System.currentTimeMillis()
         val newCardIdentifier = CardCryptoManager.generateSecureRandomCardId()
-        val signedPayload = CardCryptoManager.signCardPayload(newCardIdentifier)
+        val signedPayload = CardCryptoManager.signCardPayload(newCardIdentifier, academicYear = student.academicYear)
 
         val newCard = Card(
             id = UUID.randomUUID().toString(),
