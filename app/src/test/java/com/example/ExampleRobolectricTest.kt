@@ -78,8 +78,8 @@ class ExampleRobolectricTest {
             )
             repository.addStudent(s1)
             repository.addStudent(s2)
-            repository.issueCard(s1.id, "CARD-0001", "Initial card")
-            repository.issueCard(s2.id, "CARD-0002", "Initial card")
+            repository.issueCard(s1.id, null, "Initial card")
+            repository.issueCard(s2.id, null, "Initial card")
         }
         viewModel = MainViewModel(repository)
     }
