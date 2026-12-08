@@ -1,6 +1,7 @@
 package com.example.data
 
 import com.example.model.Card
+import com.example.data.local.MealEligibilityEntity
 import com.example.model.ExeatPass
 import com.example.model.FeeStatus
 import com.example.model.GuardianNotification
@@ -10,6 +11,7 @@ import com.example.model.StudentScanResult
 import com.example.model.SyncInfo
 import com.example.model.SyncSummary
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Repository interface for student ID verification & access management.
@@ -21,6 +23,7 @@ interface StudentRepository {
     val syncInfoFlow: Flow<SyncInfo>
     val guardianNotificationsFlow: Flow<List<GuardianNotification>>
     val exeatPassesFlow: Flow<List<ExeatPass>>
+    val mealEligibilityFlow: Flow<List<MealEligibilityEntity>> get() = flowOf(emptyList())
 
     suspend fun getStudentById(id: String): Student?
     suspend fun getStudentByStudentNumber(studentNumber: String): Student?
@@ -35,6 +38,8 @@ interface StudentRepository {
 
     // Student CRUD
     suspend fun updateFeeStatus(studentId: String, newStatus: FeeStatus, outstandingAmount: Double = 0.0): Result<Unit>
+    suspend fun refreshMealEligibility(): Result<List<MealEligibilityEntity>> = Result.success(emptyList())
+    suspend fun setMealEligibility(studentIds: List<String>, mealType: String, eligible: Boolean, effectiveFrom: String, effectiveUntil: String? = null): Result<Unit> = Result.failure(UnsupportedOperationException("Meal eligibility is not supported by this repository."))
     suspend fun addStudent(student: Student): Result<Unit>
     suspend fun updateStudent(student: Student): Result<Unit>
     suspend fun deleteStudent(studentId: String): Result<Unit>

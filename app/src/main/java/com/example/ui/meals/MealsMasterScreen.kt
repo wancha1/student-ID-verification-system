@@ -543,6 +543,14 @@ private fun MealRecordRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (record.syncConflict) {
+                    Text(
+                        text = "SYNC CONFLICT — another device recorded this meal",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = RejectedRed,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             Spacer(Modifier.width(8.dp))
