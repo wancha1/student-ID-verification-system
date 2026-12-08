@@ -261,10 +261,28 @@ class RoomStudentProfileDatabaseTest {
                 registrationStatus = "APPROVED"
             )
 
+            val pendingCardCreatesBeforeRegistration = database.pendingChangeDao()
+                .getPendingChanges()
+                .count {
+                    it.entityType == com.example.data.local.SyncEntityType.CARD &&
+                        it.operationType == com.example.data.local.SyncOperationType.CREATE
+                }
+
             assertTrue("Student $studentNumber should save", repository.addStudent(student).isSuccess)
             assertTrue(
                 "Saving $studentNumber must not issue a card",
                 repository.getCardsForStudent(student.id).isEmpty()
+            )
+            val pendingCardCreatesAfterRegistration = database.pendingChangeDao()
+                .getPendingChanges()
+                .count {
+                    it.entityType == com.example.data.local.SyncEntityType.CARD &&
+                        it.operationType == com.example.data.local.SyncOperationType.CREATE
+                }
+            assertEquals(
+                "Registration for $studentNumber must not enqueue card creation",
+                pendingCardCreatesBeforeRegistration,
+                pendingCardCreatesAfterRegistration
             )
 
             val result = repository.issueCard(student.id)
