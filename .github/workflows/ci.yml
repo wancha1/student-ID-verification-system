@@ -2,15 +2,15 @@ name: CI
 
 on:
   push:
-    branches: [main, "fix/**", "feat/**", "release/**", "security/**", "integration/**"]
+    branches: [main, "release/**", "integration/**"]
   pull_request:
     branches: [main, "fix/**", "feat/**", "release/**", "security/**", "integration/**"]
   workflow_dispatch:
 
 concurrency:
   # Keep push and pull_request runs separate; both events fire for PR branch pushes.
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -38,8 +38,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
-      - name: Validate Supabase real-token test script syntax
-        run: bash -n scripts/supabase-real-token-smoke.sh
+      - name: Validate CI smoke-test scripts and runner wiring
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/supabase-real-token-smoke.sh
+          bash -n scripts/android-device-smoke.sh
+          bash -n scripts/tests/android-device-smoke-test.sh
+          bash scripts/tests/android-device-smoke-test.sh
+          grep -Fqx '          script: bash scripts/android-device-smoke.sh' .github/workflows/ci.yml
       - name: Generate ephemeral debug keystore
         run: |
           keytool -genkeypair -v \
@@ -129,34 +136,32 @@ jobs:
             test "$downloaded" = true
           fi
           test -s "$artifact"
-      - name: Enable KVM hardware acceleration
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! -e /dev/kvm ]]; then
-            echo "::error::GitHub-hosted runner did not expose /dev/kvm; refusing an extremely slow TCG emulator run."
-            exit 1
-          fi
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          ls -l /dev/kvm
-          test -r /dev/kvm
-          test -w /dev/kvm
-          echo "KVM device permissions are ready; android-emulator-runner will install/select the SDK emulator and launch it with host acceleration."
       - name: Run device smoke tests on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Hosted runners may not expose KVM; explicitly permit software emulation.
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          # Android 11 (API 30) x86_64; use host KVM rather than slow TCG software CPU emulation.
           api-level: 30
           arch: x86_64
           emulator-boot-timeout: 900
-          # Hardware acceleration stabilizes guest boot; keep software GPU rendering for headless CI.
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2
+          ram-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 2
           disable-animations: false
-          # Keep this as one physical command: android-emulator-runner invokes each script line separately.
-          script: |
-            set -eu; adb wait-for-device; consecutive_ready=0; for attempt in $(seq 1 24); do if adb shell cmd package list packages >/dev/null 2>&1 && adb shell cmd activity get-current-user >/dev/null 2>&1; then consecutive_ready=$((consecutive_ready + 1)); else consecutive_ready=0; fi; if [ "$consecutive_ready" -ge 6 ]; then break; fi; sleep 5; done; if [ "$consecutive_ready" -lt 6 ]; then echo "Android package/activity services did not stay healthy for 30 seconds after boot."; adb shell getprop sys.boot_completed || true; adb shell service list || true; adb logcat -d -t 1500 || true; exit 1; fi; adb shell service check package; adb shell service check activity; gradle --no-daemon -Pscholink.schoolId=staging_school_01 connectedDebugAndroidTest; python3 -c 'from pathlib import Path; import sys, xml.etree.ElementTree as ET; d=Path("app/build/outputs/androidTest-results/connected/debug"); rs=sorted(d.rglob("TEST-*.xml")) if d.exists() else []; n=sum(len(ET.parse(p).getroot().findall(".//testcase")) for p in rs); print(f"Completed instrumentation test cases: {n}"); sys.exit(0 if n >= 1 else 1)'
+          # Run the smoke script as one command; multiline control flow is split by the action.
+          script: bash scripts/android-device-smoke.sh
+      - name: Require at least one instrumentation test result
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+          root = Path("app/build/outputs/androidTest-results/connected/debug")
+          reports = sorted(root.rglob("TEST-*.xml")) if root.exists() else []
+          count = sum(len(ET.parse(path).getroot().findall(".//testcase")) for path in reports)
+          print(f"Completed instrumentation test cases: {count}")
+          sys.exit(0 if count > 0 else 1)
+          PY
       - name: Run Android unit tests
         run: gradle --no-daemon -Pscholink.schoolId=staging_school_01 testDebugUnitTest --stacktrace
       - name: Upload debug APK
