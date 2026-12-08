@@ -414,11 +414,16 @@ class SupabaseCloudBackend(
                 MealRecordSyncOutcome(meal.id, status)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (rejected: PostgrestRestException) {
+            } catch (serverError: PostgrestRestException) {
+                val httpStatus = serverError.response.status.value
+                val definitiveRejection = httpStatus in 400..499 && httpStatus !in setOf(401, 408, 425, 429)
                 MealRecordSyncOutcome(
                     meal.id,
-                    MealRecordSyncStatus.REJECTED_BY_SERVER,
-                    rejected.message?.take(500) ?: "The server rejected this meal record"
+                    if (definitiveRejection) MealRecordSyncStatus.REJECTED_BY_SERVER
+                    else MealRecordSyncStatus.RETRYABLE_FAILURE,
+                    serverError.message?.take(500)
+                        ?: if (definitiveRejection) "The server rejected this meal record"
+                        else "Temporary server failure; this meal will be retried"
                 )
             } catch (retryable: Exception) {
                 MealRecordSyncOutcome(
