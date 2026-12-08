@@ -61,14 +61,14 @@ export ANDROID_SMOKE_READY_ATTEMPTS=6
 export ANDROID_SMOKE_READY_INTERVAL_SECONDS=0
 export FAKE_GRADLE_MARKER="$tmp/gradle-called"
 
-# Healthy API 30 emulator: six good probes, console preflight, then Gradle once.
-env FAKE_ADB_STATE=device FAKE_ANDROID_SDK=30 FAKE_EMULATOR_CONSOLE=available \
+# Healthy API 35 emulator: six good probes, console preflight, then Gradle once.
+env FAKE_ADB_STATE=device FAKE_ANDROID_SDK=35 FAKE_EMULATOR_CONSOLE=available \
   bash "$repo_root/scripts/android-device-smoke.sh" >/dev/null
 test "$(wc -l < "$FAKE_GRADLE_MARKER")" -eq 1
 
 # Offline emulator must fail before Gradle; it must not report a zero-test pass.
 rm -f "$FAKE_GRADLE_MARKER"
-if env FAKE_ADB_STATE=offline FAKE_ANDROID_SDK=30 FAKE_EMULATOR_CONSOLE=available \
+if env FAKE_ADB_STATE=offline FAKE_ANDROID_SDK=35 FAKE_EMULATOR_CONSOLE=available \
   bash "$repo_root/scripts/android-device-smoke.sh" >/dev/null 2>&1; then
   echo "Expected offline emulator to fail readiness checks." >&2
   exit 1
@@ -78,17 +78,17 @@ test ! -e "$FAKE_GRADLE_MARKER"
 # API below the configured CI baseline must fail before Gradle.
 if env FAKE_ADB_STATE=device FAKE_ANDROID_SDK=1 FAKE_EMULATOR_CONSOLE=available \
   bash "$repo_root/scripts/android-device-smoke.sh" >/dev/null 2>&1; then
-  echo "Expected API level below 30 to fail readiness checks." >&2
+  echo "Expected API level below 35 to fail readiness checks." >&2
   exit 1
 fi
 test ! -e "$FAKE_GRADLE_MARKER"
 
 # ADB shell readiness is insufficient if the emulator console is unavailable.
-if env FAKE_ADB_STATE=device FAKE_ANDROID_SDK=30 FAKE_EMULATOR_CONSOLE=offline \
+if env FAKE_ADB_STATE=device FAKE_ANDROID_SDK=35 FAKE_EMULATOR_CONSOLE=offline \
   bash "$repo_root/scripts/android-device-smoke.sh" >/dev/null 2>&1; then
   echo "Expected unavailable emulator console to fail preflight." >&2
   exit 1
 fi
 test ! -e "$FAKE_GRADLE_MARKER"
 
-echo "PASS: Android smoke preflight accepts a healthy API 30 emulator and blocks offline, low-API, and console-unavailable devices."
+echo "PASS: Android smoke preflight accepts a healthy API 35 emulator and blocks offline, low-API, and console-unavailable devices."
