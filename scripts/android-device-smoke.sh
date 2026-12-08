@@ -60,4 +60,8 @@ fi
 
 adb -s "$serial" shell service check package
 adb -s "$serial" shell service check activity
-gradle --no-daemon -Pscholink.schoolId=staging_school_01 connectedDebugAndroidTest
+if ! gradle --no-daemon -Pscholink.schoolId=staging_school_01 connectedDebugAndroidTest; then
+  echo "Connected Android instrumentation tests failed; collecting emulator diagnostics."
+  diagnose_emulator
+  exit 1
+fi

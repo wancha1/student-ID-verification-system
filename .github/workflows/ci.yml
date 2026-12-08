@@ -19,6 +19,7 @@ jobs:
   android:
     name: Android compile and unit tests
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
@@ -137,6 +138,8 @@ jobs:
             test "$downloaded" = true
           fi
           test -s "$artifact"
+      - name: Run Android unit tests
+        run: gradle --no-daemon -Pscholink.schoolId=staging_school_01 testDebugUnitTest --stacktrace
       - name: Run device smoke tests on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -163,8 +166,6 @@ jobs:
           print(f"Completed instrumentation test cases: {count}")
           sys.exit(0 if count > 0 else 1)
           PY
-      - name: Run Android unit tests
-        run: gradle --no-daemon -Pscholink.schoolId=staging_school_01 testDebugUnitTest --stacktrace
       - name: Upload debug APK
         # Preserve the compiled APK even if the emulator smoke test fails.
         if: always()

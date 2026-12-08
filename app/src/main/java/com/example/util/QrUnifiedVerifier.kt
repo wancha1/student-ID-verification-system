@@ -193,6 +193,36 @@ object QrUnifiedVerifier {
         // Registration approval is a separate hard gate from fee/access status.
         // Enforce it locally as well as in Supabase so offline terminals deny safely.
         if (student.registrationStatus != "APPROVED") {
+            if (department == ScanDepartment.GATE) {
+                val registrationReviewReason =
+                    "Student identity and active card recognized; registration status is ${student.registrationStatus}. No gate movement authorization was issued."
+                database.scanLogDao().insertScanLog(
+                    ScanLogEntity(
+                        id = UUID.randomUUID().toString(),
+                        studentId = student.id,
+                        studentNumber = student.studentNumber,
+                        studentName = student.fullName,
+                        gradeClass = student.gradeClass,
+                        cardId = card.id,
+                        cardIdentifier = card.cardIdentifier,
+                        qrPayload = card.qrPayload,
+                        timestamp = System.currentTimeMillis(),
+                        decision = "POLICY_PENDING",
+                        feeStatus = null,
+                        cardStatus = card.status.name,
+                        isDayScholar = student.isDayScholar,
+                        isApproved = false,
+                        reason = registrationReviewReason,
+                        isOfflineDecision = isOffline,
+                        dataSyncTimestampAtScan = lastSync,
+                        guardName = currentUser.name,
+                        deviceIdentifier = currentUser.station,
+                        gateLocation = currentUser.station,
+                        isSyncedToCloud = false
+                    )
+                )
+                syncManager.notifyLocalLogAdded()
+            }
             return@withContext DepartmentVerificationResult.Success(
                 student = student,
                 card = card,

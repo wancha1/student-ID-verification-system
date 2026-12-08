@@ -209,6 +209,39 @@ class MultiDepartmentScanningTest {
     }
 
     @Test
+    fun pendingRegistrationGateScanIsAuditedAsPolicyPending() = runBlocking {
+        val pending = database.studentDao().getStudentById(dayScholarStudentId)!!
+            .copy(registrationStatus = "PENDING")
+        database.studentDao().insertOrUpdateStudent(pending)
+        val gateGuard = AuthUser(
+            role = UserRole.GATE_STAFF,
+            name = "Officer James",
+            station = "Main Gate 1"
+        )
+        val result = QrUnifiedVerifier.verifyAndProcessScan(
+            rawQrCode = dayScholarQrPayload,
+            department = ScanDepartment.GATE,
+            currentUser = gateGuard,
+            database = database,
+            syncManager = syncManager,
+            gateDirection = GateDirection.ENTRY
+        )
+        assertTrue(result is DepartmentVerificationResult.Success)
+        val pendingResult = result as DepartmentVerificationResult.Success
+        assertFalse(pendingResult.isAllowed)
+        assertTrue(pendingResult.isPolicyPending)
+        assertTrue(pendingResult.statusDetail.contains("No movement authorization"))
+
+        val logs = database.scanLogDao().getAllLogsFlow().first()
+        val log = logs.first { it.studentId == dayScholarStudentId }
+        assertEquals("POLICY_PENDING", log.decision)
+        assertFalse(log.isApproved)
+        assertEquals(null, log.feeStatus)
+        assertEquals(CardStatus.ACTIVE.name, log.cardStatus)
+        assertTrue(log.reason.contains("registration status is PENDING"))
+    }
+
+    @Test
     fun gatePolicyRemainsPendingForBoarderWithOutstandingFees() = runBlocking {
         val gateGuard = AuthUser(
             role = UserRole.GATE_STAFF,
