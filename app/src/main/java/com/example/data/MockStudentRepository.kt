@@ -346,18 +346,8 @@ class MockStudentRepository : StudentRepository {
         _students.update { list ->
             listOf(student) + list
         }
-        // Issue active authenticated V2 card for new student
-        val newCardId = CardCryptoManager.generateSecureRandomCardId()
-        val firstCard = Card(
-            id = UUID.randomUUID().toString(),
-            cardIdentifier = newCardId,
-            studentId = student.id,
-            studentNumber = student.studentNumber,
-            qrPayload = CardCryptoManager.signCardPayload(newCardId),
-            status = CardStatus.ACTIVE,
-            reason = "Initial issuance"
-        )
-        _cards.update { listOf(firstCard) + it }
+        // Keep the mock repository aligned with production: registration never
+        // issues a credential. Cards are created only by an explicit Issue Card call.
         return Result.success(Unit)
     }
 
@@ -428,9 +418,19 @@ class MockStudentRepository : StudentRepository {
         reason: String
     ): Result<Card> {
         val student = getStudentById(studentId) ?: return Result.failure(Exception("Student not found"))
+        if (student.registrationStatus != "APPROVED") {
+            return Result.failure(SecurityException("Student registration must be approved before an active ID card can be issued."))
+        }
+        if (!customIdentifier.isNullOrBlank()) {
+            return Result.failure(IllegalArgumentException("Custom card identifiers are disabled. Card IDs must be generated randomly."))
+        }
         val now = System.currentTimeMillis()
-        val cardIdentifier = customIdentifier?.trim()?.uppercase() ?: CardCryptoManager.generateSecureRandomCardId()
-        val signedPayload = CardCryptoManager.signCardPayload(cardIdentifier)
+        val cardIdentifier = CardCryptoManager.generateSecureRandomCardId()
+        val signedPayload = try {
+            CardCryptoManager.signCardPayload(cardIdentifier, academicYear = student.academicYear)
+        } catch (error: Exception) {
+            return Result.failure(error)
+        }
 
         val newCard = Card(
             id = UUID.randomUUID().toString(),
