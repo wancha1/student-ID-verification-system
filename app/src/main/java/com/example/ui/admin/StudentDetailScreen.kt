@@ -473,13 +473,17 @@ fun StudentDetailScreen(
                                         Spacer(Modifier.width(10.dp))
                                         Column {
                                             Text(
-                                                text = "No Active ID Card",
+                                                text = if (cards.isEmpty()) "No ID Card Issued" else "No Active ID Card",
                                                 fontWeight = FontWeight.Bold,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = Color(0xFF78350F)
                                             )
                                             Text(
-                                                text = "Gate scans will deny entry until a card is issued.",
+                                                text = if (cards.isEmpty()) {
+                                                    "This student has no issued card. Complete issuer enrollment, then issue a card before printing."
+                                                } else {
+                                                    "The previous card is inactive. Issue a new card before the student uses it at the gate."
+                                                },
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = Color(0xFF92400E)
                                             )
@@ -489,17 +493,25 @@ fun StudentDetailScreen(
 
                                 Spacer(Modifier.height(12.dp))
 
-                                Button(
-                                    onClick = { showIssueNewCardDialog = true },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(50.dp)
-                                        .testTag("button_issue_new_card"),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(Icons.Default.AddCard, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Issue Physical ID Card", fontWeight = FontWeight.Bold)
+                                if (student.registrationStatus == "APPROVED") {
+                                    Button(
+                                        onClick = { showIssueNewCardDialog = true },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(50.dp)
+                                            .testTag("button_issue_new_card"),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(Icons.Default.AddCard, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Issue ID Card", fontWeight = FontWeight.Bold)
+                                    }
+                                } else {
+                                    Text(
+                                        "Card issuance is locked until an Administrator approves this registration.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
                                 }
                             }
 
@@ -772,7 +784,8 @@ fun StudentDetailScreen(
         DigitalIdCardDialog(
             student = student,
             card = activeCard,
-            onDismiss = { showDigitalCardDialog = false }
+            onDismiss = { showDigitalCardDialog = false },
+            onPrint = { printSingleStudentCard(context, student, activeCard) }
         )
     }
 

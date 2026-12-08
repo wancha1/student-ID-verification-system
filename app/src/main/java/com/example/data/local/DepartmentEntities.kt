@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -30,7 +31,8 @@ data class MealRecordEntity(
     val serverName: String,
     val status: String,
     val notes: String = "",
-    val isSyncedToCloud: Boolean = false
+    val isSyncedToCloud: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val syncConflict: Boolean = false
 ) {
     fun toDomain(): MealRecord = MealRecord(
         id = id,
@@ -43,7 +45,8 @@ data class MealRecordEntity(
         timestamp = timestamp,
         serverName = serverName,
         status = try { MealServingStatus.valueOf(status) } catch (_: Exception) { MealServingStatus.SERVED },
-        notes = notes
+        notes = notes,
+        syncConflict = syncConflict
     )
 
     companion object {
@@ -59,7 +62,8 @@ data class MealRecordEntity(
             serverName = m.serverName,
             status = m.status.name,
             notes = m.notes,
-            isSyncedToCloud = isSynced
+            isSyncedToCloud = isSynced,
+            syncConflict = m.syncConflict
         )
     }
 }
@@ -149,7 +153,10 @@ data class ExamExceptionEntity(
     val approvedByHeadTeacher: String? = null,
     val requestedAt: Long,
     val approvedAt: Long? = null,
-    val isSyncedToCloud: Boolean = false
+    val isSyncedToCloud: Boolean = false,
+    val decisionStatus: String = if (isApproved) "APPROVED" else "PENDING",
+    val decisionReason: String? = null,
+    val updatedAt: Long = approvedAt ?: requestedAt
 ) {
     fun toDomain(): ExamException = ExamException(
         id = id,
@@ -162,7 +169,15 @@ data class ExamExceptionEntity(
         isApproved = isApproved,
         approvedByHeadTeacher = approvedByHeadTeacher,
         requestedAt = requestedAt,
-        approvedAt = approvedAt
+        approvedAt = approvedAt,
+        decisionStatus = try {
+            com.example.model.ExamExceptionDecisionStatus.valueOf(decisionStatus)
+        } catch (_: Exception) {
+            if (isApproved) com.example.model.ExamExceptionDecisionStatus.APPROVED
+            else com.example.model.ExamExceptionDecisionStatus.PENDING
+        },
+        decisionReason = decisionReason,
+        updatedAt = updatedAt
     )
 
     companion object {
@@ -178,7 +193,32 @@ data class ExamExceptionEntity(
             approvedByHeadTeacher = e.approvedByHeadTeacher,
             requestedAt = e.requestedAt,
             approvedAt = e.approvedAt,
-            isSyncedToCloud = isSynced
+            isSyncedToCloud = isSynced,
+            decisionStatus = e.decisionStatus.name,
+            decisionReason = e.decisionReason,
+            updatedAt = e.updatedAt
         )
     }
 }
+
+
+/** Last server-confirmed entitlement snapshot; local rows are never treated as authority. */
+@Entity(
+    tableName = "meal_entitlements",
+    primaryKeys = ["schoolId", "studentId", "mealType"],
+    indices = [
+        Index(value = ["schoolId", "studentId"]),
+        Index(value = ["schoolId", "mealType"])
+    ]
+)
+data class MealEligibilityEntity(
+    val schoolId: String,
+    val studentId: String,
+    val mealType: String,
+    val isEligible: Boolean,
+    val effectiveFrom: String,
+    val effectiveUntil: String?,
+    val updatedBy: String,
+    val updatedAt: String,
+    val lastSyncedAt: Long
+)

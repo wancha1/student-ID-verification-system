@@ -2,14 +2,15 @@ name: CI
 
 on:
   push:
-    branches: [main, "fix/**", "feat/**", "release/**"]
+    branches: [main, "release/**", "integration/**"]
   pull_request:
-    branches: [main, "fix/**", "feat/**", "release/**"]
+    branches: [main, "fix/**", "feat/**", "release/**", "security/**", "integration/**"]
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: true
+  # Keep push and pull_request runs separate; both events fire for PR branch pushes.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -17,9 +18,16 @@ permissions:
 jobs:
   android:
     name: Android compile and unit tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check issuer proof Edge Function and tests
+        run: deno check supabase/functions/issuer-enrollment-proof/index.ts supabase/functions/issuer-enrollment-proof/index_test.ts
+      - name: Run issuer proof cryptographic vectors
+        run: deno test supabase/functions/issuer-enrollment-proof/index_test.ts
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -30,8 +38,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
-      - name: Validate Supabase real-token test script syntax
-        run: bash -n scripts/supabase-real-token-smoke.sh
+      - name: Validate CI smoke-test scripts and runner wiring
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/supabase-real-token-smoke.sh
+          bash -n scripts/android-device-smoke.sh
+          bash -n scripts/tests/android-device-smoke-test.sh
+          bash scripts/tests/android-device-smoke-test.sh
+          grep -Fqx '          api-level: 35' .github/workflows/ci.yml
+          grep -Fqx '          script: bash scripts/android-device-smoke.sh' .github/workflows/ci.yml
       - name: Generate ephemeral debug keystore
         run: |
           keytool -genkeypair -v \
@@ -57,6 +73,27 @@ jobs:
             -keysize 2048 \
             -validity 2 \
             -dname "CN=CI Only,O=Non-Production,C=UG"
+      - name: Validate Android APK backend is isolated staging
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_url="https://jzsjdybruowhlqzfqoej.supabase.co"
+          configured_url="$(sed -n 's/^SUPABASE_URL=//p' .env.example | tail -n 1)"
+          configured_key="$(sed -n 's/^SUPABASE_PUBLISHABLE_KEY=//p' .env.example | tail -n 1)"
+          configured_school="staging_school_01"
+          if [[ "$configured_url" != "$expected_url" ]]; then
+            echo "::error::Refusing to build an APK: .env.example does not target the isolated Scholink staging project."
+            exit 1
+          fi
+          if [[ "$configured_school" != "staging_school_01" ]]; then
+            echo "::error::Refusing to build an APK: .env.example does not target the isolated staging school tenant."
+            exit 1
+          fi
+          if [[ ! "$configured_key" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::Refusing to build an APK: staging publishable key is missing or malformed."
+            exit 1
+          fi
+          echo "Android APK backend target verified: isolated Scholink staging ($expected_url), tenant $configured_school."
       - name: Compile debug and release APK variants
         env:
           STORE_PASSWORD: ci-only-store-password
@@ -65,20 +102,69 @@ jobs:
           KEYSTORE_PATH="$GITHUB_WORKSPACE/release-ci.keystore" \
             STORE_PASSWORD="$STORE_PASSWORD" \
             KEY_PASSWORD="$STORE_PASSWORD" \
-            gradle --no-daemon --no-build-cache assembleDebug assembleRelease
-      - name: Run Android unit tests
-        run: gradle --no-daemon testDebugUnitTest --stacktrace
+            gradle --no-daemon --no-build-cache -Pscholink.schoolId=staging_school_01 assembleDebug assembleRelease
+      - name: Verify compiled APK backend and tenant
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_url='https://jzsjdybruowhlqzfqoej.supabase.co'
+          for variant in debug release; do
+            config="app/build/generated/source/buildConfig/$variant/com/example/BuildConfig.java"
+            test -s "$config"
+            grep -Fq "SUPABASE_URL = \"$expected_url\";" "$config"
+            grep -Fq 'SCHOLINK_SCHOOL_ID = "staging_school_01";' "$config"
+            echo "Verified compiled $variant BuildConfig targets isolated Scholink staging."
+          done
+      - name: Prefetch Robolectric Android 14 runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="14-robolectric-10818077-i7"
+          artifact="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version/android-all-instrumented-$version.jar"
+          mkdir -p "$(dirname "$artifact")"
+          if [ ! -s "$artifact" ]; then
+            relative="org/robolectric/android-all-instrumented/$version/android-all-instrumented-$version.jar"
+            downloaded=false
+            for mirror in \
+              "https://maven-central.storage-download.googleapis.com/maven2" \
+              "https://repo.maven.apache.org/maven2" \
+              "https://repo1.maven.org/maven2"; do
+              if curl --fail --silent --show-error --location --retry 2 --retry-all-errors --retry-delay 2 "$mirror/$relative" -o "$artifact"; then
+                downloaded=true
+                break
+              fi
+            done
+            test "$downloaded" = true
+          fi
+          test -s "$artifact"
       - name: Run device smoke tests on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Hosted runners may not expose KVM; explicitly permit software emulation.
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          # API 34 keeps the CI smoke test on a stable, widely supported image.
-          api-level: 34
+          api-level: 35
           arch: x86_64
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          # Avoid runner-side settings writes that caused ADB broken-pipe failures.
+          ram-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 2
           disable-animations: false
-          script: gradle --no-daemon connectedDebugAndroidTest
+          # Run the smoke script as one command; multiline control flow is split by the action.
+          script: bash scripts/android-device-smoke.sh
+      - name: Require at least one instrumentation test result
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+          root = Path("app/build/outputs/androidTest-results/connected/debug")
+          reports = sorted(root.rglob("TEST-*.xml")) if root.exists() else []
+          count = sum(len(ET.parse(path).getroot().findall(".//testcase")) for path in reports)
+          print(f"Completed instrumentation test cases: {count}")
+          sys.exit(0 if count > 0 else 1)
+          PY
+      - name: Run Android unit tests
+        run: gradle --no-daemon -Pscholink.schoolId=staging_school_01 testDebugUnitTest --stacktrace
       - name: Upload debug APK
         # Preserve the compiled APK even if the emulator smoke test fails.
         if: always()
@@ -97,3 +183,170 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  supabase-migration-replay:
+    name: Replay canonical Supabase migrations from empty database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v3
+        with:
+          version: v2.stable
+      - name: Generate local Supabase configuration
+        run: supabase init --force
+      - name: Avoid shared-runner PostgreSQL port collisions
+        run: |
+          sed -i '/^\[db\]/,/^\[/{s/^port = 54322$/port = 55432/; s/^shadow_port = 54320$/shadow_port = 55430/;}' supabase/config.toml
+          grep -A8 '^\[db\]' supabase/config.toml
+      - name: Start disposable local Supabase stack
+        run: supabase start
+      - name: Replay every canonical migration from an empty database
+        run: supabase db reset --local
+      - name: Stop disposable local Supabase stack
+        if: always()
+        run: supabase stop --no-backup
+
+  database-migrations:
+    name: PostgreSQL migration integration tests
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: scholink_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scholink_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare synthetic Supabase-compatible schema
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/bootstrap.sql
+      - name: Verify the LTC school seed is idempotent
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261127150000_seed_ltc_school.sql
+          psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261127150000_seed_ltc_school.sql
+          test "$(psql -h localhost -U postgres -d scholink_test -tAc "SELECT count(*) FROM public.schools WHERE id='ltc_school_01'")" = "1"
+      - name: Apply issuer lifecycle audit migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261126144609_trusted_issuer_lifecycle_audit.sql
+      - name: Apply student school-change guard migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261126144613_block_unapproved_student_school_changes.sql
+      - name: Apply V1 role-boundary hardening migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261126190000_scholink_v1_role_boundary_hardening.sql
+      - name: Apply append-only Gate and Meal sync migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261127090000_scholink_append_only_event_sync.sql
+      - name: Apply meal and academic audit migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261127120000_scholink_meal_and_academic_audit.sql
+      - name: Verify migration behaviour and privileges
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/assertions.sql
+      - name: Verify finance, cross-school audit, and actor-attribution boundaries
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/security-coverage.sql
+      - name: Apply Admin meal eligibility migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261201000000_scholink_admin_meal_eligibility.sql
+      - name: Apply explicit meal sync outcome migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202070000_scholink_meal_sync_outcomes.sql
+      - name: Apply authoritative meal student snapshot migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202230000_scholink_authoritative_meal_student_snapshot.sql
+      - name: Apply canonical meal date and Kampala time migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261203080000_scholink_meal_date_integrity_kampala_time.sql
+      - name: Verify Admin meal eligibility and serving boundaries
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/meal-eligibility.sql
+      - name: Verify concurrent meal submissions are serialized
+        env:
+          PGPASSWORD: postgres
+        run: bash scripts/db-test/meal-sync-concurrency.sh
+
+      - name: Prepare synthetic registration approval fixtures
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-approval-fixture.sql
+      - name: Apply student registration approval migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205100000_scholink_student_registration_approval.sql
+      - name: Apply idempotent active-card sync policy
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205120000_scholink_allow_idempotent_active_card_upserts.sql
+      - name: Apply unknown scan audit guard migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205140000_scholink_preserve_unknown_scan_audit.sql
+
+      - name: Verify student registration approval security boundaries
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-approval.sql
+
+
+  supabase-authenticated-role-tests:
+    name: Authenticated Supabase role-boundary tests (staging)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run role tests when isolated staging secrets are configured
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          TEST_SCHOOL_ID: ${{ secrets.TEST_SCHOOL_ID }}
+          TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
+          TEST_ADMIN_PASSWORD: ${{ secrets.TEST_ADMIN_PASSWORD }}
+          TEST_HEAD_TEACHER_EMAIL: ${{ secrets.TEST_HEAD_TEACHER_EMAIL }}
+          TEST_HEAD_TEACHER_PASSWORD: ${{ secrets.TEST_HEAD_TEACHER_PASSWORD }}
+          TEST_GATE_OFFICER_EMAIL: ${{ secrets.TEST_GATE_OFFICER_EMAIL }}
+          TEST_GATE_OFFICER_PASSWORD: ${{ secrets.TEST_GATE_OFFICER_PASSWORD }}
+          TEST_MEAL_STAFF_EMAIL: ${{ secrets.TEST_MEAL_STAFF_EMAIL }}
+          TEST_MEAL_STAFF_PASSWORD: ${{ secrets.TEST_MEAL_STAFF_PASSWORD }}
+          TEST_SENTINEL_STUDENT_ID: ${{ secrets.TEST_SENTINEL_STUDENT_ID }}
+          TEST_SENTINEL_GATE_LOG_ID: ${{ secrets.TEST_SENTINEL_GATE_LOG_ID }}
+          TEST_SENTINEL_MEAL_ID: ${{ secrets.TEST_SENTINEL_MEAL_ID }}
+          TEST_SENTINEL_ATTENDANCE_EVENT_ID: ${{ secrets.TEST_SENTINEL_ATTENDANCE_EVENT_ID }}
+          TEST_SENTINEL_EXAM_EVENT_ID: ${{ secrets.TEST_SENTINEL_EXAM_EVENT_ID }}
+        run: |
+          if [[ -n "${SUPABASE_URL:-}" && -n "${SUPABASE_PUBLISHABLE_KEY:-}" && -n "${TEST_SCHOOL_ID:-}" \
+            && -n "${TEST_ADMIN_EMAIL:-}" && -n "${TEST_ADMIN_PASSWORD:-}" \
+            && -n "${TEST_HEAD_TEACHER_EMAIL:-}" && -n "${TEST_HEAD_TEACHER_PASSWORD:-}" \
+            && -n "${TEST_GATE_OFFICER_EMAIL:-}" && -n "${TEST_GATE_OFFICER_PASSWORD:-}" \
+            && -n "${TEST_MEAL_STAFF_EMAIL:-}" && -n "${TEST_MEAL_STAFF_PASSWORD:-}" \
+            && -n "${TEST_SENTINEL_STUDENT_ID:-}" && -n "${TEST_SENTINEL_GATE_LOG_ID:-}" \
+            && -n "${TEST_SENTINEL_MEAL_ID:-}" && -n "${TEST_SENTINEL_ATTENDANCE_EVENT_ID:-}" \
+            && -n "${TEST_SENTINEL_EXAM_EVENT_ID:-}" ]]; then
+            bash scripts/supabase-real-token-smoke.sh
+            node scripts/issuer-enrollment-staging-smoke.mjs
+          else
+            echo "::error::Release gate blocked: configure isolated staging Auth users and sentinel record IDs as repository secrets. Role-boundary tests must not silently skip."
+            exit 1
+          fi

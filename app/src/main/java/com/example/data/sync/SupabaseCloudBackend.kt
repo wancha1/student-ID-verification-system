@@ -2,21 +2,40 @@ package com.example.data.sync
 
 import android.content.Context
 import android.net.Uri
+import com.example.BuildConfig
 import com.example.data.auth.SupabaseClientFactory
 import com.example.data.local.AttendanceRecordEntity
 import com.example.data.local.CardEntity
 import com.example.data.local.ExamExceptionEntity
 import com.example.data.local.MealRecordEntity
+import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
 import com.example.model.FeeStatus
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.storage.storage
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
+
+/**
+ * Client-side mirror of the server-side student registry write boundary.
+ * Supabase RLS remains authoritative; this guard prevents unauthorized writes
+ * from being queued or attempted by read-only operational roles.
+ */
+internal val SCHOLINK_LTC_SCHOOL_ID = BuildConfig.SCHOLINK_SCHOOL_ID
+
+internal fun canWriteStudentRecords(role: String): Boolean = role in setOf("ADMIN", "HEAD_TEACHER")
 
 /**
  * Supabase is the only production cloud backend for LTC V1.
@@ -131,7 +150,8 @@ class SupabaseCloudBackend(
                 notes = privateProfile?.notes.orEmpty(),
                 qrToken = row.qrToken.orEmpty(),
                 updatedAt = row.updatedAtMs,
-                isDeleted = row.isDeleted
+                isDeleted = row.isDeleted,
+                registrationStatus = row.registrationStatus
             )
         }
     }
@@ -244,16 +264,14 @@ class SupabaseCloudBackend(
         if (students.isEmpty()) return@runCatching
         val role = activeRole()
         if (role !in setOf("ADMIN", "HEAD_TEACHER")) {
-            throw SecurityException("Only school leadership can update student records.")
+            throw SecurityException("Only an Admin or Head Teacher can submit or edit student records.")
         }
 
         for (student in students) {
             val photoPath = uploadPhotoIfLocal(student)
-            if (role == "ADMIN") {
-                client.from("students").upsert(
-                    StudentRow.from(student, schoolId, photoPath)
-                ) { onConflict = "school_id,id" }
-            }
+            client.from("students").upsert(
+                StudentRow.from(student, schoolId, photoPath)
+            ) { onConflict = "school_id,id" }
             client.from("student_private").upsert(
                 StudentPrivateRow(
                     schoolId = schoolId,
@@ -266,6 +284,31 @@ class SupabaseCloudBackend(
                 )
             ) { onConflict = "school_id,student_id" }
         }
+    }
+
+    override suspend fun decideStudentRegistration(
+        studentId: String,
+        decision: String,
+        reason: String?
+    ): Result<String> = runCatching {
+        if (activeRole() != "ADMIN") {
+            throw SecurityException("Only an Admin can approve or reject student registrations.")
+        }
+        if (decision !in setOf("APPROVE", "REJECT")) {
+            throw IllegalArgumentException("Choose APPROVE or REJECT.")
+        }
+        if (decision == "REJECT" && reason.orEmpty().trim().length < 10) {
+            throw IllegalArgumentException("A rejection reason of at least 10 characters is required.")
+        }
+        client.postgrest.rpc(
+            "scholink_decide_student_registration",
+            buildJsonObject {
+                put("p_school_id", schoolId)
+                put("p_student_id", studentId)
+                put("p_decision", decision)
+                put("p_reason", reason?.trim()?.takeIf { decision == "REJECT" }?.let(::JsonPrimitive) ?: JsonNull)
+            }
+        ).decodeAs<String>()
     }
 
     override suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit> = runCatching {
@@ -284,23 +327,88 @@ class SupabaseCloudBackend(
             throw SecurityException("Only gate staff can upload gate verification records.")
         }
         logs.forEach { log ->
-            client.from("gate_logs").upsert(GateLogRow.from(log, schoolId)) {
-                onConflict = "school_id,id"
-            }
+            val row = GateLogRow.from(log, schoolId)
+            client.postgrest.rpc(
+                "scholink_insert_gate_log_once",
+                buildJsonObject {
+                    put("p_row", Json.encodeToJsonElement(GateLogRow.serializer(), row))
+                }
+            )
         }
     }
 
-    override suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<Unit> = runCatching {
-        if (meals.isEmpty()) return@runCatching
+    override suspend fun fetchMealEligibility(): Result<List<MealEligibilityEntity>> = runCatching {
+        val role = activeRole()
+        if (role !in setOf("ADMIN", "MEAL_STAFF")) {
+            throw SecurityException("Only Administrators and Meal Staff can view meal eligibility.")
+        }
+        client.from("meal_entitlements").select {
+            filter { eq("school_id", schoolId) }
+        }.decodeList<MealEligibilityRow>().map { row ->
+            MealEligibilityEntity(
+                schoolId = row.schoolId,
+                studentId = row.studentId,
+                mealType = row.mealType,
+                isEligible = row.isEligible,
+                effectiveFrom = row.effectiveFrom,
+                effectiveUntil = row.effectiveUntil,
+                updatedBy = row.updatedBy,
+                updatedAt = row.updatedAt,
+                lastSyncedAt = System.currentTimeMillis()
+            )
+        }
+    }
+
+    override suspend fun setMealEligibility(
+        studentIds: List<String>,
+        mealType: String,
+        eligible: Boolean,
+        effectiveFrom: String,
+        effectiveUntil: String?
+    ): Result<Unit> = runCatching {
+        if (activeRole() != "ADMIN") {
+            throw SecurityException("Only an Administrator can change meal eligibility.")
+        }
+        if (studentIds.isEmpty() || studentIds.any { it.isBlank() } || studentIds.distinct().size != studentIds.size) {
+            throw IllegalArgumentException("Select one or more unique students.")
+        }
+        if (mealType !in setOf("LUNCH", "DINNER")) {
+            throw IllegalArgumentException("Only Lunch and Dinner are supported in V1.")
+        }
+        client.postgrest.rpc(
+            "scholink_set_meal_eligibility",
+            buildJsonObject {
+                put("p_school_id", schoolId)
+                put("p_student_ids", JsonArray(studentIds.map(::JsonPrimitive)))
+                put("p_meal_type", mealType)
+                put("p_is_eligible", eligible)
+                put("p_effective_from", effectiveFrom)
+                put("p_effective_until", effectiveUntil?.let(::JsonPrimitive) ?: JsonNull)
+            }
+        )
+        Unit
+    }
+
+    override suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<List<MealRecordSyncOutcome>> = runCatching {
+        if (meals.isEmpty()) return@runCatching emptyList()
         if (activeRole() !in setOf("ADMIN", "MEAL_STAFF")) {
             throw SecurityException("Only meal staff can upload meal records.")
         }
-        meals.forEach { meal ->
-            client.from("meals").upsert(MealRow.from(meal, schoolId)) {
-                // Database-level natural key prevents the same student receiving
-                // duplicate servings from two devices on the same meal date.
-                onConflict = "school_id,student_id,meal_type,meal_date"
+        meals.map { meal ->
+            val row = MealRow.from(meal, schoolId)
+            val serverOutcome = client.postgrest.rpc(
+                "scholink_insert_meal_once",
+                buildJsonObject {
+                    put("p_row", Json.encodeToJsonElement(MealRow.serializer(), row))
+                }
+            ).decodeAs<String>()
+            val status = when (serverOutcome.uppercase()) {
+                "INSERTED" -> MealRecordSyncStatus.INSERTED
+                "ALREADY_ACCEPTED" -> MealRecordSyncStatus.ALREADY_ACCEPTED
+                "DUPLICATE_CONFLICT" -> MealRecordSyncStatus.DUPLICATE_CONFLICT
+                else -> throw IllegalStateException("Unknown meal sync outcome from server: $serverOutcome")
             }
+            MealRecordSyncOutcome(meal.id, status)
         }
     }
 
@@ -322,12 +430,30 @@ class SupabaseCloudBackend(
         if (role !in setOf("ADMIN", "HEAD_TEACHER", "BURSAR")) {
             throw SecurityException("Only the bursar or school leadership can sync exam exceptions.")
         }
-        if (role == "BURSAR" && exceptions.any { it.isApproved }) {
-            throw SecurityException("A bursar can submit requests but cannot approve exam exceptions.")
+        if (role == "BURSAR" && exceptions.any { it.decisionStatus != "PENDING" }) {
+            throw SecurityException("A bursar can submit requests but cannot decide exam exceptions.")
         }
         exceptions.forEach { record ->
-            client.from("exam_exceptions").upsert(ExamExceptionRow.from(record, schoolId)) {
-                onConflict = "school_id,student_id,exam_code"
+            when (record.decisionStatus) {
+                "APPROVED", "REJECTED" -> {
+                    if (role !in setOf("ADMIN", "HEAD_TEACHER")) {
+                        throw SecurityException("Only school leadership can decide exam exceptions.")
+                    }
+                    // Final decisions are made server-side and are idempotent on retry.
+                    client.postgrest.rpc(
+                        "scholink_decide_exam_exception",
+                        buildJsonObject {
+                            put("p_school_id", schoolId)
+                            put("p_record_id", record.id)
+                            put("p_decision", record.decisionStatus)
+                            record.decisionReason?.let { put("p_reason", it) }
+                        }
+                    )
+                }
+                "PENDING" -> client.from("exam_exceptions").upsert(ExamExceptionRow.from(record, schoolId)) {
+                    onConflict = "school_id,student_id,exam_code"
+                }
+                else -> throw IllegalArgumentException("Unknown exam decision status: ${record.decisionStatus}")
             }
         }
     }
@@ -458,7 +584,8 @@ class SupabaseCloudBackend(
         @SerialName("academic_year") val academicYear: String? = null,
         @SerialName("qr_token") val qrToken: String? = null,
         @SerialName("updated_at_ms") val updatedAtMs: Long,
-        @SerialName("is_deleted") val isDeleted: Boolean = false
+        @SerialName("is_deleted") val isDeleted: Boolean = false,
+        @SerialName("registration_status") val registrationStatus: String = "APPROVED"
     ) {
         companion object {
             fun from(s: StudentEntity, school: String, photo: String?): StudentRow {
@@ -475,7 +602,7 @@ class SupabaseCloudBackend(
                 transportRoute = s.transportRoute, gender = s.gender,
                 avatarColorSeed = s.avatarColorSeed, homeroomTeacher = s.homeroomTeacher,
                 academicYear = s.academicYear, qrToken = s.qrToken, updatedAtMs = s.updatedAt,
-                    isDeleted = s.isDeleted
+                    isDeleted = s.isDeleted, registrationStatus = s.registrationStatus
                 )
             }
         }
@@ -586,6 +713,18 @@ class SupabaseCloudBackend(
     }
 
     @Serializable
+    private data class MealEligibilityRow(
+        @SerialName("school_id") val schoolId: String,
+        @SerialName("student_id") val studentId: String,
+        @SerialName("meal_type") val mealType: String,
+        @SerialName("is_eligible") val isEligible: Boolean,
+        @SerialName("effective_from") val effectiveFrom: String,
+        @SerialName("effective_until") val effectiveUntil: String? = null,
+        @SerialName("updated_by") val updatedBy: String,
+        @SerialName("updated_at") val updatedAt: String
+    )
+
+    @Serializable
     private data class MealRow(
         @SerialName("school_id") val schoolId: String,
         val id: String,
@@ -656,24 +795,40 @@ class SupabaseCloudBackend(
         @SerialName("approved_by_head_teacher") val approvedByHeadTeacher: String?,
         @SerialName("requested_at_ms") val requestedAt: Long,
         @SerialName("approved_at_ms") val approvedAt: Long?,
+        @SerialName("decision_status") val decisionStatus: String = if (isApproved) "APPROVED" else "PENDING",
+        @SerialName("decision_reason") val decisionReason: String? = null,
         @SerialName("updated_at_ms") val updatedAt: Long
     ) {
         fun toEntity() = ExamExceptionEntity(
-            id, studentId, studentNumber, studentName, examCode, requestedByBursar,
-            recommendationReason, isApproved, approvedByHeadTeacher, requestedAt, approvedAt, true
+            id = id,
+            studentId = studentId,
+            studentNumber = studentNumber,
+            studentName = studentName,
+            examCode = examCode,
+            requestedByBursar = requestedByBursar,
+            recommendationReason = recommendationReason,
+            isApproved = isApproved,
+            approvedByHeadTeacher = approvedByHeadTeacher,
+            requestedAt = requestedAt,
+            approvedAt = approvedAt,
+            isSyncedToCloud = true,
+            decisionStatus = decisionStatus,
+            decisionReason = decisionReason,
+            updatedAt = updatedAt
         )
         companion object {
             fun from(e: ExamExceptionEntity, school: String) = ExamExceptionRow(
                 school, e.id, e.studentId, e.studentNumber, e.studentName, e.examCode,
                 e.requestedByBursar, e.recommendationReason, e.isApproved,
                 e.approvedByHeadTeacher, e.requestedAt, e.approvedAt,
-                e.approvedAt ?: e.requestedAt
+                e.decisionStatus, e.decisionReason,
+                e.updatedAt
             )
         }
     }
 
     private companion object {
-        const val LTC_SCHOOL_ID = "ltc_school_01"
+        val LTC_SCHOOL_ID = SCHOLINK_LTC_SCHOOL_ID
         const val PHOTO_BUCKET = "student-photos"
         const val MAX_PHOTO_BYTES = 5 * 1024 * 1024
         const val PAGE_SIZE = 500L

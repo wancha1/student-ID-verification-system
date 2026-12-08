@@ -40,7 +40,7 @@ object CardCryptoManager {
      * Explicitly sets the active signer for authoritative operations.
      * In production, this is configured during issuer enrollment.
      */
-    fun setActiveSigner(signer: CardSigner?) {
+    internal fun setActiveSigner(signer: CardSigner?) {
         activeSigner = signer
     }
 
@@ -48,7 +48,7 @@ object CardCryptoManager {
      * Gate-only device hardening: removes any active signing capability completely.
      * After this call, the device can strictly only VERIFY cards.
      */
-    fun clearIssuerPrivateKey() {
+    internal fun clearIssuerPrivateKey() {
         activeSigner = null
     }
 
@@ -100,9 +100,9 @@ object CardCryptoManager {
         cardId: String,
         validFrom: String? = null,
         validUntil: String? = null,
-        signer: CardSigner? = null
+        academicYear: String? = null
     ): String {
-        val effectiveSigner = signer ?: activeSigner
+        val effectiveSigner = activeSigner
             ?: throw IllegalStateException(
                 "Cannot sign card payload: Device is operating in Gate / Verifier mode with no Issuer Signing Key configured. " +
                 "Card issuance requires an authoritative Issuer device."
@@ -111,7 +111,7 @@ object CardCryptoManager {
         val cleanCardId = cardId.trim().uppercase()
         require(cleanCardId.isNotBlank()) { "Card ID must not be blank" }
 
-        val (defaultFrom, defaultUntil) = CardDateUtils.getDefaultValidityRange()
+        val (defaultFrom, defaultUntil) = CardDateUtils.getDefaultValidityRange(academicYear)
         val effectiveFrom = if (!validFrom.isNullOrBlank()) validFrom.trim() else defaultFrom
         val effectiveUntil = if (!validUntil.isNullOrBlank()) validUntil.trim() else defaultUntil
 
@@ -245,9 +245,10 @@ object CardCryptoManager {
     /**
      * Resets state for unit/Robolectric test isolation.
      */
-    fun resetForTesting() {
+    internal fun resetForTesting() {
+        // Test-only signing state reset. Trust records are managed separately and
+        // must never be bulk-deleted by a production-source helper.
         activeSigner = null
-        TrustedIssuerRegistry.clearAll()
     }
 
     /**

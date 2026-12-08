@@ -70,6 +70,7 @@ import com.example.ui.theme.ApprovedGreen
 import com.example.ui.theme.ApprovedGreenLight
 import com.example.ui.theme.ApprovedGreenText
 import com.example.ui.theme.LocalRoleTheme
+import com.example.ui.theme.PendingAmber
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.RejectedRed
 import com.example.ui.theme.RejectedRedLight
@@ -542,6 +543,14 @@ private fun MealRecordRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (record.syncConflict) {
+                    Text(
+                        text = "SYNC CONFLICT — another device recorded this meal",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = RejectedRed,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             Spacer(Modifier.width(8.dp))
@@ -744,6 +753,41 @@ private fun MealOutcomeDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
+                    ) {
+                        Text("Dismiss")
+                    }
+                }
+            )
+        }
+
+        is MealVerificationResult.PolicyPending -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = "Meal policy pending",
+                        tint = PendingAmber,
+                        modifier = Modifier.size(48.dp)
+                    )
+                },
+                title = {
+                    Text(
+                        text = "Meal Policy Pending",
+                        fontWeight = FontWeight.Bold,
+                        color = PendingAmber
+                    )
+                },
+                text = {
+                    Text("${outcome.student.fullName} (${outcome.student.studentNumber}): ${outcome.reason}")
+                },
+                confirmButton = {
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = PendingAmber)
                     ) {
                         Text("Dismiss")
                     }

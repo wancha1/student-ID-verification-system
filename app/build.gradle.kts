@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.Test
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -5,6 +7,13 @@ plugins {
   alias(libs.plugins.roborazzi)
   alias(libs.plugins.secrets)
   alias(libs.plugins.kotlin.serialization)
+}
+
+val scholinkSchoolId = providers.gradleProperty("scholink.schoolId")
+  .orElse("staging_school_01")
+  .get()
+require(Regex("^[A-Za-z0-9_-]+$").matches(scholinkSchoolId)) {
+  "Invalid scholink.schoolId Gradle property."
 }
 
 android {
@@ -21,6 +30,7 @@ android {
     versionName = System.getenv("VERSION_NAME") ?: "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    buildConfigField("String", "SCHOLINK_SCHOOL_ID", "\"$scholinkSchoolId\"")
   }
 
   signingConfigs {
@@ -57,11 +67,20 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
   }
+}
+
+// Use the canonical Maven Central hostname for Robolectric runtime downloads.
+tasks.withType<Test>().configureEach {
+  systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
@@ -80,11 +99,10 @@ dependencies {
   implementation(libs.supabase.postgrest)
   implementation(libs.supabase.storage)
   implementation(libs.ktor.client.android)
-  // Unused auth/permission libraries kept commented out for minimal APK size:
-  // implementation(libs.androidx.credentials)
-  // implementation(libs.androidx.credentials.play.services)
-  // implementation(libs.googleid)
-  // implementation(libs.accompanist.permissions)
+  implementation(libs.androidx.credentials)
+  implementation(libs.androidx.credentials.play.services)
+  implementation(libs.googleid)
+  implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.camera.camera2)
   implementation(libs.androidx.camera.core)

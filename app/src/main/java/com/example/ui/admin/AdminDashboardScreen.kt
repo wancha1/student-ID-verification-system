@@ -28,6 +28,9 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SyncProblem
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -57,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.MealEligibilityEntity
 import com.example.model.AuthUser
 import com.example.model.FeeStatus
 import com.example.model.ScanLog
@@ -93,6 +97,10 @@ fun AdminDashboardScreen(
     onSelectStudent: (String) -> Unit,
     onQuickToggleFeeStatus: (studentId: String, currentStatus: FeeStatus) -> Unit,
     onAddStudent: (Student) -> Unit,
+    onDecideStudentRegistration: (studentId: String, decision: String, reason: String?) -> Unit = { _, _, _ -> },
+    mealEligibility: List<MealEligibilityEntity> = emptyList(),
+    onRefreshMealEligibility: () -> Unit = {},
+    onSetMealEligibility: (studentIds: List<String>, mealType: String, eligible: Boolean) -> Unit = { _, _, _ -> },
     syncInfo: SyncInfo? = null,
     onTriggerSync: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -102,6 +110,9 @@ fun AdminDashboardScreen(
     val roleTheme = LocalRoleTheme.current
 
     var showAddStudentDialog by remember { mutableStateOf(false) }
+    var showMealEligibilityDialog by remember { mutableStateOf(false) }
+    var studentToReject by remember { mutableStateOf<Student?>(null) }
+    var rejectionReason by remember { mutableStateOf("") }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -298,6 +309,69 @@ fun AdminDashboardScreen(
                 }
             }
 
+            // Admin review queue: only server-confirmed decisions change registration state.
+            if (user.role == UserRole.ADMINISTRATOR) {
+                item {
+                    val pendingRegistrations = allStudents.filter { it.registrationStatus == "PENDING" }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Pending registrations", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "${pendingRegistrations.size} awaiting Admin decision",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(color = PendingAmber.copy(alpha = 0.16f), shape = RoundedCornerShape(10.dp)) {
+                                    Text(
+                                        pendingRegistrations.size.toString(),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        color = PendingAmber,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (pendingRegistrations.isEmpty()) {
+                                Text("No registrations are waiting for approval.", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                pendingRegistrations.forEach { student ->
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(student.fullName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${student.studentNumber} • ${student.gradeClass}", style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        TextButton(
+                                            onClick = { onDecideStudentRegistration(student.id, "APPROVE", null) },
+                                            modifier = Modifier.testTag("approve_registration_${student.id}")
+                                        ) { Text("Approve", color = ApprovedGreen) }
+                                        TextButton(
+                                            onClick = { studentToReject = student; rejectionReason = "" },
+                                            modifier = Modifier.testTag("reject_registration_${student.id}")
+                                        ) { Text("Reject", color = RejectedRed) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // 4. Search + One-Tap Fee Filter Chips
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -380,6 +454,35 @@ fun AdminDashboardScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            if (user.role == UserRole.ADMINISTRATOR) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Meal eligibility", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Admin controls Lunch and Dinner access independently of fees.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(onClick = { showMealEligibilityDialog = true }) {
+                                Text("Manage")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -545,6 +648,54 @@ fun AdminDashboardScreen(
         }
     }
 
+    if (user.role == UserRole.ADMINISTRATOR && showMealEligibilityDialog) {
+        MealEligibilityDialog(
+            students = allStudents,
+            entitlements = mealEligibility,
+            onRefresh = onRefreshMealEligibility,
+            onDismiss = { showMealEligibilityDialog = false },
+            onApply = { studentIds, mealType, eligible ->
+                onSetMealEligibility(studentIds, mealType, eligible)
+            }
+        )
+    }
+
+    if (user.role == UserRole.ADMINISTRATOR && studentToReject != null) {
+        AlertDialog(
+            onDismissRequest = { studentToReject = null; rejectionReason = "" },
+            title = { Text("Reject registration") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Reject ${studentToReject?.fullName ?: "this student"}? The reason is recorded in the registration audit.")
+                    OutlinedTextField(
+                        value = rejectionReason,
+                        onValueChange = { rejectionReason = it },
+                        label = { Text("Reason for rejection") },
+                        supportingText = { Text("Enter at least 10 characters.") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth().testTag("input_registration_rejection_reason")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = studentToReject
+                        if (target != null && rejectionReason.trim().length >= 10) {
+                            onDecideStudentRegistration(target.id, "REJECT", rejectionReason.trim())
+                            studentToReject = null
+                            rejectionReason = ""
+                        }
+                    },
+                    enabled = rejectionReason.trim().length >= 10
+                ) { Text("Confirm rejection") }
+            },
+            dismissButton = {
+                TextButton(onClick = { studentToReject = null; rejectionReason = "" }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (user.role == UserRole.ADMINISTRATOR && showAddStudentDialog) {
         StudentFormDialog(
             initialStudent = null,
@@ -555,6 +706,106 @@ fun AdminDashboardScreen(
             }
         )
     }
+}
+
+@Composable
+private fun MealEligibilityDialog(
+    students: List<Student>,
+    entitlements: List<MealEligibilityEntity>,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit,
+    onApply: (List<String>, String, Boolean) -> Unit
+) {
+    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
+    var selectedMealType by remember { mutableStateOf("LUNCH") }
+    var searchQuery by remember { mutableStateOf("") }
+    val visibleStudents = remember(students, searchQuery) {
+        val query = searchQuery.trim()
+        if (query.isEmpty()) students else students.filter { student ->
+            student.fullName.contains(query, ignoreCase = true) ||
+                student.studentNumber.contains(query, ignoreCase = true)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Manage meal eligibility") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Select specific students, then grant or revoke one meal type. Nothing is assigned automatically.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(selected = selectedMealType == "LUNCH", onClick = { selectedMealType = "LUNCH" }, label = { Text("Lunch") })
+                    Spacer(Modifier.width(8.dp))
+                    FilterChip(selected = selectedMealType == "DINNER", onClick = { selectedMealType = "DINNER" }, label = { Text("Dinner") })
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onRefresh) { Text("Refresh") }
+                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Find student") },
+                    placeholder = { Text("Name or admission number") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
+                )
+                Text(
+                    "${selectedIds.size} selected • ${visibleStudents.size} shown",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                LazyColumn(modifier = Modifier.heightIn(max = 340.dp)) {
+                    items(visibleStudents, key = { it.id }) { student ->
+                        val current = entitlements.firstOrNull {
+                            it.studentId == student.id && it.mealType == selectedMealType
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                selectedIds = if (student.id in selectedIds) selectedIds - student.id else selectedIds + student.id
+                            }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = student.id in selectedIds,
+                                onCheckedChange = { checked ->
+                                    selectedIds = if (checked) selectedIds + student.id else selectedIds - student.id
+                                }
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(student.fullName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${student.studentNumber} • ${if (current?.isEligible == true) "Enabled" else "Not enabled"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(
+                    enabled = selectedIds.isNotEmpty(),
+                    onClick = {
+                        onApply(selectedIds.toList(), selectedMealType, false)
+                        onDismiss()
+                    }
+                ) { Text("Revoke") }
+                Button(
+                    enabled = selectedIds.isNotEmpty(),
+                    onClick = {
+                        onApply(selectedIds.toList(), selectedMealType, true)
+                        onDismiss()
+                    }
+                ) { Text("Grant") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @Composable

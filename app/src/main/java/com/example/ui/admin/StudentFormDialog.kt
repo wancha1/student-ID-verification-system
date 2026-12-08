@@ -64,8 +64,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.FilterChip
 import com.example.model.AccessStatus
 import com.example.model.DayScholarStatus
@@ -77,7 +75,6 @@ import com.example.util.ImageStorageHelper
 import java.util.Calendar
 import java.util.UUID
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StudentFormDialog(
     initialStudent: Student? = null,
@@ -444,17 +441,18 @@ fun StudentFormDialog(
                         color = SchoolPrimary,
                         letterSpacing = 0.5.sp
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        DayScholarStatus.entries.forEach { statusOption ->
-                            FilterChip(
-                                selected = dayScholarType == statusOption,
-                                onClick = { dayScholarType = statusOption },
-                                label = { Text(statusOption.label, fontSize = 11.sp) },
-                                modifier = Modifier.testTag("chip_residency_${statusOption.name.lowercase()}")
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        DayScholarStatus.entries.chunked(2).forEach { statusRow ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                statusRow.forEach { statusOption ->
+                                    FilterChip(
+                                        selected = dayScholarType == statusOption,
+                                        onClick = { dayScholarType = statusOption },
+                                        label = { Text(statusOption.label, fontSize = 11.sp) },
+                                        modifier = Modifier.testTag("chip_residency_${statusOption.name.lowercase()}")
+                                    )
+                                }
+                            }
                         }
                     }
                 }

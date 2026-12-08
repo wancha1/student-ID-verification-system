@@ -6,6 +6,8 @@ import com.example.crypto.ValidityCheckResult
 import com.example.data.local.AppDatabase
 import com.example.data.local.AttendanceRecordEntity
 import com.example.data.local.MealRecordEntity
+import com.example.data.local.MealEligibilityEntity
+import com.example.data.sync.SCHOLINK_LTC_SCHOOL_ID
 import com.example.data.local.ScanLogEntity
 import com.example.data.sync.SyncManager
 import com.example.model.AttendanceRecord
@@ -44,7 +46,24 @@ import java.util.UUID
  */
 object QrUnifiedVerifier {
 
+    internal const val MEAL_ENTITLEMENT_MAX_AGE_MS = 15 * 60 * 1000L
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+    internal fun isMealEntitlementSnapshotFresh(
+        entitlement: MealEligibilityEntity?,
+        now: Long,
+        maxAgeMs: Long = MEAL_ENTITLEMENT_MAX_AGE_MS
+    ): Boolean = entitlement != null &&
+        entitlement.lastSyncedAt <= now &&
+        now - entitlement.lastSyncedAt <= maxAgeMs
+
+    internal fun isMealEntitlementActiveOn(
+        entitlement: MealEligibilityEntity?,
+        serviceDate: String
+    ): Boolean = entitlement != null &&
+        entitlement.isEligible &&
+        entitlement.effectiveFrom <= serviceDate &&
+        (entitlement.effectiveUntil == null || entitlement.effectiveUntil >= serviceDate)
 
     suspend fun verifyAndProcessScan(
         rawQrCode: String,
@@ -171,17 +190,41 @@ object QrUnifiedVerifier {
         }
         val student = studentEntity.toDomain()
 
+        // Registration approval is a separate hard gate from fee/access status.
+        // Enforce it locally as well as in Supabase so offline terminals deny safely.
+        if (student.registrationStatus != "APPROVED") {
+            return@withContext DepartmentVerificationResult.Success(
+                student = student,
+                card = card,
+                department = department,
+                isAllowed = false,
+                statusHeadline = "REGISTRATION NOT APPROVED",
+                statusDetail = if (student.registrationStatus == "REJECTED") {
+                    "This student registration was rejected by an Administrator. Gate and meal service are denied."
+                } else {
+                    "This student registration is awaiting Admin approval. Gate and meal service are denied."
+                },
+                isOffline = isOffline,
+                syncTimestamp = lastSync,
+                mealType = if (department == ScanDepartment.MEALS) mealType else null,
+                mealStatus = if (department == ScanDepartment.MEALS) MealServingStatus.POLICY_PENDING else null,
+                isPolicyPending = true
+            )
+        }
+
         val todayStr = dateFormat.format(Date())
         val now = System.currentTimeMillis()
 
         // Step 8: Apply Department Workflows
         when (department) {
             ScanDepartment.GATE -> {
-                // Direction-based event
-                val directionLabel = if (gateDirection == GateDirection.ENTRY) "ENTRY" else "EXIT"
-                val eventId = UUID.randomUUID().toString()
+                // Neither entry nor exit is authorized until LTC approves and configures
+                // direction-aware gate policy. A valid identity is not movement permission.
+                val directionLabel = gateDirection.name
+                val decisionReason =
+                    "Identity and active card verified. $directionLabel movement is not authorized by this app until LTC approves the gate policy."
                 val logEntity = ScanLogEntity(
-                    id = eventId,
+                    id = UUID.randomUUID().toString(),
                     studentId = student.id,
                     studentNumber = student.studentNumber,
                     studentName = student.fullName,
@@ -190,17 +233,17 @@ object QrUnifiedVerifier {
                     cardIdentifier = card.cardIdentifier,
                     qrPayload = card.qrPayload,
                     timestamp = now,
-                    decision = "APPROVED",
+                    decision = "POLICY_PENDING",
                     feeStatus = student.feesStatus.name,
                     cardStatus = card.status.name,
                     isDayScholar = student.isDayScholar,
-                    isApproved = true,
-                    reason = "Gate $directionLabel authorized for ${student.fullName} (${if (student.isDayScholar) "Day Scholar" else "Boarder"})",
+                    isApproved = false,
+                    reason = decisionReason,
                     isOfflineDecision = isOffline,
                     dataSyncTimestampAtScan = lastSync,
                     guardName = currentUser.name,
                     deviceIdentifier = currentUser.station,
-                    gateLocation = "Gate 1 (Main Entrance)",
+                    gateLocation = currentUser.station,
                     isSyncedToCloud = false
                 )
                 database.scanLogDao().insertScanLog(logEntity)
@@ -210,114 +253,91 @@ object QrUnifiedVerifier {
                     student = student,
                     card = card,
                     department = ScanDepartment.GATE,
-                    isAllowed = true,
-                    statusHeadline = "Gate $directionLabel Cleared",
-                    statusDetail = "Student ${student.fullName} (${student.gradeClass}) recorded for $directionLabel at ${currentUser.station}.",
+                    isAllowed = false,
+                    statusHeadline = "$directionLabel POLICY DECISION PENDING",
+                    statusDetail = "Identity and active card verified. No movement authorization was issued. Follow the school's approved procedure; this scan is recorded for audit only.",
                     isOffline = isOffline,
                     syncTimestamp = lastSync,
-                    gateDirection = gateDirection
+                    gateDirection = gateDirection,
+                    isPolicyPending = true
                 )
             }
 
             ScanDepartment.MEALS -> {
-                // Rule 1: Day scholars receive Lunch only; boarders receive Lunch and Supper (Dinner)
-                val isEligible = if (student.isDayScholar) {
-                    mealType == MealType.LUNCH
-                } else {
-                    mealType == MealType.LUNCH || mealType == MealType.DINNER
-                }
-
-                if (!isEligible) {
-                    val msg = if (student.isDayScholar) {
-                        "Ineligible: Day scholar students are entitled to Lunch only. Not eligible for ${mealType.displayName}."
-                    } else {
-                        "Ineligible for ${mealType.displayName}."
-                    }
+                val today = todayStr
+                if (!mealType.isEnabledForServing) {
                     return@withContext DepartmentVerificationResult.Success(
                         student = student,
                         card = card,
                         department = ScanDepartment.MEALS,
                         isAllowed = false,
-                        statusHeadline = "Meal Serving Ineligible",
-                        statusDetail = msg,
+                        statusHeadline = "MEAL TYPE NOT ENABLED",
+                        statusDetail = "V1 supports Lunch and Dinner only.",
                         isOffline = isOffline,
                         syncTimestamp = lastSync,
                         mealType = mealType,
-                        mealStatus = MealServingStatus.BLOCKED_NO_MEAL_CLEARANCE
+                        mealStatus = MealServingStatus.POLICY_PENDING,
+                        isPolicyPending = true
                     )
                 }
 
-                // Rule 1b: Meal Station Partitioning / Assignment (Deterministic offline duplicate prevention)
-                // When multiple offline terminals operate at distinct dining hall points (e.g., Station 1 vs Station 2),
-                // partition students deterministically (e.g. by studentNumber hash, gradeClass, or explicit assignment).
-                // If a terminal has an assigned serving scope (station name formatted like "Station 1 [Senior 1 - Senior 3]" or "Point A"),
-                // it serves its designated cohort, preventing the same student from legitimately scanning at multiple offline stations.
-                val assignedStation = currentUser.station
-                if (assignedStation.isNotBlank() && assignedStation.contains("Station") && student.studentNumber.isNotBlank()) {
-                    // Check if station enforces a cohort partitioning rule
-                    val stationLower = assignedStation.lowercase()
-                    if (stationLower.contains("station 1") || stationLower.contains("point 1") || stationLower.contains("lane 1")) {
-                        // Designated for odd-numbered students or lower classes
-                        val lastDigit = student.studentNumber.filter { it.isDigit() }.lastOrNull()?.digitToInt() ?: 0
-                        if (stationLower.contains("odd") && lastDigit % 2 == 0) {
-                            return@withContext DepartmentVerificationResult.Success(
-                                student = student,
-                                card = card,
-                                department = ScanDepartment.MEALS,
-                                isAllowed = false,
-                                statusHeadline = "Assigned Serving Point Mismatch",
-                                statusDetail = "Student ${student.studentNumber} is assigned to Station 2 (Even). Please direct student to their designated meal point.",
-                                isOffline = isOffline,
-                                syncTimestamp = lastSync,
-                                mealType = mealType,
-                                mealStatus = MealServingStatus.BLOCKED_NO_MEAL_CLEARANCE
-                            )
-                        }
-                    } else if (stationLower.contains("station 2") || stationLower.contains("point 2") || stationLower.contains("lane 2")) {
-                        val lastDigit = student.studentNumber.filter { it.isDigit() }.lastOrNull()?.digitToInt() ?: 0
-                        if (stationLower.contains("even") && lastDigit % 2 != 0) {
-                            return@withContext DepartmentVerificationResult.Success(
-                                student = student,
-                                card = card,
-                                department = ScanDepartment.MEALS,
-                                isAllowed = false,
-                                statusHeadline = "Assigned Serving Point Mismatch",
-                                statusDetail = "Student ${student.studentNumber} is assigned to Station 1 (Odd). Please direct student to their designated meal point.",
-                                isOffline = isOffline,
-                                syncTimestamp = lastSync,
-                                mealType = mealType,
-                                mealStatus = MealServingStatus.BLOCKED_NO_MEAL_CLEARANCE
-                            )
-                        }
-                    }
+                val entitlement = database.mealEligibilityDao()
+                    .getForStudent(SCHOLINK_LTC_SCHOOL_ID, student.id)
+                    .firstOrNull { it.mealType == mealType.name }
+                if (!isMealEntitlementSnapshotFresh(entitlement, now)) {
+                    return@withContext DepartmentVerificationResult.Success(
+                        student = student,
+                        card = card,
+                        department = ScanDepartment.MEALS,
+                        isAllowed = false,
+                        statusHeadline = "MEAL ELIGIBILITY NOT VERIFIED",
+                        statusDetail = "No recent server-confirmed ${mealType.displayName} eligibility snapshot is available. Refresh eligibility before serving; offline or stale data cannot authorize a meal.",
+                        isOffline = isOffline,
+                        syncTimestamp = lastSync,
+                        mealType = mealType,
+                        mealStatus = MealServingStatus.POLICY_PENDING,
+                        isPolicyPending = true
+                    )
                 }
 
-                // Rule 2: Prevent duplicate serving for same student, meal period, and service date
-                val existingServing = database.mealRecordDao().findServing(student.id, mealType.name, todayStr)
-                if (existingServing != null) {
-                    val prevTime = SimpleDateFormat("HH:mm", Locale.US).format(Date(existingServing.timestamp))
+                val currentlyEligible = isMealEntitlementActiveOn(entitlement, today)
+                if (!currentlyEligible) {
+                    return@withContext DepartmentVerificationResult.Success(
+                        student = student,
+                        card = card,
+                        department = ScanDepartment.MEALS,
+                        isAllowed = false,
+                        statusHeadline = "NOT ELIGIBLE FOR ${mealType.displayName.uppercase(Locale.US)}",
+                        statusDetail = "An Administrator has not granted active ${mealType.displayName} eligibility for this student on $today.",
+                        isOffline = isOffline,
+                        syncTimestamp = lastSync,
+                        mealType = mealType,
+                        mealStatus = MealServingStatus.BLOCKED_NO_MEAL_CLEARANCE,
+                        isPolicyPending = false
+                    )
+                }
+
+                val previous = database.mealRecordDao().findServing(student.id, mealType.name, today)
+                if (previous != null) {
                     return@withContext DepartmentVerificationResult.DuplicateAction(
                         student = student,
                         department = ScanDepartment.MEALS,
-                        message = "DUPLICATE MEAL CLAIM: ${student.fullName} was already served ${mealType.displayName} today ($todayStr) at $prevTime by ${existingServing.serverName}.",
-                        existingEventTimestamp = existingServing.timestamp
+                        message = "DUPLICATE SERVING: ${student.fullName} already has ${mealType.displayName} recorded for $today.",
+                        existingEventTimestamp = previous.timestamp
                     )
                 }
 
-                // Record meal serving event
-                val mealId = UUID.randomUUID().toString()
                 val mealRecord = MealRecord(
-                    id = mealId,
                     studentId = student.id,
                     studentNumber = student.studentNumber,
                     studentName = student.fullName,
                     gradeClass = student.gradeClass,
                     mealType = mealType,
-                    mealDate = todayStr,
+                    mealDate = today,
                     timestamp = now,
                     serverName = currentUser.name,
                     status = MealServingStatus.SERVED,
-                    notes = if (student.isDayScholar) "Day Scholar" else "Boarding Student"
+                    notes = if (isOffline) "Recorded offline; server entitlement revalidation pending sync." else "Recorded locally; server entitlement revalidation pending sync."
                 )
                 database.mealRecordDao().insertOrUpdate(MealRecordEntity.fromDomain(mealRecord, isSynced = false))
                 syncManager.notifyLocalLogAdded()
@@ -327,67 +347,34 @@ object QrUnifiedVerifier {
                     card = card,
                     department = ScanDepartment.MEALS,
                     isAllowed = true,
-                    statusHeadline = "${mealType.displayName} Served",
-                    statusDetail = "${mealType.displayName} served to ${student.fullName} (${student.gradeClass}).",
+                    statusHeadline = "ELIGIBLE — SERVING RECORDED",
+                    statusDetail = if (isOffline) {
+                        "Cached eligibility is recent. This serving is saved offline and will be revalidated by the server when connectivity returns."
+                    } else {
+                        "Eligibility is current in the local snapshot. The server will revalidate entitlement during synchronization."
+                    },
                     isOffline = isOffline,
                     syncTimestamp = lastSync,
                     mealType = mealType,
-                    mealStatus = MealServingStatus.SERVED
+                    mealStatus = MealServingStatus.SERVED,
+                    isPolicyPending = false
                 )
             }
 
             ScanDepartment.EXAMINATIONS -> {
-                // School exam clearance policy:
-                // Full clearance requires Fees status CLEARED.
-                // If OUTSTANDING, check if an authorized exception has been approved by Head Teacher.
-                val existingException = database.examExceptionDao().findException(student.id, examCode)
-                val isExceptionApproved = existingException?.isApproved == true
-
-                val (isAllowed, examStatus, headline, detail) = when {
-                    student.feesStatus == FeeStatus.CLEARED -> {
-                        Tuple4(
-                            true,
-                            ExamClearanceStatus.CLEARED_FULL,
-                            "Exam Hall Cleared (Financial Clearance)",
-                            "Student has full financial clearance for $examCode."
-                        )
-                    }
-                    isExceptionApproved -> {
-                        Tuple4(
-                            true,
-                            ExamClearanceStatus.CLEARED_SPECIAL_EXCEPTION,
-                            "Exam Hall Cleared (Special Exception)",
-                            "Approved special exception by ${existingException?.approvedByHeadTeacher ?: "Head Teacher"} for $examCode."
-                        )
-                    }
-                    existingException != null && !existingException.isApproved -> {
-                        Tuple4(
-                            false,
-                            ExamClearanceStatus.PENDING_BURSAR_RECOMMENDED,
-                            "Exam Clearance Pending Approval",
-                            "Bursar recommended exception (${existingException.recommendationReason}), awaiting Head Teacher authorization."
-                        )
-                    }
-                    else -> {
-                        Tuple4(
-                            false,
-                            ExamClearanceStatus.BLOCKED_FEES,
-                            "Exam Clearance Blocked (Fees Outstanding)",
-                            "Outstanding fee balance. Bursar exception recommendation required."
-                        )
-                    }
-                }
-
+                // Fees, required documents and exceptions are not sufficient on their own
+                // to authorize exam admission without an approved school clearance policy.
                 return@withContext DepartmentVerificationResult.Success(
                     student = student,
                     card = card,
                     department = ScanDepartment.EXAMINATIONS,
-                    isAllowed = isAllowed,
-                    statusHeadline = headline,
-                    statusDetail = detail,
+                    isAllowed = false,
+                    statusHeadline = "EXAM CLEARANCE POLICY PENDING",
+                    statusDetail = "Identity and active card verified. No examination admission decision was issued. Refer to the approved manual clearance process until school policy is configured.",
                     isOffline = isOffline,
                     syncTimestamp = lastSync,
-                    examStatus = examStatus
+                    examStatus = ExamClearanceStatus.POLICY_PENDING,
+                    isPolicyPending = true
                 )
             }
 

@@ -23,6 +23,16 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Configure production Supabase backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > .env <<'EOF'
+          SUPABASE_URL=https://uobhtoqbenrgpzlwbsco.supabase.co
+          SUPABASE_PUBLISHABLE_KEY=sb_publishable_YxjKwhJ3iL3A56IFPVSf8A_TxsNNC1U
+          EOF
+          echo "Production build backend configured; no database changes are performed by this step."
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -96,7 +106,7 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Run Android unit tests
-        run: gradle --no-daemon testDebugUnitTest --stacktrace
+        run: gradle --no-daemon -Pscholink.schoolId=ltc_school_01 testDebugUnitTest --stacktrace
 
       - name: Run Android emulator smoke tests
         uses: reactivecircus/android-emulator-runner@v2
@@ -106,7 +116,7 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: false
-          script: gradle --no-daemon connectedDebugAndroidTest
+          script: gradle --no-daemon -Pscholink.schoolId=ltc_school_01 connectedDebugAndroidTest
 
       - name: Build production release APK
         env:
@@ -114,8 +124,17 @@ jobs:
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: gradle --no-daemon --no-build-cache assembleRelease
+        run: gradle --no-daemon --no-build-cache -Pscholink.schoolId=ltc_school_01 assembleRelease
 
+      - name: Verify compiled release backend and tenant
+        shell: bash
+        run: |
+          set -euo pipefail
+          config="app/build/generated/source/buildConfig/release/com/example/BuildConfig.java"
+          test -s "$config"
+          grep -Fq 'SUPABASE_URL = "https://uobhtoqbenrgpzlwbsco.supabase.co";' "$config"
+          grep -Fq 'SCHOLINK_SCHOOL_ID = "ltc_school_01";' "$config"
+          echo "Verified production release BuildConfig targets the LTC production tenant."
       - name: Verify APK alignment, package identity, and signature
         shell: bash
         env:

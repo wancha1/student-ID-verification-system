@@ -23,7 +23,7 @@ data class TrustedIssuerEntry(
  * - Stores PUBLIC verification keys ONLY.
  * - Possesses ZERO signing or private key capabilities.
  * - Supports key rotation and multiple concurrent valid issuer keys.
- * - Allows explicit revocation of retired or compromised issuer keys without database restructuring.
+ * - Retains server-provisioned revocation tombstones; local devices cannot authoritatively revoke keys.
  * - Backed by persistent SharedPreferences so registrations survive process termination and device reboot.
  */
 object TrustedIssuerRegistry {
@@ -44,6 +44,9 @@ object TrustedIssuerRegistry {
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
+        // Rebuild in-memory state from the persisted server-provisioned trust snapshot.
+        keyCache.clear()
+        entryCache.clear()
         loadAllFromStorage()
     }
 
@@ -54,37 +57,86 @@ object TrustedIssuerRegistry {
     /**
      * Enrolls or updates an authoritative issuer public key in the trusted registry.
      */
-    fun registerTrustedKey(
+    internal fun registerTrustedKey(
         publicKey: PublicKey,
         label: String = "Authoritative LTC Issuer",
         enrolledAt: Long = System.currentTimeMillis()
     ): TrustedIssuerEntry {
         val kid = CardCryptoUtils.computeKeyId(publicKey)
-        val base64 = CardCryptoUtils.encodePublicKeyToBase64(publicKey)
-        val entry = TrustedIssuerEntry(
-            kid = kid,
-            publicKeyBase64 = base64,
-            label = label,
-            enrolledAt = enrolledAt,
-            isRevoked = false
-        )
 
-        keyCache[kid] = publicKey
-        entryCache[kid] = entry
-        persistEntry(entry)
-        return entry
+        // A revoked key identifier is a permanent tombstone. Re-registering the
+        // same public key must never reactivate credentials signed by it.
+        val existing = getIssuerEntry(kid)
+        if (existing?.isRevoked == true) {
+            throw SecurityException(
+                "Issuer key '$kid' has been revoked and cannot be re-enrolled. Generate and approve a new key."
+            )
+        }
+
+        // There is no server-authorized enrollment workflow in this release.
+        // Never let a local device add or reactivate a trusted issuer.
+        throw SecurityException(
+            "Local issuer enrollment is disabled. Provision issuer '$kid' through the school server."
+        )
     }
 
     /**
      * Enrolls an issuer public key from its X.509 Base64 representation.
      */
-    fun registerTrustedKeyBase64(
+    internal fun registerTrustedKeyBase64(
         publicKeyBase64: String,
         label: String = "Enrolled Issuer",
         enrolledAt: Long = System.currentTimeMillis()
     ): TrustedIssuerEntry {
         val publicKey = CardCryptoUtils.decodePublicKeyFromBase64(publicKeyBase64)
         return registerTrustedKey(publicKey, label, enrolledAt)
+    }
+
+    /**
+     * Replaces the local trust snapshot with keys fetched from the authenticated school API.
+     * This is intentionally internal: callers must obtain the rows from the server, never
+     * from QR payloads or user-entered values.
+     */
+    @Synchronized
+    internal fun replaceFromServer(entries: List<TrustedIssuerEntry>) {
+        val prefs = getPrefs()
+            ?: throw IllegalStateException("Trusted issuer registry is not initialized.")
+
+        val incoming = entries.associateBy { it.kid.trim().lowercase() }
+        require(incoming.size == entries.size) { "Server returned duplicate issuer key IDs." }
+
+        entries.forEach { entry ->
+            val cleanKid = entry.kid.trim().lowercase()
+            require(cleanKid.isNotBlank()) { "Server returned an empty issuer key ID." }
+            val decoded = CardCryptoUtils.decodePublicKeyFromBase64(entry.publicKeyBase64)
+            require(CardCryptoUtils.computeKeyId(decoded).equals(cleanKid, ignoreCase = true)) {
+                "Server issuer key ID does not match its public key."
+            }
+            val existing = getIssuerEntry(cleanKid)
+            require(existing?.isRevoked != true || entry.isRevoked) {
+                "A locally retained revoked issuer key cannot be reactivated."
+            }
+        }
+
+        // Preserve local revocation tombstones even if a server response omits an old key.
+        val retainedTombstones = getAllIssuers()
+            .filter { it.isRevoked && it.kid !in incoming.keys }
+        val snapshot = (entries + retainedTombstones).associateBy { it.kid.trim().lowercase() }
+
+        val editor = prefs.edit().clear()
+        editor.putStringSet(KEY_ISSUER_KIDS, snapshot.keys)
+        snapshot.values.forEach { entry ->
+            val kid = entry.kid.trim().lowercase()
+            editor.putString("$KEY_PREFIX_PUBKEY$kid", entry.publicKeyBase64)
+            editor.putString("$KEY_PREFIX_LABEL$kid", entry.label)
+            editor.putLong("$KEY_PREFIX_ENROLLED_AT$kid", entry.enrolledAt)
+            editor.putBoolean("$KEY_PREFIX_REVOKED$kid", entry.isRevoked)
+        }
+        check(editor.commit()) { "Could not persist the trusted issuer snapshot." }
+
+        keyCache.clear()
+        entryCache.clear()
+        loadAllFromStorage()
     }
 
     /**
@@ -128,36 +180,27 @@ object TrustedIssuerRegistry {
     }
 
     /**
-     * Revokes an issuer key. Cards signed by this key will immediately be rejected.
+     * Local devices cannot authoritatively revoke issuer keys. Revocation must be
+     * approved and distributed by the school server; local-only mutation would
+     * create inconsistent trust decisions across terminals.
      */
-    fun revokeIssuer(kid: String): Boolean {
-        val cleanKid = kid.trim().lowercase()
-        val existing = getIssuerEntry(cleanKid) ?: return false
-        val updated = existing.copy(isRevoked = true)
-        entryCache[cleanKid] = updated
-        keyCache.remove(cleanKid)
-        persistEntry(updated)
-        return true
+    internal fun revokeIssuer(kid: String): Boolean {
+        throw SecurityException(
+            "Local issuer revocation is disabled. Revoke issuer '${kid.trim()}' through the school server."
+        )
     }
 
     /**
      * Removes an issuer key from the registry completely.
      */
-    fun removeIssuer(kid: String): Boolean {
+    internal fun removeIssuer(kid: String): Boolean {
         val cleanKid = kid.trim().lowercase()
-        entryCache.remove(cleanKid)
-        keyCache.remove(cleanKid)
-        val prefs = getPrefs() ?: return true
-        val kids = prefs.getStringSet(KEY_ISSUER_KIDS, emptySet())?.toMutableSet() ?: mutableSetOf()
-        kids.remove(cleanKid)
-        prefs.edit()
-            .putStringSet(KEY_ISSUER_KIDS, kids)
-            .remove("$KEY_PREFIX_PUBKEY$cleanKid")
-            .remove("$KEY_PREFIX_LABEL$cleanKid")
-            .remove("$KEY_PREFIX_ENROLLED_AT$cleanKid")
-            .remove("$KEY_PREFIX_REVOKED$cleanKid")
-            .apply()
-        return true
+        if (getIssuerEntry(cleanKid) == null) return false
+        // Keep revoked-key tombstones permanently. Deleting an entry would
+        // permit the same public key to be enrolled again on this device.
+        throw SecurityException(
+            "Issuer entries cannot be physically removed. Revoke the key and retain its tombstone."
+        )
     }
 
     /**
@@ -166,16 +209,6 @@ object TrustedIssuerRegistry {
     fun getAllIssuers(): List<TrustedIssuerEntry> {
         val kids = getEnrolledKids()
         return kids.mapNotNull { getIssuerEntry(it) }
-    }
-
-    /**
-     * Clears all trusted issuers (for test isolation and clean resetting).
-     */
-    fun clearAll() {
-        keyCache.clear()
-        entryCache.clear()
-        val prefs = getPrefs()
-        prefs?.edit()?.clear()?.apply()
     }
 
     private fun persistEntry(entry: TrustedIssuerEntry) {
