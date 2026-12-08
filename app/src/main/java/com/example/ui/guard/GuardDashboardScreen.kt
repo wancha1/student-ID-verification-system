@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +79,7 @@ import com.example.ui.theme.roleGlassBackground
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun GuardDashboardScreen(
@@ -97,6 +99,11 @@ fun GuardDashboardScreen(
     val roleTheme = LocalRoleTheme.current
 
     if (activeScanResult != null) {
+        LaunchedEffect(activeScanResult) {
+            delay(10_000L)
+            onDismissScanResult()
+            onOpenScanner()
+        }
         VerificationResultDisplay(
             scanResult = activeScanResult,
             onScanNext = {

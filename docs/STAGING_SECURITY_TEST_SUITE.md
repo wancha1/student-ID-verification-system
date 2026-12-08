@@ -188,7 +188,7 @@ Authenticate as `ordinary_admin_a` and attempt to insert a second synthetic key 
 
 **Expected:** rejected for ordinary Admins and ordinary staff. The current staging security migration revokes client INSERT privileges on trusted issuer tables, and the app-side enrollment UI fails closed.
 
-**Remaining blocker:** there is not yet a supported server-authoritative issuer-enrollment workflow with a separately approved authority (for example, a distinct issuer role or a two-person approval path). Do not mark issuer onboarding complete merely because client enrollment is blocked; the approved enrollment path and its audit attribution still need to be implemented and tested.
+**Updated status:** migration `20261202150000_scholink_issuer_enrollment_approval_workflow.sql` now provides a server-side request/approval workflow. Admin requests require Head Teacher approval; Head Teacher requests require Admin approval. Requesters cannot approve their own requests. An Admin may use the explicitly logged emergency single-Admin exception for their own request, with a reason of at least 20 characters. Approval produces `APPROVED_AWAITING_PROOF`, not a trusted key. Cryptographic proof-of-possession and final trusted-key registration remain blocked pending the server verifier.
 
 ### ISS-06 — revocation recovery exercise
 
@@ -317,3 +317,81 @@ A test suite is not green if a test is skipped, returns zero rows because the fi
 This suite does not validate Android offline behavior, Room encryption, lost-device revocation, app-side import/export events, failed authentication telemetry, retention policy, or legal/data-protection compliance. Those require separate acceptance work.
 
 It also does not prove that a static QR cannot be copied or replayed. The QR threat model correctly treats cross-device offline replay as a residual risk; test online duplicate-event handling and document offline limitations rather than claiming anti-replay protection.
+
+
+## 9. Issuer enrollment request and approval workflow (migration 20261202150000)
+
+These tests are **not yet executed**. Use only synthetic users and a disposable staging database. Each test must run inside a transaction and roll back.
+
+### ISS-07 — Admin request requires Head Teacher approval
+
+As an active Admin, call:
+
+```sql
+SELECT public.scholink_request_issuer_enrollment(
+  current_setting('test.school_a'),
+  repeat('a', 64),
+  'Synthetic Android issuer device A'
+);
+```
+
+Capture the returned request UUID. Authenticate as a different active Head Teacher in the same school and call:
+
+```sql
+SELECT public.scholink_decide_issuer_enrollment(
+  '<request-uuid>'::uuid, 'APPROVE', NULL
+);
+```
+
+**Expected:** request status becomes `APPROVED_AWAITING_PROOF`, approval mode is `DUAL_ROLE`, requester and approver differ, and REQUESTED + APPROVED events exist with the correct actor IDs and roles.
+
+### ISS-08 — Head Teacher request requires Admin approval
+
+Repeat ISS-07 with a Head Teacher as requester and a different Admin as approver.
+
+**Expected:** approval succeeds only for the Admin in the same school. A second Head Teacher, Gate Officer, Meal Staff member, or cross-school Admin is rejected.
+
+### ISS-09 — self-approval and same-role approval are denied
+
+For separate pending requests, attempt:
+- Admin approving their own Admin request.
+- Head Teacher approving their own Head Teacher request.
+- Admin approving another Admin's request.
+- Head Teacher approving another Head Teacher's request.
+
+**Expected:** every attempt is rejected and the request remains PENDING with no decision event.
+
+### ISS-10 — emergency single-Admin approval is explicit and restricted
+
+As the same Admin who created a pending Admin request, call:
+
+```sql
+SELECT public.scholink_emergency_approve_issuer_enrollment(
+  '<request-uuid>'::uuid,
+  'Emergency approval: no second authorized approver is available today.'
+);
+```
+
+**Expected:** status becomes `EMERGENCY_APPROVED_AWAITING_PROOF`; approval mode is `EMERGENCY_SINGLE_ADMIN`; the reason is stored; the event metadata contains `SINGLE_ADMIN_EXCEPTION`. A reason shorter than 20 characters, a Head Teacher request, or a different Admin attempting the emergency path must be rejected.
+
+### ISS-11 — request lifecycle is immutable to clients
+
+As authenticated Admin and Head Teacher users, attempt direct INSERT, UPDATE and DELETE against both enrollment tables.
+
+**Expected:** all direct writes are denied. The three RPCs are the only client entry points for request, decision and emergency approval. Attempt UPDATE and DELETE against an event as database owner; the append-only trigger must reject both.
+
+### ISS-12 — approval is not key enrollment
+
+For both `APPROVED_AWAITING_PROOF` and `EMERGENCY_APPROVED_AWAITING_PROOF` requests, verify:
+- No corresponding row was inserted into `public.trusted_issuers`.
+- No `ENROLLED` event exists in `trusted_issuer_events`.
+- No local app flow treats the request as permission to sign cards.
+
+**Expected:** approval alone never creates trust. Final enrollment must be blocked until a server-side verifier validates a fresh challenge signed by the private key held in Android Keystore, then atomically registers the public key and records proof/enrollment audit events.
+
+### ISS-13 — request isolation and duplicate handling
+
+Authenticate as leadership from school B and attempt to decide a school A request by UUID. Also submit a second open request for the same school/device fingerprint.
+
+**Expected:** cross-school decision is rejected; the partial unique index prevents more than one open request for the same school/device fingerprint. A completed/rejected request may be followed by a new request under the school's rotation/re-enrollment procedure.
+
