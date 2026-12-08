@@ -68,8 +68,8 @@ data class MealRecordEntity(
             notes = m.notes,
             isSyncedToCloud = isSynced,
             syncConflict = m.syncConflict,
-            syncStatus = m.syncStatus.name,
-            syncError = m.syncError
+            syncStatus = if (isSynced) "SYNCED" else m.syncStatus.name,
+            syncError = if (isSynced) null else m.syncError
         )
     }
 }
