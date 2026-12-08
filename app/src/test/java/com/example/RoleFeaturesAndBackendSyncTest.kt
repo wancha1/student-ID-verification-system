@@ -257,7 +257,8 @@ class RoleFeaturesAndBackendSyncTest {
 
             val newCardScan = secondTerminalRepository.verifyStudentByQr(newCard.qrPayload)
             assertTrue("New card must verify on the second terminal: $newCardScan", newCardScan is StudentScanResult.Success)
-            assertTrue((newCardScan as StudentScanResult.Success).isApproved)
+            assertFalse((newCardScan as StudentScanResult.Success).isApproved)
+            assertTrue((newCardScan as StudentScanResult.Success).isPolicyPending)
 
             val oldCardScan = secondTerminalRepository.verifyStudentByQr(oldQrPayload)
             assertTrue("Replaced card must be rejected on the second terminal: $oldCardScan", oldCardScan is StudentScanResult.CardInactive)
