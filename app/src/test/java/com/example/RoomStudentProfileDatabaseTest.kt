@@ -3,6 +3,13 @@ package com.example
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppDatabase
+import com.example.crypto.CardDateUtils
+import com.example.data.RoomStudentRepository
+import com.example.model.CardStatus
+import com.example.testutil.TestCardCryptoHelper
+import com.example.util.CardCryptoManager
+import com.example.util.QrCodeUtils
+import com.example.util.QrParseResult
 import com.example.data.local.StudentEntity
 import com.example.data.local.StudentProfileEntity
 import com.example.model.AccessStatus
@@ -36,6 +43,8 @@ class RoomStudentProfileDatabaseTest {
 
     @After
     fun tearDown() {
+        CardCryptoManager.clearIssuerPrivateKey()
+        TestCardCryptoHelper.clearTrustedIssuerFixtures()
         database.close()
     }
 
@@ -232,5 +241,68 @@ class RoomStudentProfileDatabaseTest {
         assertNotNull(retainedItem)
         assertEquals(com.example.data.local.SyncItemStatus.FAILED, retainedItem?.status)
     }
+
+    @Test
+    fun registrationNeverIssuesCardAndExplicitIssuanceUsesRandomIdAndAcademicYear() = runBlocking {
+        TestCardCryptoHelper.configureTestKeyPair(TestCardCryptoHelper.generateKeyPair())
+        val repository = RoomStudentRepository(database)
+        val studentNumbers = listOf("LTC/2026/001", "2024.001", "A 12")
+        val issuedIdentifiers = mutableSetOf<String>()
+
+        studentNumbers.forEachIndexed { index, studentNumber ->
+            val student = Student(
+                id = "card-lifecycle-student-$index",
+                studentNumber = studentNumber,
+                firstName = "Test",
+                lastName = "Student $index",
+                gradeClass = "Senior 4",
+                academicYear = "2026/2027",
+                registrationStatus = "APPROVED"
+            )
+
+            assertTrue("Student $studentNumber should save", repository.addStudent(student).isSuccess)
+            assertTrue(
+                "Saving $studentNumber must not issue a card",
+                repository.getCardsForStudent(student.id).isEmpty()
+            )
+
+            val result = repository.issueCard(student.id)
+            assertTrue("Explicit issuance should succeed for $studentNumber: ${result.exceptionOrNull()}", result.isSuccess)
+            val card = result.getOrThrow()
+
+            assertEquals(CardStatus.ACTIVE, card.status)
+            assertTrue(card.cardIdentifier.matches(Regex("^CRD-[A-F0-9]{32}$")))
+            assertFalse("Card ID must not be derived from student number", card.cardIdentifier.contains(studentNumber, ignoreCase = true))
+            assertTrue("Each card identifier must be unique", issuedIdentifiers.add(card.cardIdentifier))
+
+            val parsed = QrCodeUtils.parseQrCode(card.qrPayload)
+            assertTrue("Issued QR must be a valid signed V2 payload", parsed is QrParseResult.ValidV2Card)
+            parsed as QrParseResult.ValidV2Card
+            assertEquals(card.cardIdentifier, parsed.cardId)
+            assertEquals("2026-01-01", parsed.validFrom)
+            assertEquals("2027-12-31", parsed.validUntil)
+            assertEquals(CardDateUtils.TIMEZONE_ID, CardDateUtils.INSTITUTIONAL_TIMEZONE.id)
+        }
+    }
+
+    @Test
+    fun unapprovedRegistrationCannotReceiveCard() = runBlocking {
+        TestCardCryptoHelper.configureTestKeyPair(TestCardCryptoHelper.generateKeyPair())
+        val repository = RoomStudentRepository(database)
+        val student = Student(
+            id = "card-lifecycle-pending",
+            studentNumber = "LTC/2026/002",
+            firstName = "Pending",
+            lastName = "Student",
+            gradeClass = "Senior 4",
+            registrationStatus = "PENDING"
+        )
+
+        assertTrue(repository.addStudent(student).isSuccess)
+        val result = repository.issueCard(student.id)
+        assertTrue("Pending registrations must be blocked from issuance", result.isFailure)
+        assertTrue(repository.getCardsForStudent(student.id).isEmpty())
+    }
+
 
 }
