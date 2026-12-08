@@ -286,6 +286,26 @@ class RoomStudentProfileDatabaseTest {
     }
 
     @Test
+    fun customCardIdentifiersAreRejectedWithoutCreatingCredentials() = runBlocking {
+        TestCardCryptoHelper.configureTestKeyPair(TestCardCryptoHelper.generateKeyPair())
+        val repository = RoomStudentRepository(database)
+        val student = Student(
+            id = "card-lifecycle-custom-id",
+            studentNumber = "A 12",
+            firstName = "Custom",
+            lastName = "Identifier",
+            gradeClass = "Senior 4",
+            academicYear = "2026/2027",
+            registrationStatus = "APPROVED"
+        )
+
+        assertTrue(repository.addStudent(student).isSuccess)
+        val result = repository.issueCard(student.id, "A 12", "Must reject student-number card IDs")
+        assertTrue("Caller-supplied identifiers must be rejected", result.isFailure)
+        assertTrue(repository.getCardsForStudent(student.id).isEmpty())
+    }
+
+    @Test
     fun unapprovedRegistrationCannotReceiveCard() = runBlocking {
         TestCardCryptoHelper.configureTestKeyPair(TestCardCryptoHelper.generateKeyPair())
         val repository = RoomStudentRepository(database)
