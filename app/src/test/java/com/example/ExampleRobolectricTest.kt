@@ -206,8 +206,11 @@ class ExampleRobolectricTest {
 
         val addResult = repository.addStudent(newStudent)
         assertTrue(addResult.isSuccess)
+        assertNull("Registration must not issue a card automatically", repository.getActiveCardForStudent(newStudent.id))
 
-        val card = repository.getActiveCardForStudent(newStudent.id)!!
+        val issued = repository.issueCard(newStudent.id, null, "Initial card")
+        assertTrue(issued.isSuccess)
+        val card = issued.getOrThrow()
 
         val scanResult = repository.verifyStudentByQr(card.qrPayload)
         assertTrue(scanResult is StudentScanResult.Success)
