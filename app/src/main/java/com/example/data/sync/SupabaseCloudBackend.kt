@@ -15,6 +15,7 @@ import com.example.model.FeeStatus
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.storage.storage
 import kotlinx.serialization.SerialName
@@ -27,6 +28,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
+import kotlinx.coroutines.CancellationException
 
 /**
  * Client-side mirror of the server-side student registry write boundary.
@@ -395,20 +397,36 @@ class SupabaseCloudBackend(
             throw SecurityException("Only meal staff can upload meal records.")
         }
         meals.map { meal ->
-            val row = MealRow.from(meal, schoolId)
-            val serverOutcome = client.postgrest.rpc(
-                "scholink_insert_meal_once",
-                buildJsonObject {
-                    put("p_row", Json.encodeToJsonElement(MealRow.serializer(), row))
+            try {
+                val row = MealRow.from(meal, schoolId)
+                val serverOutcome = client.postgrest.rpc(
+                    "scholink_insert_meal_once",
+                    buildJsonObject {
+                        put("p_row", Json.encodeToJsonElement(MealRow.serializer(), row))
+                    }
+                ).decodeAs<String>()
+                val status = when (serverOutcome.uppercase()) {
+                    "INSERTED" -> MealRecordSyncStatus.INSERTED
+                    "ALREADY_ACCEPTED" -> MealRecordSyncStatus.ALREADY_ACCEPTED
+                    "DUPLICATE_CONFLICT" -> MealRecordSyncStatus.DUPLICATE_CONFLICT
+                    else -> throw IllegalStateException("Unknown meal sync outcome from server: $serverOutcome")
                 }
-            ).decodeAs<String>()
-            val status = when (serverOutcome.uppercase()) {
-                "INSERTED" -> MealRecordSyncStatus.INSERTED
-                "ALREADY_ACCEPTED" -> MealRecordSyncStatus.ALREADY_ACCEPTED
-                "DUPLICATE_CONFLICT" -> MealRecordSyncStatus.DUPLICATE_CONFLICT
-                else -> throw IllegalStateException("Unknown meal sync outcome from server: $serverOutcome")
+                MealRecordSyncOutcome(meal.id, status)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (rejected: PostgrestRestException) {
+                MealRecordSyncOutcome(
+                    meal.id,
+                    MealRecordSyncStatus.REJECTED_BY_SERVER,
+                    rejected.message?.take(500) ?: "The server rejected this meal record"
+                )
+            } catch (retryable: Exception) {
+                MealRecordSyncOutcome(
+                    meal.id,
+                    MealRecordSyncStatus.RETRYABLE_FAILURE,
+                    retryable.message?.take(500) ?: "Temporary sync failure; this meal will be retried"
+                )
             }
-            MealRecordSyncOutcome(meal.id, status)
         }
     }
 
