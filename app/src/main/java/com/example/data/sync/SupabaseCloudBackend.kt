@@ -763,7 +763,7 @@ class SupabaseCloudBackend(
         @SerialName("timestamp_ms") val timestamp: Long
     ) {
         fun toEntity() = MealRecordEntity(id, studentId, studentNumber, studentName, gradeClass,
-            mealType, mealDate, timestamp, servingStation, status, notes, true)
+            mealType, mealDate, timestamp, servingStation, status, notes, true, false, "SYNCED", null)
         companion object {
             fun from(m: MealRecordEntity, school: String) = MealRow(
                 school, m.id, m.studentId, m.studentNumber, m.studentName, m.gradeClass,
