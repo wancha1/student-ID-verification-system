@@ -558,7 +558,9 @@ class MultiDepartmentScanningTest {
             assertTrue("Gate policy must remain pending ($feeStatus)", pending.isPolicyPending)
 
             val log = database.scanLogDao().getAllLogsFlow().first()
-                .last { it.studentId == dayScholarStudentId }
+                .filter { it.studentId == dayScholarStudentId }
+                .maxByOrNull { it.timestamp }
+                ?: throw AssertionError("Gate audit record missing for $feeStatus")
             assertEquals("POLICY_PENDING", log.decision)
             assertFalse(log.isApproved)
             assertEquals("Gate audit must not copy student fee status", null, log.feeStatus)
