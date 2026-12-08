@@ -519,42 +519,16 @@ class RoomStudentRepository(
         val studentWithTimestamp = student.copy(updatedAt = now)
         val entity = StudentEntity.fromDomain(studentWithTimestamp)
 
-        // A card is ACTIVE only when a trusted issuer has produced a valid V2 payload.
-        // Never persist an ACTIVE card with an empty/unsigned QR credential.
-        val firstCard = if (student.registrationStatus == "APPROVED" && CardCryptoManager.hasIssuerPrivateKey()) {
-            val cardId = CardCryptoManager.generateSecureRandomCardId()
-            val signedPayload = runCatching {
-                CardCryptoManager.signCardPayload(cardId, academicYear = student.academicYear)
-            }.getOrNull()?.takeIf { it.startsWith("LTC:V2:") }
-            signedPayload?.let {
-                Card(
-                    id = UUID.randomUUID().toString(),
-                    cardIdentifier = cardId,
-                    studentId = student.id,
-                    studentNumber = student.studentNumber,
-                    qrPayload = it,
-                    status = CardStatus.ACTIVE,
-                    issueDate = now,
-                    activationDate = now,
-                    reason = "Initial enrollment card issuance",
-                    updatedAt = now
-                )
-            }
-        } else {
-            null
-        }
-
+        // Student registration and credential issuance are separate operations.
+        // Saving a student must never silently create or activate an access card.
         try {
             database.withTransaction {
                 database.studentDao().insertOrUpdateStudent(entity)
                 database.studentProfileDao().insertOrUpdateProfile(StudentProfileEntity.fromStudent(studentWithTimestamp))
-                firstCard?.let { card ->
-                    database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(card))
-                }
-
                 testFailureInterceptor?.invoke("addStudent_afterLocalWrites")
 
-                // Durable offline tracking: Record student and initial card creation
+                // Durable offline tracking: Record only the student registration.
+                // A CARD outbox item is created only by the explicit Issue Card action.
                 database.pendingChangeDao().enqueueChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
@@ -564,17 +538,6 @@ class RoomStudentRepository(
                         createdAt = now
                     )
                 )
-                firstCard?.let { card ->
-                    database.pendingChangeDao().enqueueChange(
-                        PendingChangeEntity(
-                            changeId = UUID.randomUUID().toString(),
-                            entityType = SyncEntityType.CARD,
-                            recordId = card.id,
-                            operationType = SyncOperationType.CREATE,
-                            createdAt = now
-                        )
-                    )
-                }
             }
 
             syncManager.notifyLocalLogAdded()
