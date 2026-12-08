@@ -198,7 +198,7 @@ class RoleScannerRoutingTest {
         assertFalse(identity.isApproved)
         assertTrue(identity.isPolicyPending)
         assertTrue(identity.reason.contains("MANUAL_NAME_LOOKUP"))
-        assertTrue(identity.reason.contains("No gate movement authorization"))
+        assertTrue(identity.reason.contains("no gate movement authorization was issued", ignoreCase = true))
 
         val logs = withTimeout(5_000) {
             repository.scanLogsFlow.first { entries -> entries.any { it.reason.contains("MANUAL_NAME_LOOKUP") } }

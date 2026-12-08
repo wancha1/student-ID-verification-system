@@ -109,7 +109,8 @@ class ExampleRobolectricTest {
         assertEquals("Senior 4-A", verifiedStudent.gradeClass)
         assertTrue(verifiedStudent.isDayScholar)
         assertEquals(FeeStatus.CLEARED, verifiedStudent.feesStatus)
-        assertTrue("Fees cleared student must be approved for entry", scanResult.isApproved)
+        assertFalse("A valid identity must remain policy-pending until LTC approves gate policy", scanResult.isApproved)
+        assertTrue(scanResult.isPolicyPending)
     }
 
     @Test
@@ -135,9 +136,11 @@ class ExampleRobolectricTest {
         assertNotNull(activeCard)
         assertEquals(CardStatus.ACTIVE, activeCard!!.status)
 
-        // 1. Initial scan is approved with authentic V2 card
+        // 1. Initial scan verifies identity; it does not authorize gate movement.
         val scanResult1 = repository.verifyStudentByQr(activeCard.qrPayload)
-        assertTrue(scanResult1 is StudentScanResult.Success && scanResult1.isApproved)
+        assertTrue(scanResult1 is StudentScanResult.Success)
+        assertFalse((scanResult1 as StudentScanResult.Success).isApproved)
+        assertTrue(scanResult1.isPolicyPending)
 
         // 2. Report card lost
         val reportResult = repository.reportCardLost(student.id, activeCard.id, "Student lost wallet on campus")
@@ -155,9 +158,11 @@ class ExampleRobolectricTest {
         val newCard = replacementResult.getOrThrow()
         assertEquals(CardStatus.ACTIVE, newCard.status)
 
-        // 5. Scan succeeds with newly issued replacement card
+        // 5. Replacement card verifies identity, while movement remains policy-pending.
         val scanResult3 = repository.verifyStudentByQr(newCard.qrPayload)
-        assertTrue(scanResult3 is StudentScanResult.Success && scanResult3.isApproved)
+        assertTrue(scanResult3 is StudentScanResult.Success)
+        assertFalse((scanResult3 as StudentScanResult.Success).isApproved)
+        assertTrue(scanResult3.isPolicyPending)
 
         // 6. Old lost card remains inactive and cannot gain access
         val oldCardRescan = repository.verifyStudentByQr(activeCard.qrPayload)
@@ -165,7 +170,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun testFeeStatusUpdateImmediatelyAffectsApproval() = runBlocking {
+    fun testFeeStatusDoesNotAuthorizeGateMovement() = runBlocking {
         val studentNumber = "OAK-2026-0002"
         val initialStudent = repository.getStudentByStudentNumber(studentNumber)
         assertNotNull(initialStudent)
@@ -177,14 +182,18 @@ class ExampleRobolectricTest {
         val updateResult = repository.updateFeeStatus(initialStudent.id, FeeStatus.CLEARED)
         assertTrue(updateResult.isSuccess)
 
-        // Immediate scan by guard returns approved!
+        // Clearing fees changes the finance record, not the gate movement policy.
         val scanResult1 = repository.verifyStudentByQr(card.qrPayload)
-        assertTrue(scanResult1 is StudentScanResult.Success && scanResult1.isApproved)
+        assertTrue(scanResult1 is StudentScanResult.Success)
+        assertFalse((scanResult1 as StudentScanResult.Success).isApproved)
+        assertTrue(scanResult1.isPolicyPending)
 
-        // Admin sets fees back to outstanding
+        // Reinstating an outstanding balance must leave the gate decision unchanged.
         repository.updateFeeStatus(initialStudent.id, FeeStatus.OUTSTANDING, 480000.0)
         val scanResult2 = repository.verifyStudentByQr(card.qrPayload)
-        assertTrue(scanResult2 is StudentScanResult.Success && !scanResult2.isApproved)
+        assertTrue(scanResult2 is StudentScanResult.Success)
+        assertFalse((scanResult2 as StudentScanResult.Success).isApproved)
+        assertTrue(scanResult2.isPolicyPending)
     }
 
     @Test
@@ -216,7 +225,8 @@ class ExampleRobolectricTest {
         assertTrue(scanResult is StudentScanResult.Success)
         val retrieved = (scanResult as StudentScanResult.Success).student
         assertEquals("Lucas", retrieved.firstName)
-        assertTrue(scanResult.isApproved)
+        assertFalse("Issuing a card does not approve registration or gate movement", scanResult.isApproved)
+        assertTrue(scanResult.isPolicyPending)
 
         // Delete student
         val deleteResult = repository.deleteStudent(newStudent.id)
