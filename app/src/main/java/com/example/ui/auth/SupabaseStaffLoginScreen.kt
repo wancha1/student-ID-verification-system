@@ -102,17 +102,22 @@ fun SupabaseStaffLoginScreen(
         )
     }
 
-    val midnight = Color(0xFF071321)
-    val deepBlue = Color(0xFF102941)
+    // Keep the authentication experience brand-locked across system light/dark modes.
+    val midnight = Color(0xFF061321)
+    val deepBlue = Color(0xFF0D2942)
+    val glassBlue = Color(0xFF173A59)
+    val fieldBlue = Color(0xFF0A2238)
     val champagne = Color(0xFFE8C77A)
-    val mutedText = Color(0xFF627286)
+    val primaryText = Color(0xFFF7FAFF)
+    val secondaryText = Color(0xFFC2D0DE)
+    val mutedText = Color(0xFFA9BDCF)
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(midnight, deepBlue, Color(0xFF091522))
+                    colors = listOf(Color(0xFF061321), Color(0xFF102F4B), Color(0xFF071827))
                 )
             )
             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -190,10 +195,15 @@ fun SupabaseStaffLoginScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.78f)), RoundedCornerShape(28.dp)),
+                    .border(
+                        BorderStroke(1.dp, Color.White.copy(alpha = 0.34f)),
+                        RoundedCornerShape(28.dp)
+                    ),
                 shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFFCFDFE)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
+                colors = CardDefaults.cardColors(
+                    containerColor = glassBlue.copy(alpha = 0.84f)
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 18.dp)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(22.dp),
@@ -203,7 +213,7 @@ fun SupabaseStaffLoginScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 "STAFF PORTAL",
-                                color = Color(0xFF9A742D),
+                                color = champagne,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 2.sp
@@ -213,7 +223,7 @@ fun SupabaseStaffLoginScreen(
                                 "Welcome back",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF142236)
+                                color = primaryText
                             )
                             Text(
                                 "Sign in with your school-issued account.",
@@ -223,14 +233,14 @@ fun SupabaseStaffLoginScreen(
                         }
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFFE8F4EE),
+                            color = Color(0xFF1E5A4A).copy(alpha = 0.72f),
                             modifier = Modifier.size(42.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Lock,
                                     contentDescription = "Secure sign in",
-                                    tint = Color(0xFF23724C),
+                                    tint = Color(0xFF9DE3BE),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -251,17 +261,17 @@ fun SupabaseStaffLoginScreen(
                         ),
                         shape = RoundedCornerShape(15.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color(0xFF142236),
-                            unfocusedTextColor = Color(0xFF142236),
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White,
-                            focusedLabelColor = Color(0xFF8D6827),
-                            unfocusedLabelColor = Color(0xFF627286),
-                            focusedPlaceholderColor = Color(0xFF627286),
-                            unfocusedPlaceholderColor = Color(0xFF627286),
-                            focusedBorderColor = Color(0xFFB88B3B),
-                            unfocusedBorderColor = Color(0xFFB8C2CC),
-                            cursorColor = Color(0xFF8D6827)
+                            focusedTextColor = primaryText,
+                            unfocusedTextColor = primaryText,
+                            focusedContainerColor = fieldBlue.copy(alpha = 0.46f),
+                            unfocusedContainerColor = fieldBlue.copy(alpha = 0.34f),
+                            focusedLabelColor = champagne,
+                            unfocusedLabelColor = secondaryText,
+                            focusedPlaceholderColor = mutedText,
+                            unfocusedPlaceholderColor = mutedText,
+                            focusedBorderColor = champagne,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.30f),
+                            cursorColor = champagne
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -280,7 +290,7 @@ fun SupabaseStaffLoginScreen(
                                 Icon(
                                     imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                                     contentDescription = if (passwordVisible) "Hide password" else "Show password",
-                                    tint = Color(0xFF627286)
+                                    tint = secondaryText
                                 )
                             }
                         },
@@ -290,17 +300,17 @@ fun SupabaseStaffLoginScreen(
                         ),
                         shape = RoundedCornerShape(15.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color(0xFF142236),
-                            unfocusedTextColor = Color(0xFF142236),
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White,
-                            focusedLabelColor = Color(0xFF8D6827),
-                            unfocusedLabelColor = Color(0xFF627286),
-                            focusedPlaceholderColor = Color(0xFF627286),
-                            unfocusedPlaceholderColor = Color(0xFF627286),
-                            focusedBorderColor = Color(0xFFB88B3B),
-                            unfocusedBorderColor = Color(0xFFB8C2CC),
-                            cursorColor = Color(0xFF8D6827)
+                            focusedTextColor = primaryText,
+                            unfocusedTextColor = primaryText,
+                            focusedContainerColor = fieldBlue.copy(alpha = 0.46f),
+                            unfocusedContainerColor = fieldBlue.copy(alpha = 0.34f),
+                            focusedLabelColor = champagne,
+                            unfocusedLabelColor = secondaryText,
+                            focusedPlaceholderColor = mutedText,
+                            unfocusedPlaceholderColor = mutedText,
+                            focusedBorderColor = champagne,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.30f),
+                            cursorColor = champagne
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -311,7 +321,8 @@ fun SupabaseStaffLoginScreen(
                     ) {
                         TextButton(
                             onClick = { showRecoveryDialog = true },
-                            enabled = !isLoading
+                            enabled = !isLoading,
+                            colors = ButtonDefaults.textButtonColors(contentColor = champagne)
                         ) {
                             Text("Forgot password?")
                         }
@@ -319,13 +330,13 @@ fun SupabaseStaffLoginScreen(
 
                     if (errorMessage != null) {
                         Surface(
-                            color = Color(0xFFFFF0F0),
+                            color = Color(0xFF7F2632).copy(alpha = 0.88f),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, Color(0xFFF1C6C6))
+                            border = BorderStroke(1.dp, Color(0xFFFFB7BF).copy(alpha = 0.55f))
                         ) {
                             Text(
                                 text = errorMessage.orEmpty(),
-                                color = Color(0xFF9B2C2C),
+                                color = Color(0xFFFFE7EA),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(12.dp)
                             )
@@ -378,10 +389,10 @@ fun SupabaseStaffLoginScreen(
                         enabled = authenticator != null && !isLoading && email.isNotBlank() && password.isNotBlank(),
                         shape = RoundedCornerShape(15.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF102941),
-                            contentColor = Color.White,
-                            disabledContainerColor = Color(0xFFB8C2CC),
-                            disabledContentColor = Color.White
+                            containerColor = champagne,
+                            contentColor = midnight,
+                            disabledContainerColor = Color(0xFF718397),
+                            disabledContentColor = Color.White.copy(alpha = 0.88f)
                         ),
                         modifier = Modifier.fillMaxWidth().height(54.dp)
                     ) {
@@ -408,7 +419,7 @@ fun SupabaseStaffLoginScreen(
                         Spacer(Modifier.width(7.dp))
                         Text(
                             "Role permissions verified by LTC",
-                            color = mutedText,
+                            color = secondaryText,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
