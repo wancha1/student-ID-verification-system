@@ -150,6 +150,14 @@ class NetworkRecoverySyncTest {
                 "The student outbox item must no longer be pending",
                 database.pendingChangeDao().getPendingChanges().none { it.recordId == localStudent.id }
             )
+
+            val laterSync = repository.syncWithCloud()
+            assertTrue("A terminal rejection remains an operator-review item", laterSync.isFailure)
+            assertTrue(
+                "The server rejection reason must remain visible on later sync cycles",
+                repository.syncInfoFlow.first().errorMessage.orEmpty()
+                    .contains("Only completed meal servings can be synchronized")
+            )
         } finally {
             database.close()
         }
