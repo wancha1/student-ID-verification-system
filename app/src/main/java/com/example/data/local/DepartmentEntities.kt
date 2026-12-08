@@ -32,7 +32,9 @@ data class MealRecordEntity(
     val status: String,
     val notes: String = "",
     val isSyncedToCloud: Boolean = false,
-    @ColumnInfo(defaultValue = "0") val syncConflict: Boolean = false
+    @ColumnInfo(defaultValue = "0") val syncConflict: Boolean = false,
+    @ColumnInfo(defaultValue = "'PENDING'") val syncStatus: String = "PENDING",
+    val syncError: String? = null
 ) {
     fun toDomain(): MealRecord = MealRecord(
         id = id,
@@ -46,7 +48,9 @@ data class MealRecordEntity(
         serverName = serverName,
         status = try { MealServingStatus.valueOf(status) } catch (_: Exception) { MealServingStatus.SERVED },
         notes = notes,
-        syncConflict = syncConflict
+        syncConflict = syncConflict,
+        syncStatus = try { com.example.model.MealSyncState.valueOf(syncStatus) } catch (_: Exception) { com.example.model.MealSyncState.PENDING },
+        syncError = syncError
     )
 
     companion object {
@@ -63,7 +67,9 @@ data class MealRecordEntity(
             status = m.status.name,
             notes = m.notes,
             isSyncedToCloud = isSynced,
-            syncConflict = m.syncConflict
+            syncConflict = m.syncConflict,
+            syncStatus = m.syncStatus.name,
+            syncError = m.syncError
         )
     }
 }
