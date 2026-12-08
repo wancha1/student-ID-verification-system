@@ -23,14 +23,17 @@ interface MealRecordDao {
     @Query("SELECT * FROM meal_records WHERE mealDate = :mealDate ORDER BY timestamp DESC")
     fun observeByDate(mealDate: String): Flow<List<MealRecordEntity>>
 
-    @Query("SELECT * FROM meal_records WHERE isSyncedToCloud = 0 AND syncConflict = 0")
+    @Query("SELECT * FROM meal_records WHERE isSyncedToCloud = 0 AND syncStatus = 'PENDING'")
     suspend fun getUnsynced(): List<MealRecordEntity>
 
-    @Query("UPDATE meal_records SET isSyncedToCloud = 1, syncConflict = 0 WHERE id IN (:ids)")
+    @Query("UPDATE meal_records SET isSyncedToCloud = 1, syncConflict = 0, syncStatus = 'SYNCED', syncError = NULL WHERE id IN (:ids)")
     suspend fun markSynced(ids: List<String>)
 
-    @Query("UPDATE meal_records SET syncConflict = 1 WHERE id IN (:ids)")
-    suspend fun markSyncConflict(ids: List<String>)
+    @Query("UPDATE meal_records SET syncConflict = 1, syncStatus = 'DUPLICATE_CONFLICT', syncError = :reason WHERE id IN (:ids)")
+    suspend fun markSyncConflict(ids: List<String>, reason: String = "Another device already recorded this student's meal for that date")
+
+    @Query("UPDATE meal_records SET syncConflict = 1, syncStatus = 'REJECTED_BY_SERVER', syncError = :reason WHERE id = :id")
+    suspend fun markRejectedByServer(id: String, reason: String)
 
     @Query("SELECT COUNT(*) FROM meal_records WHERE syncConflict = 1")
     suspend fun getSyncConflictCount(): Int
