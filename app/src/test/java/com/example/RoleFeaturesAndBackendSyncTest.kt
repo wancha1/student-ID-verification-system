@@ -552,10 +552,21 @@ class RoleFeaturesAndBackendSyncTest {
 
             val saved = repository.addStudent(student)
             assertTrue("Student $studentNumber should save: ${saved.exceptionOrNull()?.message}", saved.isSuccess)
+            assertTrue(
+                "Registration for $studentNumber must not issue a card automatically",
+                repository.getCardsForStudent(student.id).isEmpty()
+            )
 
-            val issuedCard = requireNotNull(repository.getActiveCardForStudent(student.id)) {
-                "Approved student $studentNumber should receive a signed card while issuer is enrolled."
-            }
+            val issuance = repository.issueCard(
+                studentId = student.id,
+                customIdentifier = null,
+                reason = "Explicit issuance regression test"
+            )
+            assertTrue(
+                "Explicit issuance for $studentNumber should succeed: ${issuance.exceptionOrNull()?.message}",
+                issuance.isSuccess
+            )
+            val issuedCard = issuance.getOrThrow()
             assertTrue(
                 "Card ID must be random and canonical, never derived from student number: ${issuedCard.cardIdentifier}",
                 issuedCard.cardIdentifier.matches(Regex("^CRD-[0-9A-F]{32}$"))
