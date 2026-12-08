@@ -521,4 +521,49 @@ class MultiDepartmentScanningTest {
         )
         assertTrue(legacyResult is DepartmentVerificationResult.InvalidCredential)
     }
+
+    @Test
+    fun gatePolicyAndAuditAreIndependentOfStudentFeeStatus() = runBlocking {
+        val gateOfficer = AuthUser(
+            role = UserRole.GATE_STAFF,
+            name = "Officer James",
+            station = "Main Gate 1"
+        )
+        val original = database.studentDao().getStudentById(dayScholarStudentId)
+            ?: throw AssertionError("Day scholar fixture missing")
+
+        for ((feeStatus, outstandingAmount) in listOf(
+            FeeStatus.CLEARED to 0.0,
+            FeeStatus.OUTSTANDING to 480000.0
+        )) {
+            database.studentDao().insertOrUpdateStudent(
+                original.copy(
+                    feesStatus = feeStatus.name,
+                    outstandingAmount = outstandingAmount
+                )
+            )
+
+            val result = QrUnifiedVerifier.verifyAndProcessScan(
+                rawQrCode = dayScholarQrPayload,
+                department = ScanDepartment.GATE,
+                currentUser = gateOfficer,
+                database = database,
+                syncManager = syncManager,
+                gateDirection = GateDirection.ENTRY
+            )
+
+            assertTrue("A valid signed identity should be recognized for $feeStatus", result is DepartmentVerificationResult.Success)
+            val pending = result as DepartmentVerificationResult.Success
+            assertFalse("Fee status must not authorize gate movement ($feeStatus)", pending.isAllowed)
+            assertTrue("Gate policy must remain pending ($feeStatus)", pending.isPolicyPending)
+
+            val log = database.scanLogDao().getAllLogsFlow().first()
+                .last { it.studentId == dayScholarStudentId }
+            assertEquals("POLICY_PENDING", log.decision)
+            assertFalse(log.isApproved)
+            assertEquals("Gate audit must not copy student fee status", null, log.feeStatus)
+            assertTrue("Gate audit reason must not derive a decision from fees", !log.reason.contains("fee", ignoreCase = true))
+        }
+    }
+
 }
