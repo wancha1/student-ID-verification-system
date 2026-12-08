@@ -37,6 +37,12 @@ interface MealRecordDao {
 
     @Query("SELECT COUNT(*) FROM meal_records WHERE syncConflict = 1")
     suspend fun getSyncConflictCount(): Int
+
+    @Query("SELECT COUNT(*) FROM meal_records WHERE syncStatus = 'REJECTED_BY_SERVER'")
+    suspend fun getRejectedByServerCount(): Int
+
+    @Query("SELECT syncError FROM meal_records WHERE syncStatus = 'REJECTED_BY_SERVER' ORDER BY timestamp DESC LIMIT 1")
+    suspend fun getLatestServerRejectionReason(): String?
 }
 
 @Dao
