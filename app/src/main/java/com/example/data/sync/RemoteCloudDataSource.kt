@@ -16,11 +16,12 @@ import kotlinx.coroutines.sync.withLock
  * Remote cloud backend abstraction (e.g. Firebase Firestore or remote school cluster).
  * Enables offline-first architecture to push logs and pull latest updates when online.
  */
-enum class MealRecordSyncStatus { INSERTED, ALREADY_ACCEPTED, DUPLICATE_CONFLICT }
+enum class MealRecordSyncStatus { INSERTED, ALREADY_ACCEPTED, DUPLICATE_CONFLICT, REJECTED_BY_SERVER, RETRYABLE_FAILURE }
 
 data class MealRecordSyncOutcome(
     val recordId: String,
-    val status: MealRecordSyncStatus
+    val status: MealRecordSyncStatus,
+    val reason: String? = null
 )
 
 interface RemoteCloudDataSource {
@@ -157,7 +158,14 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
                     it.studentId == meal.studentId &&
                         it.mealType == meal.mealType &&
                         it.mealDate == meal.mealDate
-                } -> MealRecordSyncOutcome(meal.id, MealRecordSyncStatus.DUPLICATE_CONFLICT)
+                } -> MealRecordSyncOutcome(
+                    meal.id, MealRecordSyncStatus.DUPLICATE_CONFLICT,
+                    "Another device already recorded this student's meal for that date"
+                )
+                meal.status != "SERVED" -> MealRecordSyncOutcome(
+                    meal.id, MealRecordSyncStatus.REJECTED_BY_SERVER,
+                    "Only completed meal servings can be synchronized"
+                )
                 else -> {
                     remoteMealsList.add(meal.copy(isSyncedToCloud = true))
                     MealRecordSyncOutcome(meal.id, MealRecordSyncStatus.INSERTED)
