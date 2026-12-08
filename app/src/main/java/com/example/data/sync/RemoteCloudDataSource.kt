@@ -167,7 +167,7 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
                     "Only completed meal servings can be synchronized"
                 )
                 else -> {
-                    remoteMealsList.add(meal.copy(isSyncedToCloud = true))
+                    remoteMealsList.add(meal.copy(isSyncedToCloud = true, syncStatus = "SYNCED", syncError = null))
                     MealRecordSyncOutcome(meal.id, MealRecordSyncStatus.INSERTED)
                 }
             }
