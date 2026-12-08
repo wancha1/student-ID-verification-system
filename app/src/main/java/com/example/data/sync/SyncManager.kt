@@ -428,8 +428,11 @@ class SyncManager(
                         "${change.entityType} ${change.operationType} (${change.recordId}): ${change.lastError ?: "Remote write failed"}"
                     }
                     val mealConflictCount = database.mealRecordDao().getSyncConflictCount()
+                    val rejectedMealTotal = database.mealRecordDao().getRejectedByServerCount()
+                    val persistentRejectionReason = firstMealRejectionReason
+                        ?: database.mealRecordDao().getLatestServerRejectionReason()
                     val message = when {
-                        rejectedMealCount > 0 -> "$rejectedMealCount meal record(s) rejected by the server: ${firstMealRejectionReason.orEmpty()}"
+                        rejectedMealTotal > 0 -> "$rejectedMealTotal meal record(s) rejected by the server: ${persistentRejectionReason.orEmpty()}"
                         mealConflictCount > 0 -> "$mealConflictCount meal serving conflict(s): another device already recorded this student’s meal for that date. Review the flagged entries."
                         mealSyncWarning != null -> mealSyncWarning!!
                         else -> failureDetail ?: "$pendingAfter local change(s) remain unsynchronized; they will be retried."
