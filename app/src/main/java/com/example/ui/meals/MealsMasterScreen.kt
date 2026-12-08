@@ -543,8 +543,14 @@ private fun MealRecordRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (record.syncConflict) {
-                    Text(
+                when {
+                    record.syncStatus == com.example.model.MealSyncState.REJECTED_BY_SERVER -> Text(
+                        text = "REJECTED_BY_SERVER — ${record.syncError ?: "Server rejected this meal"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = RejectedRed,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    record.syncStatus == com.example.model.MealSyncState.DUPLICATE_CONFLICT || record.syncConflict -> Text(
                         text = "SYNC CONFLICT — another device recorded this meal",
                         style = MaterialTheme.typography.labelSmall,
                         color = RejectedRed,
