@@ -66,6 +66,7 @@ class SyncManager(
     private suspend fun calculatePendingCount(): Int {
         return database.scanLogDao().getUnsyncedLogsCount() +
                 database.mealRecordDao().getUnsynced().size +
+                database.mealRecordDao().getSyncConflictCount() +
                 database.attendanceRecordDao().getUnsynced().size +
                 database.examExceptionDao().getUnsynced().size +
                 database.pendingChangeDao().getPendingCount()
@@ -121,10 +122,19 @@ class SyncManager(
                 // 2. Upload unsynced meal records
                 val unsyncedMeals = database.mealRecordDao().getUnsynced()
                 if (unsyncedMeals.isNotEmpty()) {
-                    val mealResult = remoteCloudDataSource.pushMealRecords(unsyncedMeals)
-                    if (mealResult.isSuccess) {
-                        database.mealRecordDao().markSynced(unsyncedMeals.map { it.id })
-                        logsUploadedCount += unsyncedMeals.size
+                    val outcomes = remoteCloudDataSource.pushMealRecords(unsyncedMeals).getOrThrow()
+                    val acceptedIds = outcomes.filter {
+                        it.status != MealRecordSyncStatus.DUPLICATE_CONFLICT
+                    }.map { it.recordId }
+                    val conflictIds = outcomes.filter {
+                        it.status == MealRecordSyncStatus.DUPLICATE_CONFLICT
+                    }.map { it.recordId }
+                    if (acceptedIds.isNotEmpty()) {
+                        database.mealRecordDao().markSynced(acceptedIds)
+                        logsUploadedCount += acceptedIds.size
+                    }
+                    if (conflictIds.isNotEmpty()) {
+                        database.mealRecordDao().markSyncConflict(conflictIds)
                     }
                 }
 
@@ -391,8 +401,12 @@ class SyncManager(
                     val failureDetail = firstFailure?.let { change ->
                         "${change.entityType} ${change.operationType} (${change.recordId}): ${change.lastError ?: "Remote write failed"}"
                     }
-                    val message = failureDetail
-                        ?: "$pendingAfter local change(s) remain unsynchronized; they will be retried."
+                    val mealConflictCount = database.mealRecordDao().getSyncConflictCount()
+                    val message = if (mealConflictCount > 0) {
+                        "$mealConflictCount meal serving conflict(s): another device already recorded this student’s meal for that date. These records were not marked synced; review the flagged entries."
+                    } else {
+                        failureDetail ?: "$pendingAfter local change(s) remain unsynchronized; they will be retried."
+                    }
                     _syncInfo.value = _syncInfo.value.copy(
                         status = SyncStatus.SYNC_FAILED,
                         pendingLogsCount = pendingAfter,

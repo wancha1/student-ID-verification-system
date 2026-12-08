@@ -5,6 +5,7 @@ import com.example.BuildConfig
 import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.local.CardEntity
+import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.PendingChangeEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
@@ -70,6 +71,7 @@ class RoomStudentRepository(
     override val exeatPassesFlow: Flow<List<com.example.model.ExeatPass>> = _exeatPasses
 
     override val syncInfoFlow: Flow<SyncInfo> = syncManager.syncInfo
+    override val mealEligibilityFlow: Flow<List<MealEligibilityEntity>> = database.mealEligibilityDao().observeAll()
 
     val pendingChangesFlow: Flow<List<PendingChangeEntity>> = database.pendingChangeDao().getPendingChangesFlow()
     val pendingCountFlow: Flow<Int> = database.pendingChangeDao().getPendingCountFlow()
@@ -385,6 +387,31 @@ class RoomStudentRepository(
                 lastSyncTimestamp = lastSync
             )
         }
+    }
+
+    override suspend fun refreshMealEligibility(): Result<List<MealEligibilityEntity>> {
+        val result = remoteCloudDataSource.fetchMealEligibility()
+        result.onSuccess { rows ->
+            database.withTransaction {
+                database.mealEligibilityDao().clearAll()
+                if (rows.isNotEmpty()) database.mealEligibilityDao().upsertAll(rows)
+            }
+        }
+        return result
+    }
+
+    override suspend fun setMealEligibility(
+        studentIds: List<String>,
+        mealType: String,
+        eligible: Boolean,
+        effectiveFrom: String,
+        effectiveUntil: String?
+    ): Result<Unit> {
+        val result = remoteCloudDataSource.setMealEligibility(
+            studentIds, mealType, eligible, effectiveFrom, effectiveUntil
+        )
+        if (result.isSuccess) refreshMealEligibility()
+        return result
     }
 
     override suspend fun updateFeeStatus(

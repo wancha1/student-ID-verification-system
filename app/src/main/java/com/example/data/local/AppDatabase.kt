@@ -17,9 +17,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PendingChangeEntity::class,
         MealRecordEntity::class,
         AttendanceRecordEntity::class,
-        ExamExceptionEntity::class
+        ExamExceptionEntity::class,
+        MealEligibilityEntity::class
     ],
-    version = 8,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,6 +34,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun mealRecordDao(): MealRecordDao
     abstract fun attendanceRecordDao(): AttendanceRecordDao
     abstract fun examExceptionDao(): ExamExceptionDao
+    abstract fun mealEligibilityDao(): MealEligibilityDao
 
     companion object {
         @Volatile
@@ -174,6 +176,37 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Non-destructive migration adding the last server-confirmed meal entitlement snapshot. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `meal_entitlements` (
+                        `schoolId` TEXT NOT NULL,
+                        `studentId` TEXT NOT NULL,
+                        `mealType` TEXT NOT NULL,
+                        `isEligible` INTEGER NOT NULL,
+                        `effectiveFrom` TEXT NOT NULL,
+                        `effectiveUntil` TEXT,
+                        `updatedBy` TEXT NOT NULL,
+                        `updatedAt` TEXT NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`schoolId`, `studentId`, `mealType`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_entitlements_schoolId_studentId` ON `meal_entitlements` (`schoolId`, `studentId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_entitlements_schoolId_mealType` ON `meal_entitlements` (`schoolId`, `mealType`)")
+            }
+        }
+
+        /** Adds a persistent terminal state for meal records rejected as a different-device duplicate. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `syncConflict` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -181,7 +214,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "oakridge_student_access.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                     .build()
                 INSTANCE = instance
                 instance
@@ -193,7 +226,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java
             )
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .allowMainThreadQueries()
                 .build()
         }

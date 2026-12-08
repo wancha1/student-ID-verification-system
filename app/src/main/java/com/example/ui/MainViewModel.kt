@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.StudentRepository
+import com.example.data.local.MealEligibilityEntity
 import com.example.data.auth.SupabaseClientFactory
 import com.example.data.auth.SupabaseStaffAuthenticator
 import com.example.model.AuthUser
@@ -96,6 +97,9 @@ class MainViewModel(
                 if (staff != null && _currentUser.value == null) {
                     loginAs(staff.role, staff.displayName, staff.hasExplicitFinanceAccess)
                     syncInBackground()
+                    if (staff.role == UserRole.ADMINISTRATOR || staff.role == UserRole.MEAL_SERVING_STAFF) {
+                        refreshMealEligibility()
+                    }
                 }
             } catch (_: Exception) {
                 // Fail closed: network, configuration or membership errors never grant a role.
@@ -129,6 +133,9 @@ class MainViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Synchronization state & freshness
+    val mealEligibility: StateFlow<List<MealEligibilityEntity>> = repository.mealEligibilityFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val syncInfo: StateFlow<SyncInfo> = repository.syncInfoFlow
         .stateIn(
             viewModelScope,
@@ -649,6 +656,47 @@ class MainViewModel(
         return requirePermission(StaffPermission.MANAGE_FEES, actionName)
     }
 
+    fun refreshMealEligibility() {
+        val role = _currentUser.value?.role
+        if (role != UserRole.ADMINISTRATOR && role != UserRole.MEAL_SERVING_STAFF) {
+            _userFeedbackMessage.value = "Only Administrators and Meal Staff can view meal eligibility."
+            return
+        }
+        viewModelScope.launch {
+            val result = repository.refreshMealEligibility()
+            _userFeedbackMessage.value = if (result.isSuccess) {
+                "Meal eligibility refreshed from the school server."
+            } else {
+                "Could not refresh meal eligibility: ${result.exceptionOrNull()?.message ?: "connection error"}"
+            }
+        }
+    }
+
+    fun setMealEligibility(studentIds: List<String>, mealType: String, eligible: Boolean) {
+        if (_currentUser.value?.role != UserRole.ADMINISTRATOR) {
+            _userFeedbackMessage.value = "Only the Administrator can change meal eligibility."
+            return
+        }
+        if (studentIds.isEmpty()) {
+            _userFeedbackMessage.value = "Select at least one student."
+            return
+        }
+        if (mealType !in setOf("LUNCH", "DINNER")) {
+            _userFeedbackMessage.value = "V1 supports Lunch and Dinner only."
+            return
+        }
+        viewModelScope.launch {
+            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val result = repository.setMealEligibility(studentIds, mealType, eligible, today, null)
+            _userFeedbackMessage.value = if (result.isSuccess) {
+                val action = if (eligible) "granted" else "revoked"
+                "$action $mealType eligibility for ${studentIds.size} selected student(s)."
+            } else {
+                "Meal eligibility was not changed: ${result.exceptionOrNull()?.message ?: "server error"}"
+            }
+        }
+    }
+
     fun updateFeeStatus(studentId: String, newStatus: FeeStatus, outstandingAmount: Double = 0.0) {
         if (!requireFinanceRole("Modifying student fee status")) return
         viewModelScope.launch {
@@ -1050,11 +1098,22 @@ class MainViewModel(
             return
         }
 
-        // The shared verifier keeps production scans fail-closed. The school has not
-        // approved meal periods, eligibility, exceptions or a serving fallback yet.
+        // Refresh server-confirmed entitlement immediately before an online serving
+        // decision. Offline scans may use only a recent Room snapshot; the server still
+        // revalidates every queued meal record when synchronization resumes.
         if (repository.database != null && repository.syncManagerInstance != null) {
-            _selectedDepartment.value = ScanDepartment.MEALS
-            scanUnifiedQr(rawCode, context)
+            viewModelScope.launch {
+                if (syncInfo.value.isOnline) {
+                    val refreshed = repository.refreshMealEligibility()
+                    if (refreshed.isFailure) {
+                        // Discard stale authorization data; the shared verifier will fail closed.
+                        repository.database?.mealEligibilityDao()?.clearAll()
+                        _scanError.value = "Meal eligibility could not be refreshed. No serving can be authorized."
+                    }
+                }
+                _selectedDepartment.value = ScanDepartment.MEALS
+                scanUnifiedQr(rawCode, context)
+            }
             return
         }
 
