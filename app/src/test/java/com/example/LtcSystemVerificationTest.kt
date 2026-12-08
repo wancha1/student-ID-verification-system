@@ -617,7 +617,7 @@ class LtcSystemVerificationTest {
                 outstandingAmount = 0.0
             )
 
-            // 1. Verify atomic addStudent (student, profile, initial card, 2 pending changes)
+            // 1. Verify registration persists the student/profile only; no card is issued implicitly.
             val addResult = repo.addStudent(testStudent)
             assertTrue("addStudent must succeed", addResult.isSuccess)
 
@@ -629,15 +629,29 @@ class LtcSystemVerificationTest {
             assertNotNull("Student profile must be persisted", retrievedProfile)
             assertEquals(AccessStatus.APPROVED.name, retrievedProfile?.accessStatus)
 
-            val cards = database.cardDao().getCardsForStudent(studentId)
-            assertEquals("Exactly one initial active card must be issued", 1, cards.size)
-            val initialCard = cards.first()
-            assertEquals(CardStatus.ACTIVE.name, initialCard.status)
+            assertTrue(
+                "Registration must not create an ID card",
+                database.cardDao().getCardsForStudent(studentId).isEmpty()
+            )
+            val registrationChanges = database.pendingChangeDao().getPendingChanges()
+            assertEquals("Registration must enqueue only one STUDENT change", 1, registrationChanges.size)
+            assertTrue(registrationChanges.any {
+                it.entityType == SyncEntityType.STUDENT && it.recordId == studentId
+            })
+            assertFalse(registrationChanges.any { it.entityType == SyncEntityType.CARD })
+
+            // Card creation is a separate, explicit operation.
+            val initialCard = repo.issueCard(studentId, null, "Initial card").getOrThrow()
+            assertEquals(CardStatus.ACTIVE, initialCard.status)
+            assertEquals(1, database.cardDao().getCardsForStudent(studentId).size)
 
             val pendingChanges1 = database.pendingChangeDao().getPendingChanges()
-            assertEquals("Exactly 2 pending changes must be enqueued (STUDENT & CARD)", 2, pendingChanges1.size)
-            assertTrue(pendingChanges1.any { it.entityType == SyncEntityType.STUDENT && it.recordId == studentId })
-            assertTrue(pendingChanges1.any { it.entityType == SyncEntityType.CARD && it.recordId == initialCard.id })
+            assertEquals("Explicit issuance adds one CARD CREATE change", 2, pendingChanges1.size)
+            assertTrue(pendingChanges1.any {
+                it.entityType == SyncEntityType.CARD &&
+                    it.recordId == initialCard.id &&
+                    it.operationType == SyncOperationType.CREATE
+            })
 
             // 2. Verify atomic updateFeeStatus
             val updateFeeResult = repo.updateFeeStatus(studentId, FeeStatus.OUTSTANDING, 320000.0)
@@ -751,6 +765,18 @@ class LtcSystemVerificationTest {
             assertTrue("addStudent must succeed after clearing failure interceptor", successfulAddResult.isSuccess)
             assertNotNull("Student entity must now exist", database.studentDao().getStudentById(studentId))
             assertNotNull("Student profile must now exist", database.studentProfileDao().getProfileById(studentId))
+            assertTrue(
+                "Successful registration must not issue a card",
+                database.cardDao().getCardsForStudent(studentId).isEmpty()
+            )
+            assertEquals(
+                "Successful registration queues only the STUDENT create",
+                1,
+                database.pendingChangeDao().getPendingCount()
+            )
+
+            val explicitlyIssuedCard = repo.issueCard(studentId, null, "Initial card").getOrThrow()
+            assertEquals(CardStatus.ACTIVE, explicitlyIssuedCard.status)
             assertEquals(1, database.cardDao().getCardsForStudent(studentId).size)
             assertEquals(2, database.pendingChangeDao().getPendingCount())
 
