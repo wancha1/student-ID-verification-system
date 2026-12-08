@@ -786,7 +786,7 @@ class MainViewModel(
                     null
                 }
                 val cardNotice = if (activeCard == null) {
-                    " NO ID CARD HAS BEEN ISSUED. Complete issuer enrollment on an authorized leadership device, then use Issue ID Card before printing."
+                    " No ID card was issued. Complete issuer enrollment on an authorized leadership device, then select Issue ID Card in this student profile before printing."
                 } else {
                     " A signed V2 ID card has been issued and is ready for print verification."
                 }
