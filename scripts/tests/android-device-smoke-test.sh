@@ -19,7 +19,7 @@ case "$args" in
     echo "${FAKE_BOOT_COMPLETED:-1}"
     ;;
   *"getprop ro.build.version.sdk")
-    echo "${FAKE_ANDROID_SDK:-30}"
+    echo "${FAKE_ANDROID_SDK:-35}"
     ;;
   *"cmd package list packages")
     [[ "${FAKE_ADB_STATE:-device}" == "device" ]]

@@ -46,6 +46,7 @@ jobs:
           bash -n scripts/android-device-smoke.sh
           bash -n scripts/tests/android-device-smoke-test.sh
           bash scripts/tests/android-device-smoke-test.sh
+          grep -Fqx '          api-level: 35' .github/workflows/ci.yml
           grep -Fqx '          script: bash scripts/android-device-smoke.sh' .github/workflows/ci.yml
       - name: Generate ephemeral debug keystore
         run: |
@@ -142,7 +143,7 @@ jobs:
           # Hosted runners may not expose KVM; explicitly permit software emulation.
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 30
+          api-level: 35
           arch: x86_64
           emulator-boot-timeout: 900
           ram-size: 2048M

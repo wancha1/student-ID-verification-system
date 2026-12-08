@@ -14,7 +14,7 @@ for attempt in $(seq 1 "$ready_attempts"); do
   api_level="$(adb -s "$serial" shell getprop ro.build.version.sdk 2>/dev/null || true)"
 
   if [[ "$state" == "device" && "$boot_completed" == "1" && "$api_level" =~ ^[0-9]+$ ]] \
-    && (( api_level >= 30 )) \
+    && (( api_level >= 35 )) \
     && adb -s "$serial" shell cmd package list packages >/dev/null 2>&1 \
     && adb -s "$serial" shell cmd activity get-current-user >/dev/null 2>&1; then
     consecutive_ready=$((consecutive_ready + 1))
@@ -44,7 +44,7 @@ diagnose_emulator() {
 }
 
 if [[ "$consecutive_ready" -lt 6 ]]; then
-  echo "Android emulator did not remain online, fully booted, and API 30+ for six consecutive probes."
+  echo "Android emulator did not remain online, fully booted, and API 35+ for six consecutive probes."
   diagnose_emulator
   exit 1
 fi
