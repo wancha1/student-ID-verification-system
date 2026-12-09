@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,10 +95,19 @@ fun MealsMasterScreen(
     onExport: (format: ExportFormat) -> Unit,
     modifier: Modifier = Modifier,
     readOnly: Boolean = false,
-    selectedMealsTab: String = "SERVE"
+    selectedMealsTab: String = "SERVE",
+    canResolveRejectedMeals: Boolean = false,
+    onAcknowledgeRejectedMeal: (String) -> Unit = {},
+    onCorrectAndRequeueRejectedMeal: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> }
 ) {
     var showExportDialog by remember { mutableStateOf(false) }
     var historySearchQuery by remember { mutableStateOf("") }
+    var selectedRejectedMeal by remember { mutableStateOf<MealRecord?>(null) }
+    var showCorrectionDialog by remember { mutableStateOf(false) }
+    var correctedStudentNumber by remember { mutableStateOf("") }
+    var correctedMealType by remember { mutableStateOf("LUNCH") }
+    var correctedMealDate by remember { mutableStateOf("") }
+    var correctionNote by remember { mutableStateOf("") }
 
     val todayStr = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
     val todayRecords = remember(mealRecords, todayStr) {
@@ -313,7 +323,7 @@ fun MealsMasterScreen(
                 } else {
                     items(currentSessionRecords.take(8), key = { it.id }) { record ->
                         val student = allStudents.find { it.id == record.studentId }
-                        MealRecordRow(record = record, student = student)
+                        MealRecordRow(record = record, student = student, canResolveRejectedMeals = canResolveRejectedMeals, onReviewRejectedMeal = { selectedRejectedMeal = it })
                     }
                 }
             } else {
@@ -398,6 +408,54 @@ fun MealsMasterScreen(
                 onExport(format)
                 showExportDialog = false
             }
+        )
+    }
+
+    selectedRejectedMeal?.let { rejected ->
+        AlertDialog(
+            onDismissRequest = { selectedRejectedMeal = null },
+            title = { Text("Review rejected meal") },
+            text = { Text("Server reason: ${rejected.syncError ?: "No reason was provided."}\n\nAcknowledge and void this record, or correct its student, meal session and date before re-queueing it.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    correctedStudentNumber = rejected.studentNumber
+                    correctedMealType = rejected.mealType.name
+                    correctedMealDate = rejected.mealDate
+                    correctionNote = ""
+                    showCorrectionDialog = true
+                    selectedRejectedMeal = null
+                }) { Text("Correct & re-queue") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    onAcknowledgeRejectedMeal(rejected.id)
+                    selectedRejectedMeal = null
+                }) { Text("Acknowledge & void") }
+            }
+        )
+    }
+
+    if (showCorrectionDialog) {
+        AlertDialog(
+            onDismissRequest = { showCorrectionDialog = false },
+            title = { Text("Correct meal record") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = correctedStudentNumber, onValueChange = { correctedStudentNumber = it }, label = { Text("Correct student number") }, singleLine = true)
+                    OutlinedTextField(value = correctedMealType, onValueChange = { correctedMealType = it.trim().uppercase() }, label = { Text("Meal type: LUNCH or DINNER") }, singleLine = true)
+                    OutlinedTextField(value = correctedMealDate, onValueChange = { correctedMealDate = it }, label = { Text("Meal date (YYYY-MM-DD)") }, singleLine = true)
+                    OutlinedTextField(value = correctionNote, onValueChange = { correctionNote = it }, label = { Text("Correction reason") })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    selectedRejectedMeal?.let { rejected ->
+                        onCorrectAndRequeueRejectedMeal(rejected.id, correctedStudentNumber, correctedMealType, correctedMealDate, correctionNote)
+                    }
+                    showCorrectionDialog = false
+                }) { Text("Save & re-queue") }
+            },
+            dismissButton = { TextButton(onClick = { showCorrectionDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -489,6 +547,8 @@ private fun MealStatCard(
 private fun MealRecordRow(
     record: MealRecord,
     student: Student?,
+    canResolveRejectedMeals: Boolean = false,
+    onReviewRejectedMeal: (MealRecord) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val timeStr = remember(record.timestamp) {
@@ -544,11 +604,29 @@ private fun MealRecordRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 when {
-                    record.syncStatus == com.example.model.MealSyncState.REJECTED_BY_SERVER -> Text(
-                        text = "REJECTED_BY_SERVER — ${record.syncError ?: "Server rejected this meal"}",
+                    record.syncStatus == com.example.model.MealSyncState.REJECTED_BY_SERVER -> {
+                        Text(
+                            text = "Needs review: ${record.syncError ?: "The server rejected this meal."}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = RejectedRed,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (canResolveRejectedMeals) {
+                            OutlinedButton(onClick = { onReviewRejectedMeal(record) }, modifier = Modifier.testTag("button_review_rejected_meal_${record.id}")) {
+                                Text("Review")
+                            }
+                        }
+                    }
+                    record.needsAttention -> Text(
+                        text = "Needs attention: automatic retries stopped. ${record.syncError.orEmpty()}",
                         style = MaterialTheme.typography.labelSmall,
                         color = RejectedRed,
                         fontWeight = FontWeight.SemiBold
+                    )
+                    record.syncStatus == com.example.model.MealSyncState.VOIDED -> Text(
+                        text = "Voided after management review",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     record.syncStatus == com.example.model.MealSyncState.DUPLICATE_CONFLICT || record.syncConflict -> Text(
                         text = "SYNC CONFLICT — another device recorded this meal",
