@@ -24,7 +24,7 @@ interface MealRecordDao {
     fun observeByDate(mealDate: String): Flow<List<MealRecordEntity>>
 
     @Query("SELECT * FROM meal_records WHERE isSyncedToCloud = 0 AND syncStatus = 'PENDING' AND needsAttention = 0 AND (nextRetryAt IS NULL OR nextRetryAt <= :now) ORDER BY timestamp ASC")
-    suspend fun getDueForSync(now: Long = System.currentTimeMillis()): List<MealRecordEntity>
+    suspend fun getDueForSync(now: Long): List<MealRecordEntity>
 
     @Query("SELECT * FROM meal_records WHERE isSyncedToCloud = 0 AND syncStatus = 'PENDING'")
     suspend fun getUnsynced(): List<MealRecordEntity>
