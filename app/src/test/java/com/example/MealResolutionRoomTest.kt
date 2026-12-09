@@ -7,6 +7,8 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.MealRecordEntity
 import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.sync.MealRetryPolicy
+import com.example.data.sync.MealRecordSyncStatus
+import com.example.data.sync.classifyMealHttpStatus
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -53,24 +55,32 @@ class MealResolutionRoomTest {
     )
 
     @Test
-    fun retryableServerFailureRemainsPendingAndIsScheduledForLater() = runBlocking {
+    fun transientFiveHundredAndUnauthorizedFailuresRemainPending() = runBlocking {
+        assertEquals(MealRecordSyncStatus.RETRYABLE_FAILURE, classifyMealHttpStatus(503))
+        assertEquals(MealRecordSyncStatus.RETRYABLE_FAILURE, classifyMealHttpStatus(401))
         val now = System.currentTimeMillis()
-        db.mealRecordDao().insertOrUpdate(rejectedMeal().copy(syncStatus = "PENDING", syncConflict = false, syncError = null))
-
-        val schedule = MealRetryPolicy.next(0, now)
-        db.mealRecordDao().recordRetryFailure(
-            id = "meal-rejected-1",
-            retryCount = schedule.retryCount,
-            nextRetryAt = schedule.nextRetryAt,
-            needsAttention = schedule.needsAttention,
-            reason = "HTTP 503"
+        val rows = listOf(
+            rejectedMeal().copy(id = "meal-503", syncStatus = "PENDING", syncConflict = false, syncError = null),
+            rejectedMeal().copy(id = "meal-401", studentId = "student-401", syncStatus = "PENDING", syncConflict = false, syncError = null)
         )
+        db.mealRecordDao().insertAll(rows)
 
-        val pending = db.mealRecordDao().getUnsynced().single()
-        assertEquals("PENDING", pending.syncStatus)
-        assertEquals(1, pending.retryCount)
-        assertEquals(false, pending.needsAttention)
-        assertTrue(pending.nextRetryAt!! > now)
+        rows.forEach { row ->
+            val schedule = MealRetryPolicy.next(0, now)
+            db.mealRecordDao().recordRetryFailure(
+                id = row.id,
+                retryCount = schedule.retryCount,
+                nextRetryAt = schedule.nextRetryAt,
+                needsAttention = schedule.needsAttention,
+                reason = if (row.id == "meal-503") "HTTP 503" else "HTTP 401"
+            )
+        }
+
+        val pending = db.mealRecordDao().getUnsynced().associateBy { it.id }
+        assertEquals(2, pending.size)
+        assertEquals("PENDING", pending.getValue("meal-503").syncStatus)
+        assertEquals("PENDING", pending.getValue("meal-401").syncStatus)
+        assertTrue(pending.values.all { it.nextRetryAt!! > now && !it.needsAttention })
         assertTrue(db.mealRecordDao().getDueForSync(now).isEmpty())
     }
 
