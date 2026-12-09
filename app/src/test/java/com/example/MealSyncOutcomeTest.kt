@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.local.MealRecordEntity
 import com.example.data.sync.InMemoryCloudBackend
+import com.example.data.sync.MealRetryPolicy
 import com.example.data.sync.classifyMealHttpStatus
 import com.example.data.sync.parseMealServerOutcome
 import com.example.data.sync.MealRecordSyncStatus
@@ -23,6 +24,19 @@ class MealSyncOutcomeTest {
         serverName = "Test Station",
         status = "SERVED"
     )
+
+    @Test
+    fun mealRetryPolicyUsesExponentialBackoffAndStopsAtCap() {
+        val first = MealRetryPolicy.next(0, 1_000L)
+        val second = MealRetryPolicy.next(1, 1_000L)
+        val final = MealRetryPolicy.next(4, 1_000L)
+
+        assertEquals(31_000L, first.nextRetryAt)
+        assertEquals(61_000L, second.nextRetryAt)
+        assertEquals(5, final.retryCount)
+        assertEquals(null, final.nextRetryAt)
+        assertTrue(final.needsAttention)
+    }
 
     @Test
     fun transientServerErrorsAndUnauthorizedRemainRetryable() {
