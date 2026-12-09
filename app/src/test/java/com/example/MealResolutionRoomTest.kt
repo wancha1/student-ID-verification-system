@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppDatabase
 import com.example.data.local.MealRecordEntity
 import com.example.data.local.MealResolutionAuditEntity
+import com.example.data.sync.MealRetryPolicy
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -50,6 +51,28 @@ class MealResolutionRoomTest {
         syncStatus = "REJECTED_BY_SERVER",
         syncError = "Student not eligible for this meal"
     )
+
+    @Test
+    fun retryableServerFailureRemainsPendingAndIsScheduledForLater() = runBlocking {
+        val now = System.currentTimeMillis()
+        db.mealRecordDao().insertOrUpdate(rejectedMeal().copy(syncStatus = "PENDING", syncConflict = false, syncError = null))
+
+        val schedule = MealRetryPolicy.next(0, now)
+        db.mealRecordDao().recordRetryFailure(
+            id = "meal-rejected-1",
+            retryCount = schedule.retryCount,
+            nextRetryAt = schedule.nextRetryAt,
+            needsAttention = schedule.needsAttention,
+            reason = "HTTP 503"
+        )
+
+        val pending = db.mealRecordDao().getUnsynced().single()
+        assertEquals("PENDING", pending.syncStatus)
+        assertEquals(1, pending.retryCount)
+        assertEquals(false, pending.needsAttention)
+        assertTrue(pending.nextRetryAt!! > now)
+        assertTrue(db.mealRecordDao().getDueForSync(now).isEmpty())
+    }
 
     @Test
     fun acknowledgeVoidAndAuditArePersisted() = runBlocking {
