@@ -476,20 +476,12 @@ class SyncManager(
     }
 
     private suspend fun scheduleMealRetry(meal: com.example.data.local.MealRecordEntity, reason: String) {
-        val nextAttempt = meal.retryCount + 1
-        val maxAttempts = 5
-        val needsAttention = nextAttempt >= maxAttempts
-        val nextRetryAt = if (needsAttention) null else {
-            val baseDelayMs = 30_000L
-            val maxDelayMs = 6 * 60 * 60 * 1000L
-            val exponent = (nextAttempt - 1).coerceAtMost(10)
-            System.currentTimeMillis() + (baseDelayMs * (1L shl exponent)).coerceAtMost(maxDelayMs)
-        }
+        val schedule = MealRetryPolicy.next(meal.retryCount, System.currentTimeMillis())
         database.mealRecordDao().recordRetryFailure(
             id = meal.id,
-            retryCount = nextAttempt,
-            nextRetryAt = nextRetryAt,
-            needsAttention = needsAttention,
+            retryCount = schedule.retryCount,
+            nextRetryAt = schedule.nextRetryAt,
+            needsAttention = schedule.needsAttention,
             reason = reason.take(500)
         )
     }
