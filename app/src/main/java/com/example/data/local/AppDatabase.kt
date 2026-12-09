@@ -18,9 +18,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MealRecordEntity::class,
         AttendanceRecordEntity::class,
         ExamExceptionEntity::class,
-        MealEligibilityEntity::class
+        MealEligibilityEntity::class,
+        MealResolutionAuditEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -221,6 +222,29 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `syncError` TEXT")
                 db.execSQL("UPDATE `meal_records` SET `syncStatus` = 'SYNCED' WHERE `isSyncedToCloud` = 1 AND `syncConflict` = 0")
                 db.execSQL("UPDATE `meal_records` SET `syncStatus` = 'DUPLICATE_CONFLICT' WHERE `syncConflict` = 1")
+            }
+        }
+
+        /** Adds bounded retry scheduling and an append-only local meal-resolution audit. */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `retryCount` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `nextRetryAt` INTEGER")
+                db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `needsAttention` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `meal_resolution_audit` (
+                        `id` TEXT NOT NULL,
+                        `mealRecordId` TEXT NOT NULL,
+                        `action` TEXT NOT NULL,
+                        `actorName` TEXT NOT NULL,
+                        `actorRole` TEXT NOT NULL,
+                        `occurredAt` INTEGER NOT NULL,
+                        `correctionSummary` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_resolution_audit_mealRecordId` ON `meal_resolution_audit` (`mealRecordId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_resolution_audit_occurredAt` ON `meal_resolution_audit` (`occurredAt`)")
             }
         }
 
