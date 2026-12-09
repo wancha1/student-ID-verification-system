@@ -763,6 +763,11 @@ if (user.role == UserRole.ADMINISTRATOR) {
                             onOpenScanner = { },
                             onDismissScanOutcome = { },
                             onExport = { format -> viewModel.exportDataset("MEALS", format, context) },
+                            canResolveRejectedMeals = true,
+                            onAcknowledgeRejectedMeal = { viewModel.acknowledgeRejectedMeal(it) },
+                            onCorrectAndRequeueRejectedMeal = { id, studentNo, type, date, note ->
+                                viewModel.correctAndRequeueRejectedMeal(id, studentNo, type, date, note)
+                            },
                             readOnly = true,
                             selectedMealsTab = "HISTORY"
                         )
@@ -923,6 +928,11 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         onDismissScanOutcome = { viewModel.dismissMealOutcome() },
                                         onExport = { format ->
                                             viewModel.exportDataset("MEALS", format, context)
+                                        },
+                                        canResolveRejectedMeals = user.role == UserRole.ADMINISTRATOR,
+                                        onAcknowledgeRejectedMeal = { viewModel.acknowledgeRejectedMeal(it) },
+                                        onCorrectAndRequeueRejectedMeal = { id, studentNo, type, date, note ->
+                                            viewModel.correctAndRequeueRejectedMeal(id, studentNo, type, date, note)
                                         },
                                         selectedMealsTab = mealsTab
                                     )
