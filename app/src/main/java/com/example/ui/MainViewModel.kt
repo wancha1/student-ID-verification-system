@@ -1161,7 +1161,7 @@ class MainViewModel(
                             mealRecordId = mealId,
                             action = "ACKNOWLEDGED_VOID",
                             actorName = actor!!.name,
-                            actorRole = actor.role.name,
+                            actorRole = actor!!.role.name,
                             occurredAt = System.currentTimeMillis()
                         )
                     )
