@@ -97,7 +97,7 @@ abstract class MealV12Database : RoomDatabase() {
 @Config(sdk = [34])
 class MealRoomMigration11To12Test {
     @Test
-    fun existingMealRowsSurviveMigrationAndReceiveCorrectSyncState() = runBlocking {
+    fun existingMealRowsSurviveMigrationAndReceiveCorrectSyncState(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val file = File(context.cacheDir, "meal-v11-to-v12-test.db")
         if (file.exists()) file.delete()
