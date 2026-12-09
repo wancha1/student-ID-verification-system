@@ -752,7 +752,7 @@ if (user.role == UserRole.ADMINISTRATOR) {
                         )
                     } else if (showIssuerEnrollmentScreen) {
                         IssuerEnrollmentScreen(userRole = user.role)
-                    } else if (showMealsScreen && user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                    } else if (showMealsScreen && user.role in setOf(UserRole.HEAD_TEACHER_MANAGEMENT, UserRole.ADMINISTRATOR)) {
                         MealsMasterScreen(
                             user = user,
                             activeMealType = activeMealType,
@@ -929,7 +929,7 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         onExport = { format ->
                                             viewModel.exportDataset("MEALS", format, context)
                                         },
-                                        canResolveRejectedMeals = user.role == UserRole.ADMINISTRATOR,
+                                        canResolveRejectedMeals = false,
                                         onAcknowledgeRejectedMeal = { viewModel.acknowledgeRejectedMeal(it) },
                                         onCorrectAndRequeueRejectedMeal = { id, studentNo, type, date, note ->
                                             viewModel.correctAndRequeueRejectedMeal(id, studentNo, type, date, note)
