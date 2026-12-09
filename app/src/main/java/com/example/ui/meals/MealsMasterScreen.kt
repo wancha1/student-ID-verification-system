@@ -355,7 +355,7 @@ fun MealsMasterScreen(
                                 label = { Text("Reconciliation date (YYYY-MM-DD)") },
                                 singleLine = true
                             )
-                            val rejectedForDate = filteredRecords.filter {
+                            val rejectedForDate = mealRecords.filter {
                                 it.syncStatus == com.example.model.MealSyncState.REJECTED_BY_SERVER &&
                                     it.mealDate == rejectedReportDate
                             }
