@@ -103,6 +103,7 @@ fun MealsMasterScreen(
     var showExportDialog by remember { mutableStateOf(false) }
     var historySearchQuery by remember { mutableStateOf("") }
     var selectedRejectedMeal by remember { mutableStateOf<MealRecord?>(null) }
+    var correctionMealId by remember { mutableStateOf<String?>(null) }
     var showCorrectionDialog by remember { mutableStateOf(false) }
     var correctedStudentNumber by remember { mutableStateOf("") }
     var correctedMealType by remember { mutableStateOf("LUNCH") }
@@ -418,6 +419,7 @@ fun MealsMasterScreen(
             text = { Text("Server reason: ${rejected.syncError ?: "No reason was provided."}\n\nAcknowledge and void this record, or correct its student, meal session and date before re-queueing it.") },
             confirmButton = {
                 TextButton(onClick = {
+                    correctionMealId = rejected.id
                     correctedStudentNumber = rejected.studentNumber
                     correctedMealType = rejected.mealType.name
                     correctedMealDate = rejected.mealDate
@@ -449,8 +451,8 @@ fun MealsMasterScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    selectedRejectedMeal?.let { rejected ->
-                        onCorrectAndRequeueRejectedMeal(rejected.id, correctedStudentNumber, correctedMealType, correctedMealDate, correctionNote)
+                    correctionMealId?.let { mealId ->
+                        onCorrectAndRequeueRejectedMeal(mealId, correctedStudentNumber, correctedMealType, correctedMealDate, correctionNote)
                     }
                     showCorrectionDialog = false
                 }) { Text("Save & re-queue") }
