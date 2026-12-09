@@ -102,6 +102,7 @@ fun MealsMasterScreen(
 ) {
     var showExportDialog by remember { mutableStateOf(false) }
     var historySearchQuery by remember { mutableStateOf("") }
+    var rejectedReportDate by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
     var selectedRejectedMeal by remember { mutableStateOf<MealRecord?>(null) }
     var correctionMealId by remember { mutableStateOf<String?>(null) }
     var showCorrectionDialog by remember { mutableStateOf(false) }
@@ -341,6 +342,37 @@ fun MealsMasterScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
                     )
+                }
+
+                if (canResolveRejectedMeals) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Rejected meals report", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            OutlinedTextField(
+                                value = rejectedReportDate,
+                                onValueChange = { rejectedReportDate = it },
+                                modifier = Modifier.fillMaxWidth().testTag("input_rejected_meal_report_date"),
+                                label = { Text("Reconciliation date (YYYY-MM-DD)") },
+                                singleLine = true
+                            )
+                            val rejectedForDate = filteredRecords.filter {
+                                it.syncStatus == com.example.model.MealSyncState.REJECTED_BY_SERVER &&
+                                    it.mealDate == rejectedReportDate
+                            }
+                            Text(
+                                text = "${rejectedForDate.size} rejected meal record(s) for $rejectedReportDate",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            rejectedForDate.forEach { record ->
+                                Text(
+                                    text = "${record.studentNumber} • ${record.studentName} • ${record.mealType.label}: ${record.syncError.orEmpty()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = RejectedRed
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (filteredRecords.isEmpty()) {
