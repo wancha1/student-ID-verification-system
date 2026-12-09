@@ -36,6 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun attendanceRecordDao(): AttendanceRecordDao
     abstract fun examExceptionDao(): ExamExceptionDao
     abstract fun mealEligibilityDao(): MealEligibilityDao
+    abstract fun mealResolutionAuditDao(): MealResolutionAuditDao
 
     companion object {
         @Volatile
