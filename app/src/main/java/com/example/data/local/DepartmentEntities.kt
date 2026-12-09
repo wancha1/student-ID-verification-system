@@ -34,7 +34,10 @@ data class MealRecordEntity(
     val isSyncedToCloud: Boolean = false,
     @ColumnInfo(defaultValue = "0") val syncConflict: Boolean = false,
     @ColumnInfo(defaultValue = "'PENDING'") val syncStatus: String = "PENDING",
-    val syncError: String? = null
+    val syncError: String? = null,
+    @ColumnInfo(defaultValue = "0") val retryCount: Int = 0,
+    val nextRetryAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val needsAttention: Boolean = false
 ) {
     fun toDomain(): MealRecord = MealRecord(
         id = id,
