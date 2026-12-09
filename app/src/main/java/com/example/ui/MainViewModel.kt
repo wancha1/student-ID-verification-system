@@ -1141,8 +1141,8 @@ class MainViewModel(
         user?.role in setOf(UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
 
     fun acknowledgeRejectedMeal(mealId: String) {
-        val user = _currentUser.value
-        if (!canResolveRejectedMeals(user)) {
+        val actor = _currentUser.value
+        if (!canResolveRejectedMeals(actor)) {
             _userFeedbackMessage.value = "Only the Administrator or Head Teacher can resolve rejected meal records."
             return
         }
@@ -1160,8 +1160,8 @@ class MainViewModel(
                             id = UUID.randomUUID().toString(),
                             mealRecordId = mealId,
                             action = "ACKNOWLEDGED_VOID",
-                            actorName = user!!.name,
-                            actorRole = user.role.name,
+                            actorName = actor!!.name,
+                            actorRole = actor.role.name,
                             occurredAt = System.currentTimeMillis()
                         )
                     )
