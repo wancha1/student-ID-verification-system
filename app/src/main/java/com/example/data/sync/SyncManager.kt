@@ -439,10 +439,13 @@ class SyncManager(
                     }
                     val mealConflictCount = database.mealRecordDao().getSyncConflictCount()
                     val rejectedMealTotal = database.mealRecordDao().getRejectedByServerCount()
+                    val needsAttentionCount = database.mealRecordDao().getNeedsAttentionCount()
                     val persistentRejectionReason = firstMealRejectionReason
                         ?: database.mealRecordDao().getLatestServerRejectionReason()
+                    val needsAttentionReason = database.mealRecordDao().getLatestNeedsAttentionReason()
                     val message = when {
-                        rejectedMealTotal > 0 -> "$rejectedMealTotal meal record(s) rejected by the server: ${persistentRejectionReason.orEmpty()}"
+                        rejectedMealTotal > 0 -> "$rejectedMealTotal meal record(s) need management review: ${persistentRejectionReason.orEmpty()}"
+                        needsAttentionCount > 0 -> "$needsAttentionCount meal record(s) need attention. Automatic retries stopped: ${needsAttentionReason.orEmpty()}"
                         mealConflictCount > 0 -> "$mealConflictCount meal serving conflict(s): another device already recorded this student’s meal for that date. Review the flagged entries."
                         mealSyncWarning != null -> mealSyncWarning!!
                         else -> failureDetail ?: "$pendingAfter local change(s) remain unsynchronized; they will be retried."
