@@ -78,6 +78,20 @@ data class MealRecordEntity(
 }
 
 @Entity(
+    tableName = "meal_resolution_audit",
+    indices = [Index(value = ["mealRecordId"]), Index(value = ["occurredAt"])]
+)
+data class MealResolutionAuditEntity(
+    @PrimaryKey val id: String,
+    val mealRecordId: String,
+    val action: String,
+    val actorName: String,
+    val actorRole: String,
+    val occurredAt: Long,
+    val correctionSummary: String? = null
+)
+
+@Entity(
     tableName = "attendance_records",
     indices = [
         Index(value = ["studentId", "lessonDate", "sessionName"], unique = true),
