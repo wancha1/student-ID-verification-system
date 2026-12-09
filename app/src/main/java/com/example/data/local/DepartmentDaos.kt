@@ -44,7 +44,7 @@ interface MealRecordDao {
     @Query("UPDATE meal_records SET studentId = :studentId, studentNumber = :studentNumber, studentName = :studentName, gradeClass = :gradeClass, mealType = :mealType, mealDate = :mealDate, notes = :notes, syncStatus = 'PENDING', syncConflict = 0, isSyncedToCloud = 0, syncError = NULL, retryCount = 0, nextRetryAt = NULL, needsAttention = 0 WHERE id = :id AND syncStatus = 'REJECTED_BY_SERVER'")
     suspend fun correctAndRequeueRejectedMeal(id: String, studentId: String, studentNumber: String, studentName: String, gradeClass: String, mealType: String, mealDate: String, notes: String): Int
 
-    @Query("UPDATE meal_records SET isSyncedToCloud = 1, syncConflict = 0, syncStatus = 'SYNCED', syncError = NULL WHERE id IN (:ids)")
+    @Query("UPDATE meal_records SET isSyncedToCloud = 1, syncConflict = 0, syncStatus = 'SYNCED', syncError = NULL, retryCount = 0, nextRetryAt = NULL, needsAttention = 0 WHERE id IN (:ids)")
     suspend fun markSynced(ids: List<String>)
 
     @Query("UPDATE meal_records SET syncConflict = 1, syncStatus = 'DUPLICATE_CONFLICT', syncError = :reason WHERE id IN (:ids)")
@@ -58,6 +58,12 @@ interface MealRecordDao {
 
     @Query("SELECT COUNT(*) FROM meal_records WHERE syncStatus = 'REJECTED_BY_SERVER'")
     suspend fun getRejectedByServerCount(): Int
+
+    @Query("SELECT COUNT(*) FROM meal_records WHERE needsAttention = 1 AND syncStatus = 'PENDING'")
+    suspend fun getNeedsAttentionCount(): Int
+
+    @Query("SELECT syncError FROM meal_records WHERE needsAttention = 1 AND syncStatus = 'PENDING' ORDER BY timestamp DESC LIMIT 1")
+    suspend fun getLatestNeedsAttentionReason(): String?
 
     @Query("SELECT syncError FROM meal_records WHERE syncStatus = 'REJECTED_BY_SERVER' ORDER BY timestamp DESC LIMIT 1")
     suspend fun getLatestServerRejectionReason(): String?
