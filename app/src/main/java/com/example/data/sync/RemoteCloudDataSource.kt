@@ -18,6 +18,20 @@ import kotlinx.coroutines.sync.withLock
  */
 enum class MealRecordSyncStatus { INSERTED, ALREADY_ACCEPTED, DUPLICATE_CONFLICT, REJECTED_BY_SERVER, RETRYABLE_FAILURE }
 
+internal fun classifyMealHttpStatus(httpStatus: Int): MealRecordSyncStatus {
+    val definitiveRejection = httpStatus in 400..499 && httpStatus !in setOf(401, 408, 425, 429)
+    return if (definitiveRejection) MealRecordSyncStatus.REJECTED_BY_SERVER
+    else MealRecordSyncStatus.RETRYABLE_FAILURE
+}
+
+internal fun parseMealServerOutcome(serverOutcome: String): MealRecordSyncStatus =
+    when (serverOutcome.uppercase()) {
+        "INSERTED" -> MealRecordSyncStatus.INSERTED
+        "ALREADY_ACCEPTED" -> MealRecordSyncStatus.ALREADY_ACCEPTED
+        "DUPLICATE_CONFLICT" -> MealRecordSyncStatus.DUPLICATE_CONFLICT
+        else -> throw IllegalStateException("Unknown meal sync outcome from server: $serverOutcome")
+    }
+
 data class MealRecordSyncOutcome(
     val recordId: String,
     val status: MealRecordSyncStatus,
