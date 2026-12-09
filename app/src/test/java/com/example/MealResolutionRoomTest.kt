@@ -1,0 +1,101 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.AppDatabase
+import com.example.data.local.MealRecordEntity
+import com.example.data.local.MealResolutionAuditEntity
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MealResolutionRoomTest {
+    private lateinit var db: AppDatabase
+
+    @Before
+    fun setup() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun close() {
+        db.close()
+    }
+
+    private fun rejectedMeal() = MealRecordEntity(
+        id = "meal-rejected-1",
+        studentId = "student-old",
+        studentNumber = "LTC-OLD-001",
+        studentName = "Old Student",
+        gradeClass = "S1",
+        mealType = "LUNCH",
+        mealDate = "2026-12-08",
+        timestamp = 1_765_000_000_000L,
+        serverName = "Dining Hall",
+        status = "SERVED",
+        syncConflict = true,
+        syncStatus = "REJECTED_BY_SERVER",
+        syncError = "Student not eligible for this meal"
+    )
+
+    @Test
+    fun acknowledgeVoidAndAuditArePersisted() = runBlocking {
+        db.mealRecordDao().insertOrUpdate(rejectedMeal())
+
+        val changed = db.mealRecordDao().acknowledgeRejectedMeal("meal-rejected-1")
+        db.mealResolutionAuditDao().insert(
+            MealResolutionAuditEntity(
+                id = "audit-1",
+                mealRecordId = "meal-rejected-1",
+                action = "ACKNOWLEDGED_VOID",
+                actorName = "Synthetic Admin",
+                actorRole = "ADMINISTRATOR",
+                occurredAt = 1_765_000_100_000L
+            )
+        )
+
+        assertEquals(1, changed)
+        val row = db.mealRecordDao().findServing("student-old", "LUNCH", "2026-12-08")
+        assertEquals("VOIDED", row?.syncStatus)
+        assertTrue(row?.isSyncedToCloud == true)
+        val audit = db.mealResolutionAuditDao().getForMeal("meal-rejected-1").single()
+        assertEquals("Synthetic Admin", audit.actorName)
+        assertEquals("ACKNOWLEDGED_VOID", audit.action)
+    }
+
+    @Test
+    fun correctedMealCanBeRequeuedWithRetryStateReset() = runBlocking {
+        db.mealRecordDao().insertOrUpdate(rejectedMeal())
+
+        val changed = db.mealRecordDao().correctAndRequeueRejectedMeal(
+            id = "meal-rejected-1",
+            studentId = "student-correct",
+            studentNumber = "LTC-CORRECT-001",
+            studentName = "Correct Student",
+            gradeClass = "S2",
+            mealType = "DINNER",
+            mealDate = "2026-12-09",
+            notes = "Corrected against the roster"
+        )
+
+        assertEquals(1, changed)
+        val row = db.mealRecordDao().findServing("student-correct", "DINNER", "2026-12-09")
+        assertEquals("PENDING", row?.syncStatus)
+        assertEquals(0, row?.retryCount)
+        assertNull(row?.nextRetryAt)
+        assertEquals("Correct Student", row?.studentName)
+    }
+}
