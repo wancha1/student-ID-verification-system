@@ -1184,8 +1184,8 @@ class MainViewModel(
         correctedMealDate: String,
         correctionNote: String
     ) {
-        val user = _currentUser.value
-        if (!canResolveRejectedMeals(user)) {
+        val actor = _currentUser.value
+        if (!canResolveRejectedMeals(actor)) {
             _userFeedbackMessage.value = "Only the Administrator or Head Teacher can resolve rejected meal records."
             return
         }
@@ -1226,8 +1226,8 @@ class MainViewModel(
                             id = UUID.randomUUID().toString(),
                             mealRecordId = mealId,
                             action = "CORRECTED_AND_REQUEUED",
-                            actorName = user!!.name,
-                            actorRole = user.role.name,
+                            actorName = actor!!.name,
+                            actorRole = actor!!.role.name,
                             occurredAt = System.currentTimeMillis(),
                             correctionSummary = summary.take(500)
                         )
