@@ -785,7 +785,7 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         scanError = scanError,
                                         scanLogs = scanLogs,
                                         syncInfo = syncInfo,
-                                        onManualLookup = { viewModel.handleManualGateLookup(it, context) },
+                                        onManualLookup = { studentId, reason -> viewModel.handleManualGateLookup(studentId, reason, context) },
                                         onOpenScanner = { openScannerWithTrustStatus { viewModel.openScanner() } }, 
                                         onDismissScanResult = { viewModel.dismissScanResult() },
                                         onTriggerSync = { viewModel.triggerCloudSync() },
