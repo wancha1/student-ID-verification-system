@@ -592,7 +592,11 @@ class MainViewModel(
      * Manual fallback for a missing or unreadable QR badge.
      * A roster match identifies the student only; it never verifies a credential or authorizes movement.
      */
-    fun handleManualGateLookup(studentIdentifier: String, context: Context? = null) {
+    fun handleManualGateLookup(studentIdentifier: String, reason: String, context: Context? = null) {
+        if (reason !in setOf("FORGOT_CARD", "DAMAGED_CARD", "VISITOR", "OTHER")) {
+            _userFeedbackMessage.value = "Select a valid reason for manual gate lookup."
+            return
+        }
         if (!requirePermission(StaffPermission.VERIFY_GATE_ACCESS, "Manual gate identity lookup")) return
         viewModelScope.launch {
             val student = repository.getStudentById(studentIdentifier)
@@ -604,12 +608,12 @@ class MainViewModel(
 
             val offline = !syncInfo.value.isOnline
             val lastSync = syncInfo.value.lastSyncTimestamp
-            val reason = "MANUAL_NAME_LOOKUP: QR badge unavailable or unreadable. Student matched against the local roster by name/number. No QR credential was verified and no gate movement authorization was issued."
+            val auditReason = "MANUAL_NAME_LOOKUP; selected_reason=$reason. Student matched against the local roster by name/number. No QR credential was verified and no gate movement authorization was issued."
             val result = StudentScanResult.Success(
                 student = student,
                 card = null,
                 isApproved = false,
-                reason = reason,
+                reason = auditReason,
                 isOfflineData = offline,
                 lastSyncTimestamp = lastSync,
                 isPolicyPending = true
@@ -634,7 +638,7 @@ class MainViewModel(
                     cardStatus = null,
                     isDayScholar = student.isDayScholar,
                     isApproved = false,
-                    reason = reason,
+                    reason = auditReason,
                     isOfflineDecision = offline,
                     dataSyncTimestampAtScan = lastSync,
                     guardName = _currentUser.value?.name ?: "Security Guard",

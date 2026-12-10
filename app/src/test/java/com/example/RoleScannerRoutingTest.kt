@@ -187,7 +187,7 @@ class RoleScannerRoutingTest {
     @Test
     fun manualRosterLookupShowsIdentityAndWritesPolicyPendingAudit() = runBlocking {
         assertTrue(viewModel.authenticateAndLogin(context, UserRole.GATE_STAFF, "2222"))
-        viewModel.handleManualGateLookup(studentId, context)
+        viewModel.handleManualGateLookup(studentId, "FORGOT_CARD", context)
         val result = withTimeout(5_000) {
             viewModel.activeScanResult.first { it != null }
         }
@@ -198,6 +198,7 @@ class RoleScannerRoutingTest {
         assertFalse(identity.isApproved)
         assertTrue(identity.isPolicyPending)
         assertTrue(identity.reason.contains("MANUAL_NAME_LOOKUP"))
+        assertTrue(identity.reason.contains("selected_reason=FORGOT_CARD"))
         assertTrue(identity.reason.contains("no gate movement authorization was issued", ignoreCase = true))
 
         val logs = withTimeout(5_000) {
@@ -208,6 +209,14 @@ class RoleScannerRoutingTest {
         assertFalse(log.isApproved)
         assertEquals(null, log.cardIdentifier)
         assertEquals("MANUAL_LOOKUP", log.qrPayload)
+    }
+
+    @Test
+    fun manualRosterLookupRejectsMissingOrUnknownReason() = runBlocking {
+        assertTrue(viewModel.authenticateAndLogin(context, UserRole.GATE_STAFF, "2222"))
+        viewModel.handleManualGateLookup(studentId, "", context)
+        assertTrue(repository.scanLogsFlow.first().isEmpty())
+        assertTrue(viewModel.userFeedbackMessage.value?.contains("valid reason") == true)
     }
 
     @Test

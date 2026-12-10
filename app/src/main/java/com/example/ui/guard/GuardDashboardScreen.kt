@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SyncProblem
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -92,7 +93,7 @@ fun GuardDashboardScreen(
     scanError: String?,
     scanLogs: List<ScanLog>,
     syncInfo: SyncInfo,
-    onManualLookup: (String) -> Unit,
+    onManualLookup: (String, String) -> Unit,
     onOpenScanner: () -> Unit,
     onDismissScanResult: () -> Unit,
     onTriggerSync: () -> Unit,
@@ -102,6 +103,7 @@ fun GuardDashboardScreen(
 ) {
     val roleTheme = LocalRoleTheme.current
     var manualSearchQuery by remember { mutableStateOf("") }
+    var pendingManualLookupStudent by remember { mutableStateOf<Student?>(null) }
     val manualSearchResults = remember(students, manualSearchQuery) {
         val query = manualSearchQuery.trim()
         if (query.length < 2) emptyList()
@@ -125,6 +127,36 @@ fun GuardDashboardScreen(
                 .roleGlassBackground(roleTheme.primaryColor)
         )
         return
+    }
+
+    pendingManualLookupStudent?.let { student ->
+        AlertDialog(
+            onDismissRequest = { pendingManualLookupStudent = null },
+            title = { Text("Why is the student using manual lookup?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Student: ${student.fullName}")
+                    Text("Choose a reason before recording this identity-only lookup.", style = MaterialTheme.typography.bodySmall)
+                    listOf(
+                        "FORGOT_CARD" to "Forgot card",
+                        "DAMAGED_CARD" to "Damaged card",
+                        "VISITOR" to "Visitor",
+                        "OTHER" to "Other"
+                    ).forEach { (value, label) ->
+                        TextButton(
+                            onClick = {
+                                onManualLookup(student.id, value)
+                                pendingManualLookupStudent = null
+                                manualSearchQuery = ""
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("manual_lookup_reason_${value.lowercase()}")
+                        ) { Text(label) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { pendingManualLookupStudent = null }) { Text("Cancel") } }
+        )
     }
 
     Column(
@@ -266,8 +298,7 @@ fun GuardDashboardScreen(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable {
-                                                onManualLookup(student.id)
-                                                manualSearchQuery = ""
+                                                pendingManualLookupStudent = student
                                             }
                                             .padding(10.dp)
                                             .testTag("manual_gate_lookup_${student.id}"),
@@ -287,8 +318,7 @@ fun GuardDashboardScreen(
                                         }
                                         TextButton(
                                             onClick = {
-                                                onManualLookup(student.id)
-                                                manualSearchQuery = ""
+                                                pendingManualLookupStudent = student
                                             }
                                         ) {
                                             Text("Review")
