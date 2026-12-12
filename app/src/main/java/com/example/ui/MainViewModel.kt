@@ -1153,12 +1153,13 @@ class MainViewModel(
                 _userFeedbackMessage.value = "Could not record the resolution on the server. No local change was made: ${serverAudit.exceptionOrNull()?.message ?: "unknown error"}"
                 return@launch
             }
+            val serverEventId = serverAudit.getOrThrow()
             val changed = db.withTransaction {
                 val count = db.mealRecordDao().acknowledgeRejectedMeal(mealId)
                 if (count == 1) {
                     db.mealResolutionAuditDao().insert(
                         MealResolutionAuditEntity(
-                            id = UUID.randomUUID().toString(),
+                            id = serverEventId,
                             mealRecordId = mealId,
                             action = "ACKNOWLEDGED_VOID",
                             actorName = actor!!.name,
@@ -1256,6 +1257,7 @@ class MainViewModel(
                 _userFeedbackMessage.value = "Could not record the correction on the server. No local change was made: ${serverAudit.exceptionOrNull()?.message ?: "unknown error"}"
                 return@launch
             }
+            val serverEventId = serverAudit.getOrThrow()
             val changed = db.withTransaction {
                 val count = db.mealRecordDao().correctAndRequeueRejectedMeal(
                     id = mealId,
@@ -1271,7 +1273,7 @@ class MainViewModel(
                 if (count == 1) {
                     db.mealResolutionAuditDao().insert(
                         MealResolutionAuditEntity(
-                            id = UUID.randomUUID().toString(),
+                            id = serverEventId,
                             mealRecordId = mealId,
                             action = "CORRECTED_AND_REQUEUED",
                             actorName = actor!!.name,
