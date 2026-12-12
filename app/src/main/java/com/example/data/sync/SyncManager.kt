@@ -52,7 +52,7 @@ class SyncManager(
 
     suspend fun resolveRejectedMeal(
         originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String
-    ): Result<Unit> = withContext(ioDispatcher) {
+    ): Result<String> = withContext(ioDispatcher) {
         if (!_syncInfo.value.isOnline) {
             return@withContext Result.failure(IllegalStateException("Connect to the internet before resolving a rejected meal."))
         }
