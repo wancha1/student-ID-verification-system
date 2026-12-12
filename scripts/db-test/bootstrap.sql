@@ -37,7 +37,7 @@ LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = ''
 AS $$
   SELECT COALESCE(current_setting('test.staff_authorized', true) = 'true', false)
-     AND COALESCE(current_setting('test.staff_school_id', true) = p_school_id, false)
+     AND p_school_id = COALESCE(NULLIF(current_setting('test.staff_school_id', true), ''), 'ltc_school_01')
      AND (
        p_roles IS NULL
        OR COALESCE(current_setting('test.staff_role', true) = ANY(p_roles), false)
