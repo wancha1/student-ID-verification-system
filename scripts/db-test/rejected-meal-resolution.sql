@@ -223,7 +223,7 @@ BEGIN
   END;
   IF NOT rejected THEN RAISE EXCEPTION 'Meal Staff unexpectedly read leadership audit RPC'; END IF;
 END $;
-DO $$
+DO $
 DECLARE rejected boolean := false;
 BEGIN
   BEGIN
