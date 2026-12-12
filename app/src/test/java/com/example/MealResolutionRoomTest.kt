@@ -9,6 +9,9 @@ import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.sync.MealRetryPolicy
 import com.example.data.sync.MealRecordSyncStatus
 import com.example.data.sync.classifyMealHttpStatus
+import com.example.data.sync.InMemoryCloudBackend
+import com.example.data.sync.SyncManager
+import com.example.model.UserRole
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -153,4 +156,54 @@ class MealResolutionRoomTest {
         assertEquals("audit-correction-1", db.mealResolutionAuditDao().getForMeal("meal-rejected-1").single().id)
         assertEquals("audit-correction-1", db.mealResolutionAuditDao().getForMeal("meal-requeued-1").single().id)
     }
+    @Test
+    fun leadershipDevicesPullServerResolutionAuditIdempotently() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val server = InMemoryCloudBackend()
+        val serverEvent = MealResolutionAuditEntity(
+            id = "server-event-cross-device-001",
+            mealRecordId = "meal-rejected-cross-device",
+            action = "ACKNOWLEDGED_VOID",
+            actorName = "Synthetic Admin on Device A",
+            actorRole = "ADMINISTRATOR",
+            occurredAt = 1_765_000_300_000L,
+            correctionSummary = "Acknowledged after server rejection review",
+            rejectionReceiptId = "receipt-cross-device-001"
+        )
+        server.seedRemoteMealResolutionEvents(listOf(serverEvent))
+
+        val adminDevice = AppDatabase.createInMemory(context)
+        val headTeacherDevice = AppDatabase.createInMemory(context)
+        try {
+            val adminSync = SyncManager(adminDevice, server)
+            adminSync.initialize()
+            adminSync.setActiveRole(UserRole.ADMINISTRATOR)
+            assertTrue("Admin device must complete its remote pull", adminSync.syncNow().isSuccess)
+
+            val headTeacherSync = SyncManager(headTeacherDevice, server)
+            headTeacherSync.initialize()
+            headTeacherSync.setActiveRole(UserRole.HEAD_TEACHER_MANAGEMENT)
+            assertTrue("Head Teacher device must complete its remote pull", headTeacherSync.syncNow().isSuccess)
+
+            val adminCopy = adminDevice.mealResolutionAuditDao()
+                .getForMeal(serverEvent.mealRecordId).single()
+            val headTeacherCopy = headTeacherDevice.mealResolutionAuditDao()
+                .getForMeal(serverEvent.mealRecordId).single()
+            assertEquals(serverEvent.id, adminCopy.id)
+            assertEquals(serverEvent.id, headTeacherCopy.id)
+            assertEquals(serverEvent.actorName, headTeacherCopy.actorName)
+            assertEquals(serverEvent.rejectionReceiptId, headTeacherCopy.rejectionReceiptId)
+
+            assertTrue("Repeated sync must remain successful", headTeacherSync.syncNow().isSuccess)
+            assertEquals(
+                "Repeated pulls must upsert by stable server event ID, not duplicate the audit event",
+                1,
+                headTeacherDevice.mealResolutionAuditDao().getForMeal(serverEvent.mealRecordId).size
+            )
+        } finally {
+            adminDevice.close()
+            headTeacherDevice.close()
+        }
+    }
+
 }
