@@ -65,6 +65,7 @@ interface RemoteCloudDataSource {
     suspend fun fetchCardsUpdatedSince(timestamp: Long): Result<List<CardEntity>>
     suspend fun fetchGateLogsUpdatedSince(timestamp: Long): Result<List<ScanLogEntity>> = Result.success(emptyList())
     suspend fun fetchAllRemoteMealRecords(): Result<List<MealRecordEntity>>
+    suspend fun fetchMealResolutionEvents(): Result<List<com.example.data.local.MealResolutionAuditEntity>> = Result.success(emptyList())
     suspend fun fetchAllRemoteAttendanceRecords(): Result<List<AttendanceRecordEntity>>
     suspend fun fetchAllRemoteExamExceptions(): Result<List<ExamExceptionEntity>>
     suspend fun pushStudentChanges(students: List<StudentEntity>): Result<Unit>
