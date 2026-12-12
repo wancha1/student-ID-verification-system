@@ -149,7 +149,7 @@ class LtcSystemVerificationTest {
             // PURE_BARCODE bypasses finder-pattern detection and is not representative
             // of the production camera scanner.
             setHints(mapOf(
-                com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+                com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(com.google.zxing.BarcodeFormat.QR_CODE),
                 com.google.zxing.DecodeHintType.TRY_HARDER to true
             ))
         }
