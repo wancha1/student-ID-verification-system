@@ -34,7 +34,10 @@ data class MealRecordEntity(
     val isSyncedToCloud: Boolean = false,
     @ColumnInfo(defaultValue = "0") val syncConflict: Boolean = false,
     @ColumnInfo(defaultValue = "'PENDING'") val syncStatus: String = "PENDING",
-    val syncError: String? = null
+    val syncError: String? = null,
+    @ColumnInfo(defaultValue = "0") val retryCount: Int = 0,
+    val nextRetryAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val needsAttention: Boolean = false
 ) {
     fun toDomain(): MealRecord = MealRecord(
         id = id,
@@ -50,7 +53,10 @@ data class MealRecordEntity(
         notes = notes,
         syncConflict = syncConflict,
         syncStatus = try { com.example.model.MealSyncState.valueOf(syncStatus) } catch (_: Exception) { com.example.model.MealSyncState.PENDING },
-        syncError = syncError
+        syncError = syncError,
+        retryCount = retryCount,
+        nextRetryAt = nextRetryAt,
+        needsAttention = needsAttention
     )
 
     companion object {
@@ -69,10 +75,27 @@ data class MealRecordEntity(
             isSyncedToCloud = isSynced,
             syncConflict = m.syncConflict,
             syncStatus = if (isSynced) "SYNCED" else m.syncStatus.name,
-            syncError = if (isSynced) null else m.syncError
+            syncError = if (isSynced) null else m.syncError,
+            retryCount = m.retryCount,
+            nextRetryAt = m.nextRetryAt,
+            needsAttention = m.needsAttention
         )
     }
 }
+
+@Entity(
+    tableName = "meal_resolution_audit",
+    indices = [Index(value = ["mealRecordId"]), Index(value = ["occurredAt"])]
+)
+data class MealResolutionAuditEntity(
+    @PrimaryKey val id: String,
+    val mealRecordId: String,
+    val action: String,
+    val actorName: String,
+    val actorRole: String,
+    val occurredAt: Long,
+    val correctionSummary: String? = null
+)
 
 @Entity(
     tableName = "attendance_records",

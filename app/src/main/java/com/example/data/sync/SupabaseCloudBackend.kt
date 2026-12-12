@@ -405,25 +405,22 @@ class SupabaseCloudBackend(
                         put("p_row", Json.encodeToJsonElement(MealRow.serializer(), row))
                     }
                 ).decodeAs<String>()
-                val status = when (serverOutcome.uppercase()) {
-                    "INSERTED" -> MealRecordSyncStatus.INSERTED
-                    "ALREADY_ACCEPTED" -> MealRecordSyncStatus.ALREADY_ACCEPTED
-                    "DUPLICATE_CONFLICT" -> MealRecordSyncStatus.DUPLICATE_CONFLICT
-                    else -> throw IllegalStateException("Unknown meal sync outcome from server: $serverOutcome")
-                }
+                val status = parseMealServerOutcome(serverOutcome)
                 MealRecordSyncOutcome(meal.id, status)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (serverError: PostgrestRestException) {
                 val httpStatus = serverError.response.status.value
-                val definitiveRejection = httpStatus in 400..499 && httpStatus !in setOf(401, 408, 425, 429)
+                val outcome = classifyMealHttpStatus(httpStatus)
                 MealRecordSyncOutcome(
                     meal.id,
-                    if (definitiveRejection) MealRecordSyncStatus.REJECTED_BY_SERVER
-                    else MealRecordSyncStatus.RETRYABLE_FAILURE,
+                    outcome,
                     serverError.message?.take(500)
-                        ?: if (definitiveRejection) "The server rejected this meal record"
-                        else "Temporary server failure; this meal will be retried"
+                        ?: if (outcome == MealRecordSyncStatus.REJECTED_BY_SERVER) {
+                            "The server rejected this meal record (HTTP $httpStatus)"
+                        } else {
+                            "Temporary server failure (HTTP $httpStatus); this meal will be retried"
+                        }
                 )
             } catch (retryable: Exception) {
                 MealRecordSyncOutcome(

@@ -3,10 +3,12 @@ package com.example.ui
 import com.example.BuildConfig
 
 import android.content.Context
+import androidx.room.withTransaction
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.StudentRepository
 import com.example.data.local.MealEligibilityEntity
+import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.auth.SupabaseClientFactory
 import com.example.data.auth.SupabaseStaffAuthenticator
 import com.example.model.AuthUser
@@ -53,6 +55,7 @@ import com.example.util.SecurityManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1086,6 +1089,113 @@ class MainViewModel(
 
     fun dismissMealOutcome() {
         dismissMealScanOutcome()
+    }
+
+    private fun canResolveRejectedMeals(user: AuthUser?): Boolean =
+        user?.role in setOf(UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+
+    fun acknowledgeRejectedMeal(mealId: String) {
+        val actor = _currentUser.value
+        if (!canResolveRejectedMeals(actor)) {
+            _userFeedbackMessage.value = "Only the Administrator or Head Teacher can resolve rejected meal records."
+            return
+        }
+        val db = repository.database
+        if (db == null) {
+            _userFeedbackMessage.value = "Meal reconciliation is unavailable in this repository."
+            return
+        }
+        viewModelScope.launch {
+            val changed = db.withTransaction {
+                val count = db.mealRecordDao().acknowledgeRejectedMeal(mealId)
+                if (count == 1) {
+                    db.mealResolutionAuditDao().insert(
+                        MealResolutionAuditEntity(
+                            id = UUID.randomUUID().toString(),
+                            mealRecordId = mealId,
+                            action = "ACKNOWLEDGED_VOID",
+                            actorName = actor!!.name,
+                            actorRole = actor!!.role.name,
+                            occurredAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+                count
+            }
+            _userFeedbackMessage.value = if (changed == 1) {
+                "Rejected meal acknowledged and voided. The action was recorded."
+            } else {
+                "This meal is no longer awaiting rejected-meal review."
+            }
+            repository.syncManagerInstance?.notifyLocalLogAdded()
+        }
+    }
+
+    fun correctAndRequeueRejectedMeal(
+        mealId: String,
+        correctedStudentNumber: String,
+        correctedMealType: String,
+        correctedMealDate: String,
+        correctionNote: String
+    ) {
+        val actor = _currentUser.value
+        if (!canResolveRejectedMeals(actor)) {
+            _userFeedbackMessage.value = "Only the Administrator or Head Teacher can resolve rejected meal records."
+            return
+        }
+        val db = repository.database
+        if (db == null) {
+            _userFeedbackMessage.value = "Meal reconciliation is unavailable in this repository."
+            return
+        }
+        val date = correctedMealDate.trim()
+        if (!date.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) ||
+            correctedMealType !in setOf("LUNCH", "DINNER") ||
+            correctionNote.trim().length < 5
+        ) {
+            _userFeedbackMessage.value = "Enter a valid YYYY-MM-DD date, Lunch or Supper, and a correction note."
+            return
+        }
+        viewModelScope.launch {
+            val student = repository.getStudentByStudentNumber(correctedStudentNumber.trim().uppercase())
+            if (student == null) {
+                _userFeedbackMessage.value = "The corrected student number was not found in this device's roster."
+                return@launch
+            }
+            val summary = "Student=${student.studentNumber}; meal=$correctedMealType; date=$date; note=${correctionNote.trim()}"
+            val changed = db.withTransaction {
+                val count = db.mealRecordDao().correctAndRequeueRejectedMeal(
+                    id = mealId,
+                    studentId = student.id,
+                    studentNumber = student.studentNumber,
+                    studentName = student.fullName,
+                    gradeClass = student.gradeClass,
+                    mealType = correctedMealType,
+                    mealDate = date,
+                    notes = summary.take(500)
+                )
+                if (count == 1) {
+                    db.mealResolutionAuditDao().insert(
+                        MealResolutionAuditEntity(
+                            id = UUID.randomUUID().toString(),
+                            mealRecordId = mealId,
+                            action = "CORRECTED_AND_REQUEUED",
+                            actorName = actor!!.name,
+                            actorRole = actor!!.role.name,
+                            occurredAt = System.currentTimeMillis(),
+                            correctionSummary = summary.take(500)
+                        )
+                    )
+                }
+                count
+            }
+            _userFeedbackMessage.value = if (changed == 1) {
+                "Meal corrected and queued for server revalidation. The action was recorded."
+            } else {
+                "This meal is no longer awaiting rejected-meal review."
+            }
+            repository.syncManagerInstance?.notifyLocalLogAdded()
+        }
     }
 
     fun verifyAndServeMeal(rawCode: String, context: Context? = null) {

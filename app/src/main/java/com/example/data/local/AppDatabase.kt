@@ -18,9 +18,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MealRecordEntity::class,
         AttendanceRecordEntity::class,
         ExamExceptionEntity::class,
-        MealEligibilityEntity::class
+        MealEligibilityEntity::class,
+        MealResolutionAuditEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -35,6 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun attendanceRecordDao(): AttendanceRecordDao
     abstract fun examExceptionDao(): ExamExceptionDao
     abstract fun mealEligibilityDao(): MealEligibilityDao
+    abstract fun mealResolutionAuditDao(): MealResolutionAuditDao
 
     companion object {
         @Volatile
@@ -224,6 +226,29 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds bounded retry scheduling and an append-only local meal-resolution audit. */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `retryCount` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `nextRetryAt` INTEGER")
+                db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `needsAttention` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `meal_resolution_audit` (
+                        `id` TEXT NOT NULL,
+                        `mealRecordId` TEXT NOT NULL,
+                        `action` TEXT NOT NULL,
+                        `actorName` TEXT NOT NULL,
+                        `actorRole` TEXT NOT NULL,
+                        `occurredAt` INTEGER NOT NULL,
+                        `correctionSummary` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_resolution_audit_mealRecordId` ON `meal_resolution_audit` (`mealRecordId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_resolution_audit_occurredAt` ON `meal_resolution_audit` (`occurredAt`)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -231,7 +256,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "oakridge_student_access.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                     .build()
                 INSTANCE = instance
                 instance
@@ -243,7 +268,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java
             )
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                 .allowMainThreadQueries()
                 .build()
         }
