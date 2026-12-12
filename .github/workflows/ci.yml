@@ -301,11 +301,39 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205140000_scholink_preserve_unknown_scan_audit.sql
+      - name: Apply server-side rejected-meal resolution audit migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211090000_scholink_rejected_meal_resolution_audit.sql
+      - name: Apply server-side meal rejection receipt migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211120000_scholink_meal_server_rejection_receipts.sql
+      - name: Bind rejected-meal resolution to server receipt
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211130000_scholink_bind_resolution_to_rejection_receipt.sql
+      - name: Clarify server rejection receipt actor semantics
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211140000_scholink_receipt_actor_semantics.sql
 
       - name: Verify student registration approval security boundaries
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-approval.sql
+      - name: Verify concurrent receipt-aware meal submissions are serialized
+        env:
+          PGPASSWORD: postgres
+        run: bash scripts/db-test/meal-sync-concurrency.sh
+      - name: Verify rejected-meal resolution audit boundaries
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/rejected-meal-resolution.sql
+      - name: Verify server-side meal rejection receipt boundaries
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/meal-server-rejection-receipts.sql
 
 
   supabase-authenticated-role-tests:
