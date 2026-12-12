@@ -186,6 +186,26 @@ BEGIN
   IF NOT rejected THEN RAISE EXCEPTION 'NULL resolution action unexpectedly succeeded'; END IF;
 END $$;
 
+-- Leadership history RPC returns both immutable events and server-resolved actor metadata.
+DO $
+DECLARE v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count
+  FROM public.scholink_list_meal_resolution_events('ltc_school_01');
+  IF v_count <> 2 THEN
+    RAISE EXCEPTION 'Leadership audit RPC returned % events; expected 2', v_count;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.scholink_list_meal_resolution_events('ltc_school_01')
+    WHERE meal_record_id='synthetic-rejected-meal-001'
+      AND action='ACKNOWLEDGE_VOID'
+      AND actor_role IS NOT NULL
+      AND actor_name IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'Leadership audit RPC omitted actor identity';
+  END IF;
+END $;
+
 -- Leadership RPC must reject Meal Staff and cross-school requests.
 SELECT set_config('test.staff_role','MEAL_STAFF',false);
 DO $$
