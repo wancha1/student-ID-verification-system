@@ -8,6 +8,7 @@ import com.example.data.local.AttendanceRecordEntity
 import com.example.data.local.CardEntity
 import com.example.data.local.ExamExceptionEntity
 import com.example.data.local.MealRecordEntity
+import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
@@ -203,6 +204,57 @@ class SupabaseCloudBackend(
                 offset += PAGE_SIZE
             }
         }.map { it.toEntity() }
+    }
+
+    override suspend fun fetchMealResolutionEvents(): Result<List<MealResolutionAuditEntity>> = runCatching {
+        val role = activeRole()
+        if (role !in setOf("ADMIN", "HEAD_TEACHER")) {
+            throw SecurityException("Only school leadership can view rejected-meal resolution history.")
+        }
+        val events = buildList {
+            var offset = 0L
+            while (true) {
+                val page = client.from("meal_resolution_events").select {
+                    filter { eq("school_id", schoolId) }
+                    range(offset..(offset + PAGE_SIZE - 1))
+                }.decodeList<MealResolutionEventRow>()
+                addAll(page)
+                if (page.size < PAGE_SIZE) break
+                offset += PAGE_SIZE
+            }
+        }
+        val memberships = buildList {
+            var offset = 0L
+            while (true) {
+                val page = client.from("staff_memberships").select {
+                    filter {
+                        eq("school_id", schoolId)
+                        eq("is_active", true)
+                    }
+                    range(offset..(offset + PAGE_SIZE - 1))
+                }.decodeList<MembershipRow>()
+                addAll(page)
+                if (page.size < PAGE_SIZE) break
+                offset += PAGE_SIZE
+            }
+        }.associateBy { it.userId }
+
+        events.map { event ->
+            val actor = memberships[event.actorUserId]
+            val resolvedId = event.resolvedSnapshot?.get("id")?.let {
+                runCatching { it.jsonPrimitive.content }.getOrNull()
+            }
+            MealResolutionAuditEntity(
+                id = event.eventId,
+                mealRecordId = event.mealRecordId,
+                action = if (event.action == "ACKNOWLEDGE_VOID") "ACKNOWLEDGED_VOID" else event.action,
+                actorName = actor?.fullName?.takeIf { it.isNotBlank() } ?: "Authorised staff",
+                actorRole = actor?.role ?: "UNKNOWN",
+                occurredAt = java.time.Instant.parse(event.occurredAt).toEpochMilli(),
+                correctionSummary = event.reason,
+                resolvedMealRecordId = resolvedId
+            )
+        }
     }
 
     override suspend fun fetchAllRemoteMealRecords(): Result<List<MealRecordEntity>> = runCatching {
@@ -608,7 +660,19 @@ class SupabaseCloudBackend(
         @SerialName("user_id") val userId: String,
         val role: String,
         @SerialName("is_active") val isActive: Boolean,
-        @SerialName("has_finance_access") val hasFinanceAccess: Boolean = false
+        @SerialName("has_finance_access") val hasFinanceAccess: Boolean = false,
+        @SerialName("full_name") val fullName: String = ""
+    )
+
+    @Serializable
+    private data class MealResolutionEventRow(
+        @SerialName("event_id") val eventId: String,
+        @SerialName("meal_record_id") val mealRecordId: String,
+        val action: String,
+        val reason: String,
+        @SerialName("actor_user_id") val actorUserId: String,
+        @SerialName("occurred_at") val occurredAt: String,
+        @SerialName("resolved_snapshot") val resolvedSnapshot: kotlinx.serialization.json.JsonObject? = null
     )
 
     @Serializable
