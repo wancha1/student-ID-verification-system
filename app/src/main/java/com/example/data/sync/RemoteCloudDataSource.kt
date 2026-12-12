@@ -37,7 +37,7 @@ internal data class ParsedMealServerOutcome(
 )
 
 internal fun parseMealServerOutcome(serverOutcome: JsonObject): ParsedMealServerOutcome {
-    val statusText = serverOutcome["status"]?.jsonPrimitive?.contentOrNull
+    val statusText = serverOutcome["status"]?.jsonPrimitive?.contentOrNullOrNull
         ?: throw IllegalStateException("Meal sync response omitted status")
     val status = when (statusText.uppercase()) {
         "INSERTED" -> MealRecordSyncStatus.INSERTED
@@ -46,11 +46,11 @@ internal fun parseMealServerOutcome(serverOutcome: JsonObject): ParsedMealServer
         "REJECTED_BY_SERVER" -> MealRecordSyncStatus.REJECTED_BY_SERVER
         else -> throw IllegalStateException("Unknown meal sync outcome from server: $statusText")
     }
-    val receiptId = serverOutcome["receipt_id"]?.jsonPrimitive?.content
+    val receiptId = serverOutcome["receipt_id"]?.jsonPrimitive?.contentOrNull
     if (status == MealRecordSyncStatus.REJECTED_BY_SERVER && receiptId.isNullOrBlank()) {
         throw IllegalStateException("Server rejection omitted its durable receipt ID")
     }
-    return ParsedMealServerOutcome(status, receiptId, serverOutcome["reason"]?.jsonPrimitive?.content)
+    return ParsedMealServerOutcome(status, receiptId, serverOutcome["reason"]?.jsonPrimitive?.contentOrNull)
 }
 
 data class MealRecordSyncOutcome(
