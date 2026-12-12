@@ -180,6 +180,35 @@ check_rpc_boundaries() {
   check_rpc_role "$role" "$token" scholink_insert_meal_once "$meal_allowed" "$meal_payload"
 }
 
+check_meal_resolution_history_boundary() {
+  local role="$1" token="$2" allowed=false
+  local response="$tmp/$role-meal-resolution-history.json" code payload
+  case "$role" in
+    ADMIN|HEAD_TEACHER) allowed=true ;;
+  esac
+  meal_staff_step "$role" "RPC authorization: scholink_list_meal_resolution_events"
+  payload="$(jq -n --arg school "$TEST_SCHOOL_ID" '{p_school_id:$school}')"
+  code="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
+    -X POST "$api/rest/v1/rpc/scholink_list_meal_resolution_events" \
+    -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+    -H "Authorization: Bearer $token" \
+    -H 'Content-Type: application/json' \
+    --data "$payload")"
+  if [[ "$allowed" == "true" ]]; then
+    [[ "$code" == "200" ]] && jq -e 'type == "array"' "$response" >/dev/null || {
+      echo "::error::$role must be able to read leadership meal-resolution history (HTTP $code)."
+      echo "Response: $(diagnostic_body "$response")"
+      exit 1
+    }
+  else
+    [[ "$code" == "401" || "$code" == "403" ]] || {
+      echo "::error::$role must be denied leadership meal-resolution history (HTTP $code)."
+      echo "Response: $(diagnostic_body "$response")"
+      exit 1
+    }
+  fi
+}
+
 check_storage_boundary() {
   local role="$1" token="$2" code response="$tmp/$role-storage.json"
   local denied_path="${TEST_SCHOOL_ID}/ci-storage-denied-${role}-${GITHUB_RUN_ID:-local}/photo.jpg"
@@ -284,6 +313,7 @@ run_role() {
   check_membership "$role" "$token" "$uid" "$expected" "$expected_finance"
   check_role_data_boundaries "$expected" "$token"
   check_rpc_boundaries "$expected" "$token"
+  check_meal_resolution_history_boundary "$expected" "$token"
   check_finance_boundary "$expected" "$token"
   check_storage_boundary "$expected" "$token"
   echo "PASS: $expected real Auth token, active staging membership, cross-school denial and finance boundary"
