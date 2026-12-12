@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.MealResolutionAuditEntity
 import com.example.model.AuthUser
 import com.example.model.MealRecord
 import com.example.model.MealType
@@ -87,6 +88,7 @@ fun MealsMasterScreen(
     user: AuthUser,
     activeMealType: MealType,
     mealRecords: List<MealRecord>,
+    mealResolutionAudits: List<MealResolutionAuditEntity> = emptyList(),
     mealScanOutcome: MealVerificationResult?,
     allStudents: List<Student>,
     onSelectMealType: (MealType) -> Unit,
@@ -359,8 +361,13 @@ fun MealsMasterScreen(
                                 it.syncStatus == com.example.model.MealSyncState.REJECTED_BY_SERVER &&
                                     it.mealDate == rejectedReportDate
                             }
+                            val resolutionDateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+                            val resolutionTimeFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US) }
+                            val resolutionsForDate = mealResolutionAudits.filter {
+                                resolutionDateFormat.format(Date(it.occurredAt)) == rejectedReportDate
+                            }
                             Text(
-                                text = "${rejectedForDate.size} rejected meal record(s) for $rejectedReportDate",
+                                text = "${rejectedForDate.size} unresolved rejected meal(s) for $rejectedReportDate",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -370,6 +377,28 @@ fun MealsMasterScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = RejectedRed
                                 )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "${resolutionsForDate.size} resolution action(s) recorded on $rejectedReportDate",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            resolutionsForDate.forEach { event ->
+                                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                    Text(
+                                        text = "${event.action.replace('_', ' ')} • ${event.actorName} (${event.actorRole})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "${resolutionTimeFormat.format(Date(event.occurredAt))} • Original record: ${event.mealRecordId}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    event.correctionSummary?.takeIf { it.isNotBlank() }?.let { summary ->
+                                        Text(text = "Correction: $summary", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
                             }
                         }
                     }
