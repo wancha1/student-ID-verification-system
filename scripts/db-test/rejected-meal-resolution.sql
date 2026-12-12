@@ -173,7 +173,6 @@ BEGIN
 END $$;
 
 SELECT set_config('test.staff_role','ADMIN',false);
-SELECT set_config('test.staff_school_id','another_school',false);
 DO $$
 DECLARE rejected boolean := false;
 BEGIN
