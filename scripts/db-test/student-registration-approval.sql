@@ -6,6 +6,7 @@ RESET ROLE;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
 SELECT set_config('test.staff_authorized','true',false);
 SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+SELECT set_config('test.staff_school_id','ltc_school_01',false);
 
 -- Replace the production membership lookup only inside this isolated database
 -- test with the bootstrap's explicit synthetic actor claims. The separate
@@ -16,6 +17,7 @@ LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = ''
 AS $function$
   SELECT COALESCE(current_setting('test.staff_authorized', true) = 'true', false)
+     AND p_school_id = COALESCE(NULLIF(current_setting('test.staff_school_id', true), ''), 'ltc_school_01')
      AND (p_roles IS NULL OR COALESCE(current_setting('test.staff_role', true) = ANY(p_roles), false))
 $function$;
 
@@ -137,6 +139,7 @@ END $$;
 -- Another Head Teacher submission, then Admin rejection with a valid reason.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
 SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+SELECT set_config('test.staff_school_id','ltc_school_01',false);
 INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
 VALUES ('reg-rejected','ltc_school_01','SYN-REG-003','Synthetic Rejected','Senior 1-A',false);
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);

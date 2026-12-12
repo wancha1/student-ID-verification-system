@@ -2,6 +2,7 @@ package com.example.data.sync
 
 import com.example.data.local.AppDatabase
 import com.example.data.local.PendingChangeEntity
+import com.example.data.local.MealRecordEntity
 import com.example.data.local.SyncEntityType
 import com.example.data.local.SyncOperationType
 import com.example.data.local.StudentProfileEntity
@@ -46,6 +47,15 @@ class SyncManager(
     fun setActiveRole(role: UserRole?, hasFinanceAccess: Boolean = false) {
         activeRole = role
         activeHasFinanceAccess = (role == UserRole.ADMINISTRATOR && hasFinanceAccess)
+    }
+
+    suspend fun resolveRejectedMeal(
+        originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String
+    ): Result<Unit> = withContext(ioDispatcher) {
+        if (!_syncInfo.value.isOnline) {
+            return@withContext Result.failure(IllegalStateException("Connect to the internet before resolving a rejected meal."))
+        }
+        remoteCloudDataSource.resolveRejectedMeal(originalMeal, resolvedMeal, action, reason, requestId, receiptId)
     }
 
     suspend fun initialize() = withContext(ioDispatcher) {
@@ -125,7 +135,7 @@ class SyncManager(
                 var mealSyncWarning: String? = null
                 var rejectedMealCount = 0
                 var firstMealRejectionReason: String? = null
-                val unsyncedMeals = database.mealRecordDao().getUnsynced()
+                val unsyncedMeals = database.mealRecordDao().getDueForSync(System.currentTimeMillis())
                 if (unsyncedMeals.isNotEmpty()) {
                     val mealUpload = remoteCloudDataSource.pushMealRecords(unsyncedMeals)
                     if (mealUpload.isSuccess) {
@@ -144,18 +154,28 @@ class SyncManager(
                                 }
                                 MealRecordSyncStatus.REJECTED_BY_SERVER -> {
                                     val reason = outcome.reason ?: "The server rejected this meal record"
-                                    database.mealRecordDao().markRejectedByServer(outcome.recordId, reason)
+                                    database.mealRecordDao().markRejectedByServer(outcome.recordId, reason, outcome.receiptId ?: throw IllegalStateException("Server rejection omitted receipt ID"))
                                     rejectedMealCount++
                                     if (firstMealRejectionReason == null) firstMealRejectionReason = reason
                                 }
                                 MealRecordSyncStatus.RETRYABLE_FAILURE -> {
+                                    val source = unsyncedMeals.firstOrNull { it.id == outcome.recordId }
+                                    if (source != null) scheduleMealRetry(source, outcome.reason ?: "Temporary or unknown server outcome")
                                     if (mealSyncWarning == null) mealSyncWarning = outcome.reason
                                 }
                             }
                         }
+                        val returnedIds = mealUpload.getOrThrow().map { it.recordId }.toSet()
+                        val omittedOutcomes = unsyncedMeals.filter { it.id !in returnedIds }
+                        omittedOutcomes.forEach { scheduleMealRetry(it, "The server returned no outcome for this meal; it needs another attempt.") }
+                        if (omittedOutcomes.isNotEmpty() && mealSyncWarning == null) {
+                            mealSyncWarning = "Some meal uploads had no server outcome and remain pending."
+                        }
                     } else {
-                        mealSyncWarning = mealUpload.exceptionOrNull()?.localizedMessage
+                        val reason = mealUpload.exceptionOrNull()?.localizedMessage
                             ?: "Meal upload failed temporarily; records will be retried"
+                        unsyncedMeals.forEach { scheduleMealRetry(it, reason) }
+                        mealSyncWarning = reason
                     }
                 }
 
@@ -429,10 +449,13 @@ class SyncManager(
                     }
                     val mealConflictCount = database.mealRecordDao().getSyncConflictCount()
                     val rejectedMealTotal = database.mealRecordDao().getRejectedByServerCount()
+                    val needsAttentionCount = database.mealRecordDao().getNeedsAttentionCount()
                     val persistentRejectionReason = firstMealRejectionReason
                         ?: database.mealRecordDao().getLatestServerRejectionReason()
+                    val needsAttentionReason = database.mealRecordDao().getLatestNeedsAttentionReason()
                     val message = when {
-                        rejectedMealTotal > 0 -> "$rejectedMealTotal meal record(s) rejected by the server: ${persistentRejectionReason.orEmpty()}"
+                        rejectedMealTotal > 0 -> "$rejectedMealTotal meal record(s) need management review: ${persistentRejectionReason.orEmpty()}"
+                        needsAttentionCount > 0 -> "$needsAttentionCount meal record(s) need attention. Automatic retries stopped: ${needsAttentionReason.orEmpty()}"
                         mealConflictCount > 0 -> "$mealConflictCount meal serving conflict(s): another device already recorded this student’s meal for that date. Review the flagged entries."
                         mealSyncWarning != null -> mealSyncWarning!!
                         else -> failureDetail ?: "$pendingAfter local change(s) remain unsynchronized; they will be retried."
@@ -460,6 +483,17 @@ class SyncManager(
                 Result.failure(e)
             }
         }
+    }
+
+    private suspend fun scheduleMealRetry(meal: com.example.data.local.MealRecordEntity, reason: String) {
+        val schedule = MealRetryPolicy.next(meal.retryCount, System.currentTimeMillis())
+        database.mealRecordDao().recordRetryFailure(
+            id = meal.id,
+            retryCount = schedule.retryCount,
+            nextRetryAt = schedule.nextRetryAt,
+            needsAttention = schedule.needsAttention,
+            reason = reason.take(500)
+        )
     }
 
     private suspend fun dispatchPendingChange(change: PendingChangeEntity): Result<Unit> {

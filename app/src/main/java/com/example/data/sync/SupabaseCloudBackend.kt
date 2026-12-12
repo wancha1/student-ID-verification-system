@@ -400,30 +400,27 @@ class SupabaseCloudBackend(
             try {
                 val row = MealRow.from(meal, schoolId)
                 val serverOutcome = client.postgrest.rpc(
-                    "scholink_insert_meal_once",
+                    "scholink_insert_meal_with_receipt",
                     buildJsonObject {
                         put("p_row", Json.encodeToJsonElement(MealRow.serializer(), row))
                     }
-                ).decodeAs<String>()
-                val status = when (serverOutcome.uppercase()) {
-                    "INSERTED" -> MealRecordSyncStatus.INSERTED
-                    "ALREADY_ACCEPTED" -> MealRecordSyncStatus.ALREADY_ACCEPTED
-                    "DUPLICATE_CONFLICT" -> MealRecordSyncStatus.DUPLICATE_CONFLICT
-                    else -> throw IllegalStateException("Unknown meal sync outcome from server: $serverOutcome")
-                }
-                MealRecordSyncOutcome(meal.id, status)
+                ).decodeAs<kotlinx.serialization.json.JsonObject>()
+                val parsed = parseMealServerOutcome(serverOutcome)
+                MealRecordSyncOutcome(meal.id, parsed.status, parsed.reason, parsed.receiptId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (serverError: PostgrestRestException) {
                 val httpStatus = serverError.response.status.value
-                val definitiveRejection = httpStatus in 400..499 && httpStatus !in setOf(401, 408, 425, 429)
+                val outcome = classifyMealHttpStatus(httpStatus)
                 MealRecordSyncOutcome(
                     meal.id,
-                    if (definitiveRejection) MealRecordSyncStatus.REJECTED_BY_SERVER
-                    else MealRecordSyncStatus.RETRYABLE_FAILURE,
+                    outcome,
                     serverError.message?.take(500)
-                        ?: if (definitiveRejection) "The server rejected this meal record"
-                        else "Temporary server failure; this meal will be retried"
+                        ?: if (outcome == MealRecordSyncStatus.REJECTED_BY_SERVER) {
+                            "The server rejected this meal record (HTTP $httpStatus)"
+                        } else {
+                            "Temporary server failure (HTTP $httpStatus); this meal will be retried"
+                        }
                 )
             } catch (retryable: Exception) {
                 MealRecordSyncOutcome(
@@ -433,6 +430,36 @@ class SupabaseCloudBackend(
                 )
             }
         }
+    }
+
+    override suspend fun resolveRejectedMeal(
+        originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String
+    ): Result<Unit> = runCatching {
+        if (activeRole() !in setOf("ADMIN", "HEAD_TEACHER")) {
+            throw SecurityException("Only an Administrator or Head Teacher can resolve rejected meals.")
+        }
+        if (action !in setOf("ACKNOWLEDGE_VOID", "CORRECT_AND_REQUEUE") || reason.trim().length < 5 ||
+            receiptId.isBlank() ||
+            (action == "CORRECT_AND_REQUEUE" && (resolvedMeal == null || resolvedMeal.id == originalMeal.id)) ||
+            (action == "ACKNOWLEDGE_VOID" && resolvedMeal != null)) {
+            throw IllegalArgumentException("A valid resolution action, reason and snapshot pair are required.")
+        }
+        client.postgrest.rpc(
+            "scholink_resolve_rejected_meal",
+            buildJsonObject {
+                put("p_school_id", schoolId)
+                put("p_request_id", requestId)
+                put("p_meal_record_id", originalMeal.id)
+                put("p_action", action)
+                put("p_reason", reason.trim())
+                put("p_meal_snapshot", Json.encodeToJsonElement(MealRow.serializer(), MealRow.from(originalMeal, schoolId)))
+                put("p_resolved_snapshot", resolvedMeal?.let {
+                    Json.encodeToJsonElement(MealRow.serializer(), MealRow.from(it, schoolId))
+                } ?: JsonNull)
+                put("p_rejection_receipt_id", receiptId)
+            }
+        )
+        Unit
     }
 
     override suspend fun pushAttendanceRecords(attendance: List<AttendanceRecordEntity>): Result<Unit> = runCatching {
