@@ -37,7 +37,7 @@ internal data class ParsedMealServerOutcome(
 )
 
 internal fun parseMealServerOutcome(serverOutcome: JsonObject): ParsedMealServerOutcome {
-    val statusText = serverOutcome["status"]?.jsonPrimitive?.contentOrNullOrNull
+    val statusText = serverOutcome["status"]?.jsonPrimitive?.contentOrNull
         ?: throw IllegalStateException("Meal sync response omitted status")
     val status = when (statusText.uppercase()) {
         "INSERTED" -> MealRecordSyncStatus.INSERTED
