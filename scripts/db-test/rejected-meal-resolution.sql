@@ -155,8 +155,45 @@ BEGIN
   IF NOT rejected THEN RAISE EXCEPTION 'Correction reused rejected event ID'; END IF;
 END $$;
 
+-- Short reasons and NULL actions must fail before an audit event is created.
+DO $
+DECLARE rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.scholink_resolve_rejected_meal(
+      'ltc_school_01','10000000-0000-4000-8000-000000000014','synthetic-rejected-meal-001',
+      'ACKNOWLEDGE_VOID','no',
+      jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-001','student_id','synthetic-student-1','meal_type','LUNCH'),
+      NULL,'20000000-0000-4000-8000-000000000001'
+    );
+  EXCEPTION WHEN SQLSTATE '22023' THEN rejected := true;
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'Short resolution reason unexpectedly succeeded'; END IF;
+END $;
+
+DO $
+DECLARE rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.scholink_resolve_rejected_meal(
+      'ltc_school_01','10000000-0000-4000-8000-000000000015','synthetic-rejected-meal-001',
+      NULL,'Null action must fail',
+      jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-001','student_id','synthetic-student-1','meal_type','LUNCH'),
+      NULL,'20000000-0000-4000-8000-000000000001'
+    );
+  EXCEPTION WHEN SQLSTATE '22023' THEN rejected := true;
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'NULL resolution action unexpectedly succeeded'; END IF;
+END $;
+
 -- Leadership RPC must reject Meal Staff and cross-school requests.
 SELECT set_config('test.staff_role','MEAL_STAFF',false);
+DO $
+BEGIN
+  IF (SELECT count(*) FROM public.meal_resolution_events) <> 0 THEN
+    RAISE EXCEPTION 'Meal Staff unexpectedly read leadership-only resolution events';
+  END IF;
+END $;
 DO $$
 DECLARE rejected boolean := false;
 BEGIN
