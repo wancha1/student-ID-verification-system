@@ -487,7 +487,7 @@ class SupabaseCloudBackend(
 
     override suspend fun resolveRejectedMeal(
         originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String
-    ): Result<Unit> = runCatching {
+    ): Result<String> = runCatching {
         if (activeRole() !in setOf("ADMIN", "HEAD_TEACHER")) {
             throw SecurityException("Only an Administrator or Head Teacher can resolve rejected meals.")
         }
@@ -511,8 +511,7 @@ class SupabaseCloudBackend(
                 } ?: JsonNull)
                 put("p_rejection_receipt_id", receiptId)
             }
-        )
-        Unit
+        ).decodeAs<String>()
     }
 
     override suspend fun pushAttendanceRecords(attendance: List<AttendanceRecordEntity>): Result<Unit> = runCatching {
