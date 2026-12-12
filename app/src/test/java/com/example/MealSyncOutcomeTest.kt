@@ -7,6 +7,7 @@ import com.example.data.sync.classifyMealHttpStatus
 import com.example.data.sync.parseMealServerOutcome
 import com.example.data.sync.MealRecordSyncStatus
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,16 +48,31 @@ class MealSyncOutcomeTest {
     }
 
     @Test
-    fun definitiveClientErrorRejectsOnlyTheAffectedRecord() {
-        assertEquals(MealRecordSyncStatus.REJECTED_BY_SERVER, classifyMealHttpStatus(400))
-        assertEquals(MealRecordSyncStatus.REJECTED_BY_SERVER, classifyMealHttpStatus(403))
-        assertEquals(MealRecordSyncStatus.RETRYABLE_FAILURE, classifyMealHttpStatus(408))
-        assertEquals(MealRecordSyncStatus.RETRYABLE_FAILURE, classifyMealHttpStatus(425))
+    fun httpClientErrorsNeverFabricateServerRejectionReceipts() {
+        listOf(400, 401, 403, 404, 408, 409, 422, 425, 429).forEach { status ->
+            assertEquals(
+                "HTTP $status must not be treated as a durable business rejection",
+                MealRecordSyncStatus.RETRYABLE_FAILURE,
+                classifyMealHttpStatus(status)
+            )
+        }
     }
 
     @Test
-    fun unknownServerOutcomeIsNotAcceptedAsSuccess() {
-        assertTrue(runCatching { parseMealServerOutcome("SOMETHING_NEW") }.isFailure)
+    fun structuredServerOutcomeRequiresKnownStatusAndReceiptForRejection() {
+        val inserted = parseMealServerOutcome(Json.parseToJsonElement("""{"status":"INSERTED"}""").let { it as kotlinx.serialization.json.JsonObject })
+        assertEquals(MealRecordSyncStatus.INSERTED, inserted.status)
+
+        val rejected = parseMealServerOutcome(Json.parseToJsonElement("""{"status":"REJECTED_BY_SERVER","receipt_id":"00000000-0000-4000-8000-000000000001","reason":"Not eligible"}""").let { it as kotlinx.serialization.json.JsonObject })
+        assertEquals(MealRecordSyncStatus.REJECTED_BY_SERVER, rejected.status)
+        assertEquals("00000000-0000-4000-8000-000000000001", rejected.receiptId)
+
+        assertTrue(runCatching {
+            parseMealServerOutcome(Json.parseToJsonElement("""{"status":"REJECTED_BY_SERVER"}""").let { it as kotlinx.serialization.json.JsonObject })
+        }.isFailure)
+        assertTrue(runCatching {
+            parseMealServerOutcome(Json.parseToJsonElement("""{"status":"SOMETHING_NEW"}""").let { it as kotlinx.serialization.json.JsonObject })
+        }.isFailure)
     }
 
     @Test
@@ -69,6 +85,7 @@ class MealSyncOutcomeTest {
 
         assertEquals(MealRecordSyncStatus.INSERTED, outcomes.getValue("valid-meal").status)
         assertEquals(MealRecordSyncStatus.REJECTED_BY_SERVER, outcomes.getValue("invalid-meal").status)
+        assertTrue(!outcomes.getValue("invalid-meal").receiptId.isNullOrBlank())
         assertEquals(1, backend.fetchAllRemoteMealRecords().getOrThrow().size)
     }
 
