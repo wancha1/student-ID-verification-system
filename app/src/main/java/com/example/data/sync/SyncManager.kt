@@ -3,6 +3,7 @@ package com.example.data.sync
 import com.example.data.local.AppDatabase
 import com.example.data.local.PendingChangeEntity
 import com.example.data.local.MealRecordEntity
+import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.local.SyncEntityType
 import com.example.data.local.SyncOperationType
 import com.example.data.local.StudentProfileEntity
@@ -375,6 +376,24 @@ class SyncManager(
                                 )
                             )
                         }
+                    }
+                }
+
+                // Server-authoritative rejected-meal resolution history is readable only
+                // by school leadership. RLS independently enforces the same boundary.
+                val shouldPullMealResolutionEvents = role in setOf(
+                    UserRole.ADMINISTRATOR,
+                    UserRole.HEAD_TEACHER_MANAGEMENT
+                )
+                if (shouldPullMealResolutionEvents) {
+                    val remoteResolutionEventsResult = remoteCloudDataSource.fetchMealResolutionEvents()
+                    if (remoteResolutionEventsResult.isFailure) {
+                        throw remoteResolutionEventsResult.exceptionOrNull()
+                            ?: IllegalStateException("Failed to fetch remote meal resolution history")
+                    }
+                    val remoteResolutionEvents = remoteResolutionEventsResult.getOrThrow()
+                    if (remoteResolutionEvents.isNotEmpty()) {
+                        database.mealResolutionAuditDao().upsertAll(remoteResolutionEvents)
                     }
                 }
 
