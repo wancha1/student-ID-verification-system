@@ -1,0 +1,209 @@
+-- Synthetic-only checks for authenticated, append-only rejected-meal resolution.
+\set ON_ERROR_STOP on
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_authorized','true',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+SELECT set_config('test.staff_school_id','ltc_school_01',false);
+
+-- Seed server-issued receipts as the isolated database owner.
+INSERT INTO public.meal_sync_rejection_receipts (
+  receipt_id, school_id, meal_event_id, actor_user_id, submitted_payload,
+  payload_fingerprint, validation_code, reason
+) VALUES
+(
+  '20000000-0000-4000-8000-000000000001','ltc_school_01','synthetic-rejected-meal-001',
+  '00000000-0000-4000-8000-000000000002',
+  jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-001','student_id','synthetic-student-1','meal_type','LUNCH'),
+  md5('synthetic-001'),'TEST_REJECTION','Synthetic rejection for resolution test'
+),
+(
+  '20000000-0000-4000-8000-000000000007','ltc_school_01','synthetic-rejected-meal-007',
+  '00000000-0000-4000-8000-000000000002',
+  jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-007','student_id','wrong-student','meal_type','LUNCH','meal_date','2026-12-10'),
+  md5('synthetic-007'),'TEST_REJECTION','Synthetic rejection for correction test'
+);
+SET ROLE authenticated;
+
+-- Acknowledge/void: actor, reason, snapshot and receipt link are server-audited.
+SELECT public.scholink_resolve_rejected_meal(
+  'ltc_school_01','10000000-0000-4000-8000-000000000001','synthetic-rejected-meal-001',
+  'ACKNOWLEDGE_VOID','Reviewed and voided after server rejection',
+  jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-001','student_id','synthetic-student-1','meal_type','LUNCH'),
+  NULL,'20000000-0000-4000-8000-000000000001'
+);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.meal_resolution_events
+    WHERE school_id='ltc_school_01' AND meal_record_id='synthetic-rejected-meal-001'
+      AND action='ACKNOWLEDGE_VOID' AND actor_user_id=auth.uid()
+      AND reason='Reviewed and voided after server rejection'
+      AND rejection_receipt_id='20000000-0000-4000-8000-000000000001'
+  ) THEN RAISE EXCEPTION 'Resolution audit did not persist actor, reason and receipt'; END IF;
+END $$;
+
+-- Exact replay is idempotent.
+SELECT public.scholink_resolve_rejected_meal(
+  'ltc_school_01','10000000-0000-4000-8000-000000000001','synthetic-rejected-meal-001',
+  'ACKNOWLEDGE_VOID','Reviewed and voided after server rejection',
+  jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-001','student_id','synthetic-student-1','meal_type','LUNCH'),
+  NULL,'20000000-0000-4000-8000-000000000001'
+);
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.meal_resolution_events WHERE request_id='10000000-0000-4000-8000-000000000001') <> 1 THEN
+    RAISE EXCEPTION 'Idempotent replay created duplicate resolution events';
+  END IF;
+END $$;
+
+-- Correction preserves original and corrected snapshots; corrected ID must differ.
+SELECT public.scholink_resolve_rejected_meal(
+  'ltc_school_01','10000000-0000-4000-8000-000000000007','synthetic-rejected-meal-007',
+  'CORRECT_AND_REQUEUE','Corrected student and meal date after review',
+  jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-007','student_id','wrong-student','meal_type','LUNCH','meal_date','2026-12-10'),
+  jsonb_build_object('school_id','ltc_school_01','id','synthetic-requeued-meal-007','student_id','synthetic-student-7','meal_type','DINNER','meal_date','2026-12-09'),
+  '20000000-0000-4000-8000-000000000007'
+);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.meal_resolution_events
+    WHERE request_id='10000000-0000-4000-8000-000000000007'
+      AND meal_snapshot->>'student_id'='wrong-student'
+      AND resolved_snapshot->>'student_id'='synthetic-student-7'
+      AND resolved_snapshot->>'id'='synthetic-requeued-meal-007'
+      AND rejection_receipt_id='20000000-0000-4000-8000-000000000007'
+  ) THEN RAISE EXCEPTION 'Correction audit did not preserve both snapshots and receipt'; END IF;
+END $$;
+
+-- A different payload cannot reuse an existing request ID.
+DO $$
+DECLARE rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.scholink_resolve_rejected_meal(
+      'ltc_school_01','10000000-0000-4000-8000-000000000001','synthetic-rejected-meal-001',
+      'ACKNOWLEDGE_VOID','Different reason for same request key',
+      jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-001','student_id','synthetic-student-1','meal_type','LUNCH'),
+      NULL,'20000000-0000-4000-8000-000000000001'
+    );
+  EXCEPTION WHEN unique_violation THEN rejected := true;
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'Conflicting request ID reuse unexpectedly succeeded'; END IF;
+END $$;
+
+-- A receipt cannot be resolved twice under another request ID.
+DO $$
+DECLARE rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.scholink_resolve_rejected_meal(
+      'ltc_school_01','10000000-0000-4000-8000-000000000008','synthetic-rejected-meal-001',
+      'ACKNOWLEDGE_VOID','Second resolution attempt for same receipt',
+      jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-001','student_id','synthetic-student-1','meal_type','LUNCH'),
+      NULL,'20000000-0000-4000-8000-000000000001'
+    );
+  EXCEPTION WHEN unique_violation THEN rejected := true;
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'One receipt was resolved more than once'; END IF;
+END $$;
+
+-- Missing receipt, mismatched snapshot and reusing original ID for correction fail closed.
+DO $$
+DECLARE rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.scholink_resolve_rejected_meal(
+      'ltc_school_01','10000000-0000-4000-8000-000000000009','synthetic-rejected-meal-009',
+      'ACKNOWLEDGE_VOID','Missing receipt must fail',
+      jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-009'),NULL,NULL
+    );
+  EXCEPTION WHEN SQLSTATE '22023' THEN rejected := true;
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'Resolution without receipt unexpectedly succeeded'; END IF;
+END $$;
+
+DO $$
+DECLARE rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.scholink_resolve_rejected_meal(
+      'ltc_school_01','10000000-0000-4000-8000-000000000010','synthetic-rejected-meal-001',
+      'ACKNOWLEDGE_VOID','Mismatched original snapshot must fail',
+      jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-001','student_id','tampered','meal_type','LUNCH'),
+      NULL,'20000000-0000-4000-8000-000000000001'
+    );
+  EXCEPTION WHEN SQLSTATE '22023' THEN rejected := true;
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'Mismatched receipt snapshot unexpectedly succeeded'; END IF;
+END $$;
+
+DO $$
+DECLARE rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.scholink_resolve_rejected_meal(
+      'ltc_school_01','10000000-0000-4000-8000-000000000011','synthetic-rejected-meal-007',
+      'CORRECT_AND_REQUEUE','Original event ID cannot be reused',
+      jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-007','student_id','wrong-student','meal_type','LUNCH','meal_date','2026-12-10'),
+      jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-007','student_id','new-student','meal_type','DINNER','meal_date','2026-12-09'),
+      '20000000-0000-4000-8000-000000000007'
+    );
+  EXCEPTION WHEN SQLSTATE '22023' THEN rejected := true;
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'Correction reused rejected event ID'; END IF;
+END $$;
+
+-- Leadership RPC must reject Meal Staff and cross-school requests.
+SELECT set_config('test.staff_role','MEAL_STAFF',false);
+DO $$
+DECLARE rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.scholink_resolve_rejected_meal(
+      'ltc_school_01','10000000-0000-4000-8000-000000000012','synthetic-rejected-meal-001',
+      'ACKNOWLEDGE_VOID','Meal Staff must not resolve',
+      jsonb_build_object('school_id','ltc_school_01','id','synthetic-rejected-meal-001','student_id','synthetic-student-1','meal_type','LUNCH'),
+      NULL,'20000000-0000-4000-8000-000000000001'
+    );
+  EXCEPTION WHEN insufficient_privilege THEN rejected := true;
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'Meal Staff unexpectedly resolved a rejected meal'; END IF;
+END $$;
+
+SELECT set_config('test.staff_role','ADMIN',false);
+SELECT set_config('test.staff_school_id','another_school',false);
+DO $$
+DECLARE rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.scholink_resolve_rejected_meal(
+      'another_school','10000000-0000-4000-8000-000000000013','synthetic-rejected-meal-001',
+      'ACKNOWLEDGE_VOID','Cross-school resolution must fail',
+      jsonb_build_object('school_id','another_school','id','synthetic-rejected-meal-001','student_id','synthetic-student-1','meal_type','LUNCH'),
+      NULL,'20000000-0000-4000-8000-000000000001'
+    );
+  EXCEPTION WHEN insufficient_privilege THEN rejected := true;
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'Cross-school resolution unexpectedly succeeded'; END IF;
+END $$;
+
+RESET ROLE;
+DO $$
+DECLARE v_receipt uuid;
+BEGIN
+  SELECT receipt_id INTO v_receipt FROM public.meal_sync_rejection_receipts
+  WHERE receipt_id='20000000-0000-4000-8000-000000000001';
+  BEGIN
+    UPDATE public.meal_resolution_events SET reason='tampered' WHERE rejection_receipt_id=v_receipt;
+    RAISE EXCEPTION 'Resolution event UPDATE unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '42501' THEN NULL;
+  END;
+  BEGIN
+    DELETE FROM public.meal_resolution_events WHERE rejection_receipt_id=v_receipt;
+    RAISE EXCEPTION 'Resolution event DELETE unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '42501' THEN NULL;
+  END;
+END $$;
+RESET ROLE;
