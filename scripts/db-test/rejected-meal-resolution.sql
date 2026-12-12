@@ -208,13 +208,13 @@ END $$;
 
 -- Leadership RPC must reject Meal Staff and cross-school requests.
 SELECT set_config('test.staff_role','MEAL_STAFF',false);
-DO $
+DO $$
 BEGIN
   IF (SELECT count(*) FROM public.meal_resolution_events) <> 0 THEN
     RAISE EXCEPTION 'Meal Staff unexpectedly read leadership-only resolution events';
   END IF;
-END $;
-DO $
+END $$;
+DO $$
 DECLARE rejected boolean := false;
 BEGIN
   BEGIN
@@ -222,8 +222,8 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN rejected := true;
   END;
   IF NOT rejected THEN RAISE EXCEPTION 'Meal Staff unexpectedly read leadership audit RPC'; END IF;
-END $;
-DO $
+END $$;
+DO $$
 DECLARE rejected boolean := false;
 BEGIN
   BEGIN
@@ -239,7 +239,7 @@ BEGIN
 END $$;
 
 SELECT set_config('test.staff_role','ADMIN',false);
-DO $
+DO $$
 DECLARE rejected boolean := false;
 BEGIN
   BEGIN
@@ -247,8 +247,8 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN rejected := true;
   END;
   IF NOT rejected THEN RAISE EXCEPTION 'Cross-school Admin unexpectedly read meal resolution audit RPC'; END IF;
-END $;
-DO $
+END $$;
+DO $$
 DECLARE rejected boolean := false;
 BEGIN
   BEGIN
