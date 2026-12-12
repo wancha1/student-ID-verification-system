@@ -150,13 +150,22 @@ check_rpc_role() {
     -H 'Content-Type: application/json' \
     --data "$payload")"
   if [[ "$allowed" == "true" ]]; then
-    # The current RPC returns explicit text outcomes. The seeded sentinel
-    # already exists, so an idempotent retry must return ALREADY_ACCEPTED.
-    [[ "$code" == "200" ]] && [[ "$(jq -r 'tostring' "$response")" == "ALREADY_ACCEPTED" ]] || {
-      echo "::error::$role should be allowed to call $rpc idempotently against its existing sentinel row (HTTP $code)."
-      echo "Response: $(diagnostic_body "$response")"
-      exit 1
-    }
+    # Gate sync retains its boolean contract: an existing sentinel row
+    # makes the idempotent insert return false. Meal sync uses explicit text
+    # outcomes and must return ALREADY_ACCEPTED for the same retry.
+    if [[ "$rpc" == "scholink_insert_gate_log_once" ]]; then
+      [[ "$code" == "200" ]] && jq -e 'type == "boolean" and . == false' "$response" >/dev/null || {
+        echo "::error::$role should be allowed to call $rpc idempotently against its existing sentinel row (HTTP $code)."
+        echo "Response: $(diagnostic_body "$response")"
+        exit 1
+      }
+    else
+      [[ "$code" == "200" ]] && [[ "$(jq -r 'tostring' "$response")" == "ALREADY_ACCEPTED" ]] || {
+        echo "::error::$role should be allowed to call $rpc idempotently against its existing sentinel row (HTTP $code)."
+        echo "Response: $(diagnostic_body "$response")"
+        exit 1
+      }
+    fi
   else
     [[ "$code" == "401" || "$code" == "403" ]] || {
       echo "::error::$role must be denied $rpc by RLS (HTTP $code)."
