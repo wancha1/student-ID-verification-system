@@ -4,15 +4,10 @@
 
 \set ON_ERROR_STOP on
 
--- Model the production membership capability used by the finance boundary.
-CREATE TABLE public.staff_memberships (
-  school_id text NOT NULL,
-  user_id uuid NOT NULL,
-  role text NOT NULL,
-  is_active boolean NOT NULL DEFAULT true,
-  has_finance_access boolean NOT NULL DEFAULT false,
-  PRIMARY KEY (school_id, user_id)
-);
+-- Extend the shared synthetic membership fixture with the finance capability.
+-- bootstrap.sql already creates staff_memberships for audit actor attribution.
+ALTER TABLE public.staff_memberships
+  ADD COLUMN IF NOT EXISTS has_finance_access boolean NOT NULL DEFAULT false;
 
 CREATE OR REPLACE FUNCTION private.is_active_staff(p_school_id text, p_roles text[])
 RETURNS boolean
