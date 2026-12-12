@@ -11,6 +11,9 @@ import com.example.model.FeeStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.content
 
 /**
  * Remote cloud backend abstraction (e.g. Firebase Firestore or remote school cluster).
@@ -18,19 +21,37 @@ import kotlinx.coroutines.sync.withLock
  */
 enum class MealRecordSyncStatus { INSERTED, ALREADY_ACCEPTED, DUPLICATE_CONFLICT, REJECTED_BY_SERVER, RETRYABLE_FAILURE }
 
-internal fun classifyMealHttpStatus(httpStatus: Int): MealRecordSyncStatus {
-    val definitiveRejection = httpStatus in 400..499 && httpStatus !in setOf(401, 408, 425, 429)
-    return if (definitiveRejection) MealRecordSyncStatus.REJECTED_BY_SERVER
-    else MealRecordSyncStatus.RETRYABLE_FAILURE
-}
+/**
+ * HTTP status alone is never proof of a business-rule rejection.
+ * A meal may enter REJECTED_BY_SERVER only after the RPC returns an explicit,
+ * authenticated structured rejection outcome with a durable server receipt.
+ * Until that contract is deployed, all HTTP failures remain retryable/fail-closed.
+ */
+internal fun classifyMealHttpStatus(@Suppress("UNUSED_PARAMETER") httpStatus: Int): MealRecordSyncStatus =
+    MealRecordSyncStatus.RETRYABLE_FAILURE
 
-internal fun parseMealServerOutcome(serverOutcome: String): MealRecordSyncStatus =
-    when (serverOutcome.uppercase()) {
+internal data class ParsedMealServerOutcome(
+    val status: MealRecordSyncStatus,
+    val receiptId: String? = null,
+    val reason: String? = null
+)
+
+internal fun parseMealServerOutcome(serverOutcome: JsonObject): ParsedMealServerOutcome {
+    val statusText = serverOutcome["status"]?.jsonPrimitive?.content
+        ?: throw IllegalStateException("Meal sync response omitted status")
+    val status = when (statusText.uppercase()) {
         "INSERTED" -> MealRecordSyncStatus.INSERTED
         "ALREADY_ACCEPTED" -> MealRecordSyncStatus.ALREADY_ACCEPTED
         "DUPLICATE_CONFLICT" -> MealRecordSyncStatus.DUPLICATE_CONFLICT
-        else -> throw IllegalStateException("Unknown meal sync outcome from server: $serverOutcome")
+        "REJECTED_BY_SERVER" -> MealRecordSyncStatus.REJECTED_BY_SERVER
+        else -> throw IllegalStateException("Unknown meal sync outcome from server: $statusText")
     }
+    val receiptId = serverOutcome["receipt_id"]?.jsonPrimitive?.content
+    if (status == MealRecordSyncStatus.REJECTED_BY_SERVER && receiptId.isNullOrBlank()) {
+        throw IllegalStateException("Server rejection omitted its durable receipt ID")
+    }
+    return ParsedMealServerOutcome(status, receiptId, serverOutcome["reason"]?.jsonPrimitive?.content)
+}
 
 data class MealRecordSyncOutcome(
     val recordId: String,
