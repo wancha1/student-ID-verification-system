@@ -6,7 +6,8 @@ DB_PORT="${PGPORT:-5432}"
 DB_NAME="${PGDATABASE:-scholink_test}"
 DB_USER="${PGUSER:-postgres}"
 FIRST_OUTPUT="$(mktemp)"
-trap 'rm -f "$FIRST_OUTPUT"' EXIT
+LEGACY_OUTPUT=""
+trap 'rm -f "$FIRST_OUTPUT" "${LEGACY_OUTPUT:-}"' EXIT
 
 # The first transaction reserves an event ID with a durable business rejection
 # and holds the event lock. A concurrent valid payload reusing that ID must
@@ -17,6 +18,10 @@ SELECT set_config('test.staff_authorized', 'true', false);
 SELECT set_config('test.staff_role', 'ADMIN', false);
 SELECT set_config('test.staff_school_id', 'ltc_school_01', false);
 SET ROLE authenticated;
+SELECT public.scholink_set_meal_eligibility(
+  'ltc_school_01', ARRAY['reg-card-approved']::text[], 'DINNER', true,
+  private.scholink_local_date(), NULL
+);
 BEGIN;
 SELECT public.scholink_insert_meal_with_receipt(jsonb_build_object(
   'school_id', 'ltc_school_01',
@@ -50,6 +55,28 @@ if ! grep -q '^REJECTED_BY_SERVER$' "$FIRST_OUTPUT"; then
   exit 1
 fi
 
+# In parallel, exercise the legacy RPC. Its insert trigger must take the
+# same event lock, wait for the receipt transaction, then reject the insert.
+LEGACY_OUTPUT="$(mktemp)"
+psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -qAt -c "
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000002', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'ADMIN', false);
+SELECT set_config('test.staff_school_id', 'ltc_school_01', false);
+SET ROLE authenticated;
+SELECT public.scholink_insert_meal_once(jsonb_build_object(
+  'school_id', 'ltc_school_01',
+  'id', 'meal-receipt-concurrent-event-001',
+  'student_id', 'reg-card-approved',
+  'meal_type', 'DINNER',
+  'meal_date', private.scholink_local_date()::text,
+  'status', 'SERVED',
+  'serving_station', 'Legacy Concurrency Test',
+  'timestamp_ms', 1700000000102
+));
+" >"$LEGACY_OUTPUT" 2>&1 &
+LEGACY_PID=$!
+
 SECOND_RESULT="$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -qAt -c "
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000002', false);
 SELECT set_config('test.staff_authorized', 'true', false);
@@ -69,6 +96,16 @@ SELECT public.scholink_insert_meal_with_receipt(jsonb_build_object(
 " | tail -n 1)"
 
 wait "$FIRST_PID"
+if wait "$LEGACY_PID"; then
+  echo "Legacy meal RPC unexpectedly inserted an event reserved by a rejection receipt."
+  cat "$LEGACY_OUTPUT"
+  exit 1
+fi
+if ! grep -q '23505' "$LEGACY_OUTPUT"; then
+  echo "Legacy RPC failed for an unexpected reason; expected SQLSTATE 23505."
+  cat "$LEGACY_OUTPUT"
+  exit 1
+fi
 if [[ "$SECOND_RESULT" != "DUPLICATE_CONFLICT" ]]; then
   echo "Expected concurrent same-event request to receive DUPLICATE_CONFLICT; got: $SECOND_RESULT"
   cat "$FIRST_OUTPUT"
@@ -93,4 +130,4 @@ if [[ "$MEAL_COUNT" != "0" ]]; then
   exit 1
 fi
 
-echo "PASS: concurrent receipt-aware submissions were serialized; one rejection receipt and no meal."
+echo "PASS: receipt-aware and legacy concurrent submissions were serialized; one rejection receipt and no meal."
