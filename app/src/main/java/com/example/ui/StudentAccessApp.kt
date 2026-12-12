@@ -135,6 +135,7 @@ fun StudentAccessApp(
 
     val activeMealType by viewModel.activeMealType.collectAsStateWithLifecycle()
     val mealRecords by viewModel.mealRecords.collectAsStateWithLifecycle()
+    val mealResolutionAudits by viewModel.mealResolutionAudits.collectAsStateWithLifecycle()
     val mealScanOutcome by viewModel.mealScanOutcome.collectAsStateWithLifecycle()
     val isMealScannerOpen by viewModel.isMealScannerOpen.collectAsStateWithLifecycle()
 
@@ -757,6 +758,7 @@ if (user.role == UserRole.ADMINISTRATOR) {
                             user = user,
                             activeMealType = activeMealType,
                             mealRecords = mealRecords,
+                            mealResolutionAudits = mealResolutionAudits,
                             mealScanOutcome = null,
                             allStudents = allStudents,
                             onSelectMealType = { viewModel.setActiveMealType(it) },
