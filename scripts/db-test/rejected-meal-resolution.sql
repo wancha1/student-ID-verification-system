@@ -239,7 +239,16 @@ BEGIN
 END $$;
 
 SELECT set_config('test.staff_role','ADMIN',false);
-DO $$
+DO $
+DECLARE rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM count(*) FROM public.scholink_list_meal_resolution_events('another_school');
+  EXCEPTION WHEN insufficient_privilege THEN rejected := true;
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'Cross-school Admin unexpectedly read meal resolution audit RPC'; END IF;
+END $;
+DO $
 DECLARE rejected boolean := false;
 BEGIN
   BEGIN
