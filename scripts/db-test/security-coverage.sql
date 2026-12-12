@@ -88,14 +88,14 @@ CREATE POLICY finance_test_update
   WITH CHECK (private.has_finance_access(school_id));
 
 INSERT INTO public.staff_memberships
-  (school_id, user_id, role, is_active, has_finance_access)
+  (school_id, user_id, full_name, role, is_active, has_finance_access)
 VALUES
-  ('school-test', '00000000-0000-0000-0000-000000000701', 'ADMIN', true, true),
-  ('school-test', '00000000-0000-0000-0000-000000000702', 'ADMIN', true, false),
-  ('school-test', '00000000-0000-0000-0000-000000000703', 'GATE_OFFICER', true, false),
-  ('school-test', '00000000-0000-0000-0000-000000000704', 'TEACHER', true, false),
-  ('school-test', '00000000-0000-0000-0000-000000000705', 'HEAD_TEACHER', true, false),
-  ('school-test', '00000000-0000-0000-0000-000000000706', 'MEAL_STAFF', true, false);
+  ('school-test', '00000000-0000-0000-0000-000000000701', 'Finance Admin', 'ADMIN', true, true),
+  ('school-test', '00000000-0000-0000-0000-000000000702', 'Limited Admin', 'ADMIN', true, false),
+  ('school-test', '00000000-0000-0000-0000-000000000703', 'Gate Officer', 'GATE_OFFICER', true, false),
+  ('school-test', '00000000-0000-0000-0000-000000000704', 'Teacher', 'TEACHER', true, false),
+  ('school-test', '00000000-0000-0000-0000-000000000705', 'Head Teacher', 'HEAD_TEACHER', true, false),
+  ('school-test', '00000000-0000-0000-0000-000000000706', 'Meal Staff', 'MEAL_STAFF', true, false);
 
 INSERT INTO public.student_finances
   (school_id, student_id, outstanding_amount, fee_status, updated_at_ms)
