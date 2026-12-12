@@ -187,7 +187,7 @@ BEGIN
 END $$;
 
 -- Leadership history RPC returns both immutable events and server-resolved actor metadata.
-DO $
+DO $$
 DECLARE v_count integer;
 BEGIN
   SELECT count(*) INTO v_count
@@ -204,7 +204,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Leadership audit RPC omitted actor identity';
   END IF;
-END $;
+END $$;
 
 -- Leadership RPC must reject Meal Staff and cross-school requests.
 SELECT set_config('test.staff_role','MEAL_STAFF',false);
