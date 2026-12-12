@@ -1,6 +1,6 @@
--- Draft implementation of server-authoritative meal rejection receipts.
--- The existing SECURITY INVOKER RPC remains unchanged until the Android client
--- is migrated to consume this structured JSON contract and CI verifies it.
+-- Server-authoritative meal rejection receipts and structured sync outcomes.
+-- The legacy SECURITY INVOKER RPC remains available for compatibility with a
+-- shared event-lock order; Android uses the receipt-aware RPC after rollout.
 
 CREATE TABLE public.meal_sync_rejection_receipts (
   receipt_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
