@@ -34,6 +34,6 @@ CREATE POLICY "admins can update cards without restoring revoked cards"
 INSERT INTO auth.users(id) VALUES
  ('00000000-0000-4000-8000-000000000001'),
  ('00000000-0000-4000-8000-000000000002');
-INSERT INTO public.staff_memberships(school_id,user_id,role,is_active) VALUES
- ('ltc_school_01','00000000-0000-4000-8000-000000000001','HEAD_TEACHER',true),
- ('ltc_school_01','00000000-0000-4000-8000-000000000002','ADMIN',true);
+INSERT INTO public.staff_memberships(school_id,user_id,full_name,role,is_active) VALUES
+ ('ltc_school_01','00000000-0000-4000-8000-000000000001','Synthetic Head Teacher','HEAD_TEACHER',true),
+ ('ltc_school_01','00000000-0000-4000-8000-000000000002','Synthetic Administrator','ADMIN',true);
