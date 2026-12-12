@@ -73,7 +73,7 @@ interface RemoteCloudDataSource {
     suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit>
     suspend fun pushGateLogs(logs: List<ScanLogEntity>): Result<Unit>
     suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<List<MealRecordSyncOutcome>>
-    suspend fun resolveRejectedMeal(originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String): Result<Unit> =
+    suspend fun resolveRejectedMeal(originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String): Result<String> =
         Result.failure(UnsupportedOperationException("Server-side rejected-meal resolution is not supported."))
     suspend fun fetchMealEligibility(): Result<List<MealEligibilityEntity>> = Result.success(emptyList())
     suspend fun setMealEligibility(studentIds: List<String>, mealType: String, eligible: Boolean, effectiveFrom: String, effectiveUntil: String?): Result<Unit> =
@@ -215,14 +215,14 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
         Result.success(outcomes)
     }
 
-    override suspend fun resolveRejectedMeal(originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String): Result<Unit> = mutex.withLock {
+    override suspend fun resolveRejectedMeal(originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String): Result<String> = mutex.withLock {
         if (action !in setOf("ACKNOWLEDGE_VOID", "CORRECT_AND_REQUEUE") || reason.trim().length < 5 ||
             receiptId.isBlank() ||
             (action == "CORRECT_AND_REQUEUE" && (resolvedMeal == null || resolvedMeal.id == originalMeal.id)) ||
             (action == "ACKNOWLEDGE_VOID" && resolvedMeal != null)) {
             return@withLock Result.failure(IllegalArgumentException("A valid resolution action and reason are required."))
         }
-        Result.success(Unit)
+        Result.success(requestId)
     }
 
     override suspend fun pushAttendanceRecords(attendance: List<AttendanceRecordEntity>): Result<Unit> = mutex.withLock {
