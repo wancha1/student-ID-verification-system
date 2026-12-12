@@ -80,6 +80,9 @@ interface MealResolutionAuditDao {
     @Insert
     suspend fun insert(event: MealResolutionAuditEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(events: List<MealResolutionAuditEntity>)
+
     @Query("SELECT * FROM meal_resolution_audit WHERE mealRecordId = :mealRecordId OR resolvedMealRecordId = :mealRecordId ORDER BY occurredAt DESC")
     suspend fun getForMeal(mealRecordId: String): List<MealResolutionAuditEntity>
 
