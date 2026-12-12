@@ -17,6 +17,9 @@ interface MealRecordDao {
     @Query("SELECT * FROM meal_records WHERE studentId = :studentId AND mealType = :mealType AND mealDate = :mealDate LIMIT 1")
     suspend fun findServing(studentId: String, mealType: String, mealDate: String): MealRecordEntity?
 
+    @Query("SELECT * FROM meal_records WHERE studentId = :studentId AND mealType = :mealType AND mealDate = :mealDate AND id <> :excludedId LIMIT 1")
+    suspend fun findServingExcludingId(studentId: String, mealType: String, mealDate: String, excludedId: String): MealRecordEntity?
+
     @Query("SELECT * FROM meal_records ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<MealRecordEntity>>
 
@@ -32,6 +35,9 @@ interface MealRecordDao {
     @Query("UPDATE meal_records SET retryCount = :retryCount, nextRetryAt = :nextRetryAt, needsAttention = :needsAttention, syncError = :reason WHERE id = :id AND syncStatus = 'PENDING'")
     suspend fun recordRetryFailure(id: String, retryCount: Int, nextRetryAt: Long?, needsAttention: Boolean, reason: String)
 
+    @Query("SELECT * FROM meal_records WHERE id = :id AND syncStatus = 'REJECTED_BY_SERVER' LIMIT 1")
+    suspend fun getRejectedById(id: String): MealRecordEntity?
+
     @Query("SELECT * FROM meal_records WHERE syncStatus = 'REJECTED_BY_SERVER' AND mealDate = :date ORDER BY timestamp DESC")
     suspend fun getRejectedByDate(date: String): List<MealRecordEntity>
 
@@ -41,8 +47,8 @@ interface MealRecordDao {
     @Query("UPDATE meal_records SET syncStatus = 'VOIDED', syncConflict = 0, isSyncedToCloud = 1, needsAttention = 0, nextRetryAt = NULL WHERE id = :id AND syncStatus = 'REJECTED_BY_SERVER'")
     suspend fun acknowledgeRejectedMeal(id: String): Int
 
-    @Query("UPDATE meal_records SET studentId = :studentId, studentNumber = :studentNumber, studentName = :studentName, gradeClass = :gradeClass, mealType = :mealType, mealDate = :mealDate, notes = :notes, syncStatus = 'PENDING', syncConflict = 0, isSyncedToCloud = 0, syncError = NULL, retryCount = 0, nextRetryAt = NULL, needsAttention = 0 WHERE id = :id AND syncStatus = 'REJECTED_BY_SERVER'")
-    suspend fun correctAndRequeueRejectedMeal(id: String, studentId: String, studentNumber: String, studentName: String, gradeClass: String, mealType: String, mealDate: String, notes: String): Int
+    @Query("UPDATE meal_records SET id = :newId, studentId = :studentId, studentNumber = :studentNumber, studentName = :studentName, gradeClass = :gradeClass, mealType = :mealType, mealDate = :mealDate, notes = :notes, syncStatus = 'PENDING', syncConflict = 0, isSyncedToCloud = 0, syncError = NULL, retryCount = 0, nextRetryAt = NULL, needsAttention = 0, rejectionReceiptId = NULL WHERE id = :id AND syncStatus = 'REJECTED_BY_SERVER'")
+    suspend fun correctAndRequeueRejectedMeal(id: String, newId: String, studentId: String, studentNumber: String, studentName: String, gradeClass: String, mealType: String, mealDate: String, notes: String): Int
 
     @Query("UPDATE meal_records SET isSyncedToCloud = 1, syncConflict = 0, syncStatus = 'SYNCED', syncError = NULL, retryCount = 0, nextRetryAt = NULL, needsAttention = 0 WHERE id IN (:ids)")
     suspend fun markSynced(ids: List<String>)
@@ -50,8 +56,8 @@ interface MealRecordDao {
     @Query("UPDATE meal_records SET syncConflict = 1, syncStatus = 'DUPLICATE_CONFLICT', syncError = :reason WHERE id IN (:ids)")
     suspend fun markSyncConflict(ids: List<String>, reason: String = "Another device already recorded this student's meal for that date")
 
-    @Query("UPDATE meal_records SET syncConflict = 1, syncStatus = 'REJECTED_BY_SERVER', syncError = :reason WHERE id = :id")
-    suspend fun markRejectedByServer(id: String, reason: String)
+    @Query("UPDATE meal_records SET syncConflict = 1, syncStatus = 'REJECTED_BY_SERVER', syncError = :reason, rejectionReceiptId = :receiptId WHERE id = :id")
+    suspend fun markRejectedByServer(id: String, reason: String, receiptId: String)
 
     @Query("SELECT COUNT(*) FROM meal_records WHERE syncConflict = 1")
     suspend fun getSyncConflictCount(): Int
@@ -74,7 +80,7 @@ interface MealResolutionAuditDao {
     @Insert
     suspend fun insert(event: MealResolutionAuditEntity)
 
-    @Query("SELECT * FROM meal_resolution_audit WHERE mealRecordId = :mealRecordId ORDER BY occurredAt DESC")
+    @Query("SELECT * FROM meal_resolution_audit WHERE mealRecordId = :mealRecordId OR resolvedMealRecordId = :mealRecordId ORDER BY occurredAt DESC")
     suspend fun getForMeal(mealRecordId: String): List<MealResolutionAuditEntity>
 
     @Query("SELECT * FROM meal_resolution_audit ORDER BY occurredAt DESC")
