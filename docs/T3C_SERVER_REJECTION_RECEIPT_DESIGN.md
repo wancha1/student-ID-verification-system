@@ -19,4 +19,4 @@ The resolution RPC requires the receipt ID and verifies the receipt's school, or
 
 ## Required verification
 
-CI must execute the full canonical migration replay, PostgreSQL synthetic authorization and receipt tests, Android unit tests and Room migration tests. Do not deploy until those jobs pass on the exact integrated branch and the synthetic operational rehearsal is complete.
+CI must pass the full canonical migration replay, PostgreSQL synthetic authorization and receipt tests, Android unit tests and Room migration tests on the exact integrated branch. The first T3c CI attempt exposed a cross-school test-fixture configuration error; the fixture was corrected, and a clean run on the latest head is still required. Do not deploy until all jobs pass and the synthetic operational rehearsal is complete.
