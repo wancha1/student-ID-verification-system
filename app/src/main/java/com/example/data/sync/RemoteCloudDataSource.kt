@@ -13,7 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.content
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * Remote cloud backend abstraction (e.g. Firebase Firestore or remote school cluster).
@@ -37,7 +37,7 @@ internal data class ParsedMealServerOutcome(
 )
 
 internal fun parseMealServerOutcome(serverOutcome: JsonObject): ParsedMealServerOutcome {
-    val statusText = serverOutcome["status"]?.jsonPrimitive?.content
+    val statusText = serverOutcome["status"]?.jsonPrimitive?.contentOrNull
         ?: throw IllegalStateException("Meal sync response omitted status")
     val status = when (statusText.uppercase()) {
         "INSERTED" -> MealRecordSyncStatus.INSERTED
