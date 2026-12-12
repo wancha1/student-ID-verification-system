@@ -51,7 +51,8 @@ class MealResolutionRoomTest {
         status = "SERVED",
         syncConflict = true,
         syncStatus = "REJECTED_BY_SERVER",
-        syncError = "Student not eligible for this meal"
+        syncError = "Student not eligible for this meal",
+        rejectionReceiptId = "receipt-001"
     )
 
     @Test
@@ -96,7 +97,8 @@ class MealResolutionRoomTest {
                 action = "ACKNOWLEDGED_VOID",
                 actorName = "Synthetic Admin",
                 actorRole = "ADMINISTRATOR",
-                occurredAt = 1_765_000_100_000L
+                occurredAt = 1_765_000_100_000L,
+                rejectionReceiptId = "receipt-001"
             )
         )
 
@@ -107,6 +109,7 @@ class MealResolutionRoomTest {
         val audit = db.mealResolutionAuditDao().getForMeal("meal-rejected-1").single()
         assertEquals("Synthetic Admin", audit.actorName)
         assertEquals("ACKNOWLEDGED_VOID", audit.action)
+        assertEquals("receipt-001", audit.rejectionReceiptId)
     }
 
     @Test
@@ -115,6 +118,7 @@ class MealResolutionRoomTest {
 
         val changed = db.mealRecordDao().correctAndRequeueRejectedMeal(
             id = "meal-rejected-1",
+            newId = "meal-requeued-1",
             studentId = "student-correct",
             studentNumber = "LTC-CORRECT-001",
             studentName = "Correct Student",
@@ -130,5 +134,23 @@ class MealResolutionRoomTest {
         assertEquals(0, row?.retryCount)
         assertNull(row?.nextRetryAt)
         assertEquals("Correct Student", row?.studentName)
+        assertEquals("meal-requeued-1", row?.id)
+        assertNull(row?.rejectionReceiptId)
+        assertNull(db.mealRecordDao().getRejectedById("meal-rejected-1"))
+
+        db.mealResolutionAuditDao().insert(
+            MealResolutionAuditEntity(
+                id = "audit-correction-1",
+                mealRecordId = "meal-rejected-1",
+                action = "CORRECTED_AND_REQUEUED",
+                actorName = "Synthetic Admin",
+                actorRole = "ADMINISTRATOR",
+                occurredAt = 1_765_000_200_000L,
+                rejectionReceiptId = "receipt-001",
+                resolvedMealRecordId = "meal-requeued-1"
+            )
+        )
+        assertEquals("audit-correction-1", db.mealResolutionAuditDao().getForMeal("meal-rejected-1").single().id)
+        assertEquals("audit-correction-1", db.mealResolutionAuditDao().getForMeal("meal-requeued-1").single().id)
     }
 }
