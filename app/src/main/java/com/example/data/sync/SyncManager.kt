@@ -2,6 +2,7 @@ package com.example.data.sync
 
 import com.example.data.local.AppDatabase
 import com.example.data.local.PendingChangeEntity
+import com.example.data.local.MealRecordEntity
 import com.example.data.local.SyncEntityType
 import com.example.data.local.SyncOperationType
 import com.example.data.local.StudentProfileEntity
@@ -46,6 +47,15 @@ class SyncManager(
     fun setActiveRole(role: UserRole?, hasFinanceAccess: Boolean = false) {
         activeRole = role
         activeHasFinanceAccess = (role == UserRole.ADMINISTRATOR && hasFinanceAccess)
+    }
+
+    suspend fun resolveRejectedMeal(
+        originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String
+    ): Result<Unit> = withContext(ioDispatcher) {
+        if (!_syncInfo.value.isOnline) {
+            return@withContext Result.failure(IllegalStateException("Connect to the internet before resolving a rejected meal."))
+        }
+        remoteCloudDataSource.resolveRejectedMeal(originalMeal, resolvedMeal, action, reason, requestId, receiptId)
     }
 
     suspend fun initialize() = withContext(ioDispatcher) {
@@ -144,7 +154,7 @@ class SyncManager(
                                 }
                                 MealRecordSyncStatus.REJECTED_BY_SERVER -> {
                                     val reason = outcome.reason ?: "The server rejected this meal record"
-                                    database.mealRecordDao().markRejectedByServer(outcome.recordId, reason)
+                                    database.mealRecordDao().markRejectedByServer(outcome.recordId, reason, outcome.receiptId ?: throw IllegalStateException("Server rejection omitted receipt ID"))
                                     rejectedMealCount++
                                     if (firstMealRejectionReason == null) firstMealRejectionReason = reason
                                 }
