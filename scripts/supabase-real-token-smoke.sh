@@ -150,7 +150,9 @@ check_rpc_role() {
     -H 'Content-Type: application/json' \
     --data "$payload")"
   if [[ "$allowed" == "true" ]]; then
-    [[ "$code" == "200" ]] && [[ "$(jq -r 'tostring' "$response")" == "false" ]] || {
+    # The current RPC returns explicit text outcomes. The seeded sentinel
+    # already exists, so an idempotent retry must return ALREADY_ACCEPTED.
+    [[ "$code" == "200" ]] && [[ "$(jq -r 'tostring' "$response")" == "ALREADY_ACCEPTED" ]] || {
       echo "::error::$role should be allowed to call $rpc idempotently against its existing sentinel row (HTTP $code)."
       echo "Response: $(diagnostic_body "$response")"
       exit 1
