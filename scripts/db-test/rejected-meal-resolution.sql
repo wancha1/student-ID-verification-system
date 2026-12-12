@@ -169,7 +169,7 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '22023' THEN rejected := true;
   END;
   IF NOT rejected THEN RAISE EXCEPTION 'Short resolution reason unexpectedly succeeded'; END IF;
-END $;
+END $$;
 
 DO $$
 DECLARE rejected boolean := false;
@@ -184,7 +184,7 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '22023' THEN rejected := true;
   END;
   IF NOT rejected THEN RAISE EXCEPTION 'NULL resolution action unexpectedly succeeded'; END IF;
-END $;
+END $$;
 
 -- Leadership RPC must reject Meal Staff and cross-school requests.
 SELECT set_config('test.staff_role','MEAL_STAFF',false);
@@ -193,7 +193,7 @@ BEGIN
   IF (SELECT count(*) FROM public.meal_resolution_events) <> 0 THEN
     RAISE EXCEPTION 'Meal Staff unexpectedly read leadership-only resolution events';
   END IF;
-END $;
+END $$;
 DO $$
 DECLARE rejected boolean := false;
 BEGIN
