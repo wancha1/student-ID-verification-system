@@ -273,6 +273,9 @@ class MainViewModel(
     private val _mealRecords = MutableStateFlow<List<MealRecord>>(emptyList())
     val mealRecords: StateFlow<List<MealRecord>> = _mealRecords.asStateFlow()
 
+    private val _mealResolutionAudits = MutableStateFlow<List<com.example.data.local.MealResolutionAuditEntity>>(emptyList())
+    val mealResolutionAudits: StateFlow<List<com.example.data.local.MealResolutionAuditEntity>> = _mealResolutionAudits.asStateFlow()
+
     private val _mealScanOutcome = MutableStateFlow<MealVerificationResult?>(null)
     val mealScanOutcome: StateFlow<MealVerificationResult?> = _mealScanOutcome.asStateFlow()
 
@@ -285,6 +288,11 @@ class MainViewModel(
             viewModelScope.launch {
                 db.mealRecordDao().observeAll().collect { rows ->
                     _mealRecords.value = rows.map { it.toDomain() }
+                }
+            }
+            viewModelScope.launch {
+                db.mealResolutionAuditDao().observeAll().collect { rows ->
+                    _mealResolutionAudits.value = rows
                 }
             }
             viewModelScope.launch {
