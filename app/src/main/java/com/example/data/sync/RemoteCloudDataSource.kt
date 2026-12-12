@@ -4,6 +4,7 @@ import com.example.data.local.AttendanceRecordEntity
 import com.example.data.local.CardEntity
 import com.example.data.local.ExamExceptionEntity
 import com.example.data.local.MealRecordEntity
+import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
@@ -100,6 +101,7 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
         remoteMealsList.clear()
         remoteAttendanceList.clear()
         remoteExceptionsList.clear()
+        remoteMealResolutionEvents.clear()
     }
 
     private val mutex = Mutex()
@@ -109,6 +111,11 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
     private val remoteMealsList = mutableListOf<MealRecordEntity>()
     private val remoteAttendanceList = mutableListOf<AttendanceRecordEntity>()
     private val remoteExceptionsList = mutableListOf<ExamExceptionEntity>()
+    private val remoteMealResolutionEvents = linkedMapOf<String, MealResolutionAuditEntity>()
+
+    suspend fun seedRemoteMealResolutionEvents(events: List<MealResolutionAuditEntity>) = mutex.withLock {
+        events.forEach { event -> remoteMealResolutionEvents[event.id] = event }
+    }
 
     override suspend fun fetchStudentsUpdatedSince(timestamp: Long): Result<List<StudentEntity>> = mutex.withLock {
         delay(50)
@@ -130,6 +137,10 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
 
     override suspend fun fetchAllRemoteMealRecords(): Result<List<MealRecordEntity>> = mutex.withLock {
         Result.success(remoteMealsList.toList())
+    }
+
+    override suspend fun fetchMealResolutionEvents(): Result<List<MealResolutionAuditEntity>> = mutex.withLock {
+        Result.success(remoteMealResolutionEvents.values.toList())
     }
 
     override suspend fun fetchAllRemoteAttendanceRecords(): Result<List<AttendanceRecordEntity>> = mutex.withLock {
