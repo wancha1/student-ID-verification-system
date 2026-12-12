@@ -26,6 +26,11 @@ SELECT public.scholink_set_meal_eligibility(
 # and holds the event lock. A concurrent valid payload reusing that ID must
 # wait, then receive DUPLICATE_CONFLICT rather than insert an accepted meal.
 psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -qAt -c "
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000002', false);
+SELECT set_config('test.staff_authorized', 'true', false);
+SELECT set_config('test.staff_role', 'ADMIN', false);
+SELECT set_config('test.staff_school_id', 'ltc_school_01', false);
+SET ROLE authenticated;
 BEGIN;
 SELECT public.scholink_insert_meal_with_receipt(jsonb_build_object(
   'school_id', 'ltc_school_01',
