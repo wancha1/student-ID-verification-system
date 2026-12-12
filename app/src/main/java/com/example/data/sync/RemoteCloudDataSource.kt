@@ -33,8 +33,7 @@ internal fun classifyMealHttpStatus(@Suppress("UNUSED_PARAMETER") httpStatus: In
 internal data class ParsedMealServerOutcome(
     val status: MealRecordSyncStatus,
     val receiptId: String? = null,
-    val reason: String? = null,
-    val receiptId: String? = null
+    val reason: String? = null
 )
 
 internal fun parseMealServerOutcome(serverOutcome: JsonObject): ParsedMealServerOutcome {
@@ -57,7 +56,8 @@ internal fun parseMealServerOutcome(serverOutcome: JsonObject): ParsedMealServer
 data class MealRecordSyncOutcome(
     val recordId: String,
     val status: MealRecordSyncStatus,
-    val reason: String? = null
+    val reason: String? = null,
+    val receiptId: String? = null
 )
 
 interface RemoteCloudDataSource {
