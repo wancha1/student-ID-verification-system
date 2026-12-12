@@ -37,7 +37,8 @@ data class MealRecordEntity(
     val syncError: String? = null,
     @ColumnInfo(defaultValue = "0") val retryCount: Int = 0,
     val nextRetryAt: Long? = null,
-    @ColumnInfo(defaultValue = "0") val needsAttention: Boolean = false
+    @ColumnInfo(defaultValue = "0") val needsAttention: Boolean = false,
+    val rejectionReceiptId: String? = null
 ) {
     fun toDomain(): MealRecord = MealRecord(
         id = id,
@@ -85,7 +86,7 @@ data class MealRecordEntity(
 
 @Entity(
     tableName = "meal_resolution_audit",
-    indices = [Index(value = ["mealRecordId"]), Index(value = ["occurredAt"])]
+    indices = [Index(value = ["mealRecordId"]), Index(value = ["resolvedMealRecordId"]), Index(value = ["occurredAt"])]
 )
 data class MealResolutionAuditEntity(
     @PrimaryKey val id: String,
@@ -94,7 +95,9 @@ data class MealResolutionAuditEntity(
     val actorName: String,
     val actorRole: String,
     val occurredAt: Long,
-    val correctionSummary: String? = null
+    val correctionSummary: String? = null,
+    val rejectionReceiptId: String? = null,
+    val resolvedMealRecordId: String? = null
 )
 
 @Entity(
