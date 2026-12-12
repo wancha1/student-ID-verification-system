@@ -212,36 +212,10 @@ class SupabaseCloudBackend(
         if (role !in setOf("ADMIN", "HEAD_TEACHER")) {
             throw SecurityException("Only school leadership can view rejected-meal resolution history.")
         }
-        val events = buildList {
-            var offset = 0L
-            while (true) {
-                val page = client.from("meal_resolution_events").select {
-                    filter { eq("school_id", schoolId) }
-                    range(offset..(offset + PAGE_SIZE - 1))
-                }.decodeList<MealResolutionEventRow>()
-                addAll(page)
-                if (page.size < PAGE_SIZE) break
-                offset += PAGE_SIZE
-            }
-        }
-        val memberships = buildList {
-            var offset = 0L
-            while (true) {
-                val page = client.from("staff_memberships").select {
-                    filter {
-                        eq("school_id", schoolId)
-                        eq("is_active", true)
-                    }
-                    range(offset..(offset + PAGE_SIZE - 1))
-                }.decodeList<MembershipRow>()
-                addAll(page)
-                if (page.size < PAGE_SIZE) break
-                offset += PAGE_SIZE
-            }
-        }.associateBy { it.userId }
-
-        events.map { event ->
-            val actor = memberships[event.actorUserId]
+        client.postgrest.rpc(
+            "scholink_list_meal_resolution_events",
+            buildJsonObject { put("p_school_id", schoolId) }
+        ).decodeList<MealResolutionEventRow>().map { event ->
             val resolvedId = event.resolvedSnapshot?.get("id")?.let {
                 runCatching { it.jsonPrimitive.content }.getOrNull()
             }
@@ -249,8 +223,8 @@ class SupabaseCloudBackend(
                 id = event.eventId,
                 mealRecordId = event.mealRecordId,
                 action = if (event.action == "ACKNOWLEDGE_VOID") "ACKNOWLEDGED_VOID" else event.action,
-                actorName = actor?.fullName?.takeIf { it.isNotBlank() } ?: "Authorised staff",
-                actorRole = actor?.role ?: "UNKNOWN",
+                actorName = event.actorName,
+                actorRole = event.actorRole,
                 occurredAt = java.time.Instant.parse(event.occurredAt).toEpochMilli(),
                 correctionSummary = event.reason,
                 resolvedMealRecordId = resolvedId
@@ -670,7 +644,8 @@ class SupabaseCloudBackend(
         @SerialName("meal_record_id") val mealRecordId: String,
         val action: String,
         val reason: String,
-        @SerialName("actor_user_id") val actorUserId: String,
+        @SerialName("actor_name") val actorName: String,
+        @SerialName("actor_role") val actorRole: String,
         @SerialName("occurred_at") val occurredAt: String,
         @SerialName("resolved_snapshot") val resolvedSnapshot: kotlinx.serialization.json.JsonObject? = null
     )
