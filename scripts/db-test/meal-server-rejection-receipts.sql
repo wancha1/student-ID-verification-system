@@ -175,6 +175,8 @@ BEGIN
   IF public.scholink_insert_meal_with_receipt(v_payload)->>'status' <> 'DUPLICATE_CONFLICT' THEN
     RAISE EXCEPTION 'Second event for the same natural serving key was not a conflict';
   END IF;
+  -- Restore the already accepted event ID, then alter its natural serving key.
+  v_payload := jsonb_set(v_payload, '{id}', '"receipt-meal-accepted-001"'::jsonb);
   v_payload := jsonb_set(v_payload, '{meal_type}', '"LUNCH"'::jsonb);
   IF public.scholink_insert_meal_with_receipt(v_payload)->>'status' <> 'DUPLICATE_CONFLICT' THEN
     RAISE EXCEPTION 'Accepted event ID reused for another serving was not a conflict';
