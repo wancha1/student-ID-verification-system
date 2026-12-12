@@ -156,7 +156,7 @@ BEGIN
 END $$;
 
 -- Short reasons and NULL actions must fail before an audit event is created.
-DO $
+DO $$
 DECLARE rejected boolean := false;
 BEGIN
   BEGIN
@@ -171,7 +171,7 @@ BEGIN
   IF NOT rejected THEN RAISE EXCEPTION 'Short resolution reason unexpectedly succeeded'; END IF;
 END $;
 
-DO $
+DO $$
 DECLARE rejected boolean := false;
 BEGIN
   BEGIN
@@ -188,7 +188,7 @@ END $;
 
 -- Leadership RPC must reject Meal Staff and cross-school requests.
 SELECT set_config('test.staff_role','MEAL_STAFF',false);
-DO $
+DO $$
 BEGIN
   IF (SELECT count(*) FROM public.meal_resolution_events) <> 0 THEN
     RAISE EXCEPTION 'Meal Staff unexpectedly read leadership-only resolution events';
