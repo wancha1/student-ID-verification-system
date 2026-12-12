@@ -33,7 +33,8 @@ internal fun classifyMealHttpStatus(@Suppress("UNUSED_PARAMETER") httpStatus: In
 internal data class ParsedMealServerOutcome(
     val status: MealRecordSyncStatus,
     val receiptId: String? = null,
-    val reason: String? = null
+    val reason: String? = null,
+    val receiptId: String? = null
 )
 
 internal fun parseMealServerOutcome(serverOutcome: JsonObject): ParsedMealServerOutcome {
@@ -71,6 +72,8 @@ interface RemoteCloudDataSource {
     suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit>
     suspend fun pushGateLogs(logs: List<ScanLogEntity>): Result<Unit>
     suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<List<MealRecordSyncOutcome>>
+    suspend fun resolveRejectedMeal(originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Server-side rejected-meal resolution is not supported."))
     suspend fun fetchMealEligibility(): Result<List<MealEligibilityEntity>> = Result.success(emptyList())
     suspend fun setMealEligibility(studentIds: List<String>, mealType: String, eligible: Boolean, effectiveFrom: String, effectiveUntil: String?): Result<Unit> =
         Result.failure(UnsupportedOperationException("Meal eligibility management is not supported by this backend."))
@@ -199,7 +202,8 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
                 )
                 meal.status != "SERVED" -> MealRecordSyncOutcome(
                     meal.id, MealRecordSyncStatus.REJECTED_BY_SERVER,
-                    "Only completed meal servings can be synchronized"
+                    "Only completed meal servings can be synchronized",
+                    receiptId = java.util.UUID.nameUUIDFromBytes(("memory-receipt:" + meal.id).toByteArray()).toString()
                 )
                 else -> {
                     remoteMealsList.add(meal.copy(isSyncedToCloud = true, syncStatus = "SYNCED", syncError = null))
@@ -208,6 +212,16 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
             }
         }
         Result.success(outcomes)
+    }
+
+    override suspend fun resolveRejectedMeal(originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String): Result<Unit> = mutex.withLock {
+        if (action !in setOf("ACKNOWLEDGE_VOID", "CORRECT_AND_REQUEUE") || reason.trim().length < 5 ||
+            receiptId.isBlank() ||
+            (action == "CORRECT_AND_REQUEUE" && (resolvedMeal == null || resolvedMeal.id == originalMeal.id)) ||
+            (action == "ACKNOWLEDGE_VOID" && resolvedMeal != null)) {
+            return@withLock Result.failure(IllegalArgumentException("A valid resolution action and reason are required."))
+        }
+        Result.success(Unit)
     }
 
     override suspend fun pushAttendanceRecords(attendance: List<AttendanceRecordEntity>): Result<Unit> = mutex.withLock {
