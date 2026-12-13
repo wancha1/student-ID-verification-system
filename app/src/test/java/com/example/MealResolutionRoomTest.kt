@@ -59,6 +59,14 @@ class MealResolutionRoomTest {
     )
 
     @Test
+    fun rejectionReceiptSurvivesRoomDomainRoundTrip() {
+        val original = rejectedMeal()
+        val restored = MealRecordEntity.fromDomain(original.toDomain())
+        assertEquals(original.rejectionReceiptId, restored.rejectionReceiptId)
+        assertEquals(original.id, restored.id)
+    }
+
+    @Test
     fun transientFiveHundredAndUnauthorizedFailuresRemainPending() = runBlocking {
         assertEquals(MealRecordSyncStatus.RETRYABLE_FAILURE, classifyMealHttpStatus(503))
         assertEquals(MealRecordSyncStatus.RETRYABLE_FAILURE, classifyMealHttpStatus(401))
