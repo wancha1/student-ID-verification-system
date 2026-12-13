@@ -414,7 +414,12 @@ fun MealsMasterScreen(
                 } else {
                     items(filteredRecords, key = { it.id }) { record ->
                         val student = allStudents.find { it.id == record.studentId }
-                        MealRecordRow(record = record, student = student)
+                        MealRecordRow(
+                            record = record,
+                            student = student,
+                            canResolveRejectedMeals = canResolveRejectedMeals,
+                            onReviewRejectedMeal = { selectedRejectedMeal = it }
+                        )
                     }
                 }
             }
