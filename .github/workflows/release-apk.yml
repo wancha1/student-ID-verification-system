@@ -83,15 +83,24 @@ jobs:
           echo "::error::No successful, explicitly authorized staging role-boundary test exists for exact release commit $GITHUB_SHA."
           exit 1
 
-      - name: Configure production Supabase backend
+      - name: Configure isolated staging backend for Android tests
         shell: bash
         run: |
           set -euo pipefail
-          cat > .env <<'EOF'
-          SUPABASE_URL=https://uobhtoqbenrgpzlwbsco.supabase.co
-          SUPABASE_PUBLISHABLE_KEY=sb_publishable_YxjKwhJ3iL3A56IFPVSf8A_TxsNNC1U
-          EOF
-          echo "Production build backend configured; no database changes are performed by this step."
+          cp .env.example .env
+          grep -Fq 'SUPABASE_URL=https://jzsjdybruowhlqzfqoej.supabase.co' .env
+          grep -Fq 'SUPABASE_PUBLISHABLE_KEY=sb_publishable_' .env
+          echo "Android unit and emulator tests are isolated from production."
+
+      - name: Verify test BuildConfig targets isolated staging
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon -Pscholink.schoolId=staging_school_01 generateDebugBuildConfig
+          config="app/build/generated/source/buildConfig/debug/com/example/BuildConfig.java"
+          test -s "$config"
+          grep -Fq 'SUPABASE_URL = "https://jzsjdybruowhlqzfqoej.supabase.co";' "$config"
+          grep -Fq 'SCHOLINK_SCHOOL_ID = "staging_school_01";' "$config"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -166,7 +175,7 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Run Android unit tests
-        run: gradle --no-daemon -Pscholink.schoolId=ltc_school_01 testDebugUnitTest --stacktrace
+        run: gradle --no-daemon -Pscholink.schoolId=staging_school_01 testDebugUnitTest --stacktrace
 
       - name: Run Android emulator smoke tests
         uses: reactivecircus/android-emulator-runner@v2
@@ -176,7 +185,17 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: false
-          script: gradle --no-daemon -Pscholink.schoolId=ltc_school_01 connectedDebugAndroidTest
+          script: gradle --no-daemon -Pscholink.schoolId=staging_school_01 connectedDebugAndroidTest
+
+      - name: Configure production Supabase backend for release variant only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > .env <<'EOF'
+          SUPABASE_URL=https://uobhtoqbenrgpzlwbsco.supabase.co
+          SUPABASE_PUBLISHABLE_KEY=sb_publishable_YxjKwhJ3iL3A56IFPVSf8A_TxsNNC1U
+          EOF
+          echo "Production backend configured only after all Android tests completed."
 
       - name: Build production release APK
         env:
