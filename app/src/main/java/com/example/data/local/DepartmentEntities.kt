@@ -57,7 +57,8 @@ data class MealRecordEntity(
         syncError = syncError,
         retryCount = retryCount,
         nextRetryAt = nextRetryAt,
-        needsAttention = needsAttention
+        needsAttention = needsAttention,
+        rejectionReceiptId = rejectionReceiptId
     )
 
     companion object {
@@ -79,7 +80,8 @@ data class MealRecordEntity(
             syncError = if (isSynced) null else m.syncError,
             retryCount = m.retryCount,
             nextRetryAt = m.nextRetryAt,
-            needsAttention = m.needsAttention
+            needsAttention = m.needsAttention,
+            rejectionReceiptId = m.rejectionReceiptId
         )
     }
 }
