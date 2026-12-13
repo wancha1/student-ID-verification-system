@@ -323,6 +323,11 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261212100000_scholink_read_meal_resolution_audit.sql
 
+      - name: Apply leadership meal resolution receipt-reference RPC
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261213100000_scholink_read_meal_resolution_receipt_id.sql
+
       - name: Verify student registration approval security boundaries
         env:
           PGPASSWORD: postgres
