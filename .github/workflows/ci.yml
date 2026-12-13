@@ -339,6 +339,39 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261213110000_scholink_meal_resolution_actor_snapshots.sql
 
+      - name: Apply active-membership issuer challenge guard
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261213120000_scholink_require_active_issuer_challenge_membership.sql
+          psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $
+          DECLARE
+            v_definition text;
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1
+              FROM pg_trigger t
+              JOIN pg_class c ON c.oid = t.tgrelid
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public'
+                AND c.relname = 'issuer_enrollment_challenges'
+                AND t.tgname = 'issuer_challenge_requires_active_requester'
+                AND NOT t.tgisinternal
+            ) THEN
+              RAISE EXCEPTION 'Active-membership issuer challenge trigger is missing';
+            END IF;
+            SELECT pg_get_functiondef(
+              'private.require_active_issuer_requester_for_challenge()'::regprocedure
+            ) INTO v_definition;
+            IF position('private.is_active_staff' IN v_definition) = 0
+               OR position('auth.uid()' IN v_definition) = 0 THEN
+              RAISE EXCEPTION 'Issuer challenge guard does not bind the active membership to the authenticated requester';
+            END IF;
+          END
+          $;
+          SQL
+
       - name: Verify student registration approval security boundaries
         env:
           PGPASSWORD: postgres
