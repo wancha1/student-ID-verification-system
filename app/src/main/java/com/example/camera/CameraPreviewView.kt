@@ -53,12 +53,8 @@ fun CameraPreviewView(
         future.addListener({
             try {
                 cameraProvider = future.get()
-            } catch (error: Exception) {
-                val cause = error.cause ?: error
-                currentOnCameraError(
-                    cause.message?.takeIf { it.isNotBlank() }
-                        ?: "Android could not initialize the camera."
-                )
+            } catch (_: Exception) {
+                currentOnCameraError(CAMERA_INITIALIZATION_ERROR)
             }
         }, ContextCompat.getMainExecutor(context))
     }
@@ -93,12 +89,9 @@ fun CameraPreviewView(
             if (bound.cameraInfo.hasFlashUnit()) {
                 bound.cameraControl.enableTorch(isFlashlightOn)
             }
-        } catch (error: Exception) {
+        } catch (_: Exception) {
             activeCamera = null
-            currentOnCameraError(
-                error.message?.takeIf { it.isNotBlank() }
-                    ?: "The selected camera could not be started."
-            )
+            currentOnCameraError(CAMERA_START_ERROR)
         }
     }
 
@@ -106,11 +99,8 @@ fun CameraPreviewView(
         val cam = activeCamera ?: return@LaunchedEffect
         if (cam.cameraInfo.hasFlashUnit()) {
             runCatching { cam.cameraControl.enableTorch(isFlashlightOn) }
-                .onFailure { error ->
-                    currentOnCameraError(
-                        error.message?.takeIf { it.isNotBlank() }
-                            ?: "The flashlight could not be changed."
-                    )
+                .onFailure {
+                    currentOnCameraError(FLASHLIGHT_ERROR)
                 }
         }
     }
@@ -136,3 +126,10 @@ fun CameraPreviewView(
         }
     }
 }
+
+private const val CAMERA_INITIALIZATION_ERROR =
+    "Android could not initialize the camera. Check camera access and try again."
+private const val CAMERA_START_ERROR =
+    "The camera could not be started. Close other apps using the camera, then retry."
+private const val FLASHLIGHT_ERROR =
+    "The flashlight could not be changed on this device."
