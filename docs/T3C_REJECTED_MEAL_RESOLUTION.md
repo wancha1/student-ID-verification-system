@@ -8,6 +8,7 @@
 - The resolution RPC requires the receipt ID. It verifies the receipt's school, original meal event ID and complete submitted JSONB payload against the original snapshot supplied for resolution.
 - The resolution event stores a foreign key to the receipt. A unique partial index ensures one receipt cannot be resolved more than once.
 - The server derives `actor_user_id` from `auth.uid()` and `occurred_at` from `clock_timestamp()`; neither value is accepted from the client.
+- The server captures the resolving staff member's display name and role into immutable actor snapshot columns at decision time. Older events retain NULL snapshots and are shown as historical details unavailable; the system does not falsely reconstruct their past role from current membership.
 - For a rejection receipt, `actor_user_id` identifies the authenticated staff account that synchronized the offline event. It does **not** prove who physically served the meal: the offline meal record currently has no server-verifiable serving-actor field. `created_at` is the server receipt time, distinct from the client-reported meal timestamp. The later resolution event records the authenticated Administrator or Head Teacher who reviewed it.
 - Authenticated clients cannot directly create, update or delete rejection receipts or resolution events. Both records are append-only.
 
