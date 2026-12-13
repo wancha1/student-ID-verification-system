@@ -12,6 +12,15 @@ import java.util.concurrent.atomic.AtomicInteger
 class ScanCooldownGateTest {
 
     @Test
+    fun firstScanIsAdmittedEvenImmediatelyAfterDeviceBoot() {
+        val gate = ScanCooldownGate(cooldownMs = 1_200L)
+
+        assertTrue(gate.tryAcquire(100L))
+        assertFalse(gate.tryAcquire(1_299L))
+        assertTrue(gate.tryAcquire(1_300L))
+    }
+
+    @Test
     fun admitsOnlyOneScanWithinCooldownWindow() {
         val gate = ScanCooldownGate(cooldownMs = 1_200L)
 
