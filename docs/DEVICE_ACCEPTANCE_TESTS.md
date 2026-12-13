@@ -6,6 +6,12 @@ The app's current Android minimum SDK is 26 (Android 8.0). Use at least two phys
 
 Record device model, Android version, app version, APK SHA-256, signing certificate fingerprint, date, tester, and result for each test.
 
+## Automated QR decoder coverage
+
+The Android instrumentation suite also runs the production `QrCodeGenerator` output through Google ML Kit's QR-only barcode decoder, the same decoder library used by `QrBarcodeAnalyzer`. It checks exact payload recovery for both the plain QR and the centered-logo card variant.
+
+This is an image-decoder integration check on the CI emulator. It does **not** establish camera focus/exposure, CameraX frame delivery, permission handling, scan-to-student lookup, card activation, printed-card readability, or physical-device reliability. Those checks below remain mandatory.
+
 ## Required tests
 
 ### Installation and identity
