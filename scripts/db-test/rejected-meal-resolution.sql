@@ -39,6 +39,7 @@ BEGIN
     WHERE school_id='ltc_school_01' AND meal_record_id='synthetic-rejected-meal-001'
       AND action='ACKNOWLEDGE_VOID' AND actor_user_id=auth.uid()
       AND reason='Reviewed and voided after server rejection'
+      AND occurred_at IS NOT NULL
       AND rejection_receipt_id='20000000-0000-4000-8000-000000000001'
   ) THEN RAISE EXCEPTION 'Resolution audit did not persist actor, reason and receipt'; END IF;
 END $$;
