@@ -222,6 +222,42 @@ BEGIN
   END IF;
 END $$;
 
+-- Actor metadata is snapshotted at decision time, not joined to mutable membership data.
+DO $actor_snapshot_contract$
+DECLARE v_definition text;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.meal_resolution_events
+    WHERE meal_record_id='synthetic-rejected-meal-001'
+      AND actor_name_snapshot IS NOT NULL
+      AND actor_role_snapshot='ADMIN'
+  ) THEN
+    RAISE EXCEPTION 'Resolution did not persist the actor name and role snapshot';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.scholink_list_meal_resolution_events('ltc_school_01')
+    WHERE meal_record_id='synthetic-rejected-meal-001'
+      AND actor_name=(
+        SELECT actor_name_snapshot FROM public.meal_resolution_events
+        WHERE meal_record_id='synthetic-rejected-meal-001'
+      )
+      AND actor_role='ADMIN'
+  ) THEN
+    RAISE EXCEPTION 'Leadership history did not return the immutable actor snapshot';
+  END IF;
+
+  SELECT pg_get_functiondef(
+    'public.scholink_list_meal_resolution_events(text)'::regprocedure
+  ) INTO v_definition;
+  IF position('actor_name_snapshot' IN v_definition)=0
+     OR position('actor_role_snapshot' IN v_definition)=0
+     OR position('JOIN public.staff_memberships' IN v_definition)>0 THEN
+    RAISE EXCEPTION 'Leadership history still derives actor metadata from mutable membership';
+  END IF;
+END
+$actor_snapshot_contract$;
+
 -- Head Teacher has the same leadership-only audit-history read permission as Admin.
 SELECT set_config('test.staff_role','HEAD_TEACHER',false);
 DO $$
