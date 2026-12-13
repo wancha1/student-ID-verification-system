@@ -56,6 +56,33 @@ jobs:
           fi
           echo "A completed successful CI run exists for exact release commit $GITHUB_SHA."
 
+      - name: Require explicit authenticated staging validation for exact release commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          runs="$(curl --fail --silent --show-error \\
+            -H "Authorization: Bearer $GH_TOKEN" \\
+            -H "Accept: application/vnd.github+json" \\
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=workflow_dispatch&per_page=100")"
+          run_ids="$(jq -r --arg sha "$GITHUB_SHA" \
+            '.workflow_runs[] | select(.head_sha == $sha and .status == "completed" and .conclusion == "success") | .id' \
+            <<< "$runs")"
+          for run_id in $run_ids; do
+            jobs="$(curl --fail --silent --show-error \\
+              -H "Authorization: Bearer $GH_TOKEN" \\
+              -H "Accept: application/vnd.github+json" \\
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=100")"
+            if jq -e 'any(.jobs[]; .name == "Authenticated Supabase role-boundary tests (staging; manual opt-in)" and .status == "completed" and .conclusion == "success")' \
+              <<< "$jobs" >/dev/null; then
+              echo "Authenticated staging role-boundary tests passed for exact release commit $GITHUB_SHA."
+              exit 0
+            fi
+          done
+          echo "::error::No successful, explicitly authorized staging role-boundary test exists for exact release commit $GITHUB_SHA."
+          exit 1
+
       - name: Configure production Supabase backend
         shell: bash
         run: |
