@@ -48,7 +48,7 @@ fun CameraPreviewView(
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var activeCamera by remember { mutableStateOf<Camera?>(null) }
 
-    LaunchedEffect(context) {
+    LaunchedEffect(context, cameraRetryToken) {
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             try {
