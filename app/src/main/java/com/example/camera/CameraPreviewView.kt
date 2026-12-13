@@ -29,16 +29,16 @@ fun CameraPreviewView(
     isFlashlightOn: Boolean = false,
     useFrontCamera: Boolean = false,
     isScanningActive: Boolean = true,
-    onBarcodeScanned: (String) -> Unit
+    onBarcodeScanned: (String) -> Unit,
+    onCameraError: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnBarcodeScanned by rememberUpdatedState(onBarcodeScanned)
+    val currentOnCameraError by rememberUpdatedState(onCameraError)
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val analyzer = remember {
-        QrBarcodeAnalyzer { rawText ->
-            currentOnBarcodeScanned(rawText)
-        }
+        QrBarcodeAnalyzer { rawText -> currentOnBarcodeScanned(rawText) }
     }
 
     analyzer.setScanningEnabled(isScanningActive)
@@ -50,8 +50,14 @@ fun CameraPreviewView(
     LaunchedEffect(context) {
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
-            runCatching {
+            try {
                 cameraProvider = future.get()
+            } catch (error: Exception) {
+                val cause = error.cause ?: error
+                currentOnCameraError(
+                    cause.message?.takeIf { it.isNotBlank() }
+                        ?: "Android could not initialize the camera."
+                )
             }
         }, ContextCompat.getMainExecutor(context))
     }
@@ -59,21 +65,21 @@ fun CameraPreviewView(
     LaunchedEffect(cameraProvider, previewView, lifecycleOwner, useFrontCamera) {
         val provider = cameraProvider ?: return@LaunchedEffect
         val view = previewView ?: return@LaunchedEffect
-        runCatching {
+        activeCamera = null
+        try {
             val preview = Preview.Builder().build().also {
                 it.surfaceProvider = view.surfaceProvider
             }
             val imageAnalysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
-                .also {
-                    it.setAnalyzer(cameraExecutor, analyzer)
-                }
+                .also { it.setAnalyzer(cameraExecutor, analyzer) }
             val selector = if (useFrontCamera) {
                 CameraSelector.DEFAULT_FRONT_CAMERA
             } else {
                 CameraSelector.DEFAULT_BACK_CAMERA
             }
+
             provider.unbindAll()
             val bound = provider.bindToLifecycle(
                 lifecycleOwner,
@@ -82,9 +88,16 @@ fun CameraPreviewView(
                 imageAnalysis
             )
             activeCamera = bound
+            currentOnCameraError("")
             if (bound.cameraInfo.hasFlashUnit()) {
                 bound.cameraControl.enableTorch(isFlashlightOn)
             }
+        } catch (error: Exception) {
+            activeCamera = null
+            currentOnCameraError(
+                error.message?.takeIf { it.isNotBlank() }
+                    ?: "The selected camera could not be started."
+            )
         }
     }
 
@@ -92,6 +105,12 @@ fun CameraPreviewView(
         val cam = activeCamera ?: return@LaunchedEffect
         if (cam.cameraInfo.hasFlashUnit()) {
             runCatching { cam.cameraControl.enableTorch(isFlashlightOn) }
+                .onFailure { error ->
+                    currentOnCameraError(
+                        error.message?.takeIf { it.isNotBlank() }
+                            ?: "The flashlight could not be changed."
+                    )
+                }
         }
     }
 
@@ -103,9 +122,7 @@ fun CameraPreviewView(
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 scaleType = PreviewView.ScaleType.FILL_CENTER
-            }.also { created ->
-                previewView = created
-            }
+            }.also { previewView = it }
         },
         modifier = modifier.fillMaxSize()
     )
