@@ -29,6 +29,7 @@ fun CameraPreviewView(
     isFlashlightOn: Boolean = false,
     useFrontCamera: Boolean = false,
     isScanningActive: Boolean = true,
+    cameraRetryToken: Int = 0,
     onBarcodeScanned: (String) -> Unit,
     onCameraError: (String) -> Unit = {}
 ) {
@@ -62,7 +63,7 @@ fun CameraPreviewView(
         }, ContextCompat.getMainExecutor(context))
     }
 
-    LaunchedEffect(cameraProvider, previewView, lifecycleOwner, useFrontCamera) {
+    LaunchedEffect(cameraProvider, previewView, lifecycleOwner, useFrontCamera, cameraRetryToken) {
         val provider = cameraProvider ?: return@LaunchedEffect
         val view = previewView ?: return@LaunchedEffect
         activeCamera = null
