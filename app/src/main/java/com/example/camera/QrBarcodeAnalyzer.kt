@@ -22,7 +22,7 @@ class QrBarcodeAnalyzer(
     )
     private val isScanningEnabled = AtomicBoolean(true)
     private val isClosed = AtomicBoolean(false)
-    private val lastDetectedAtMs = AtomicLong(0L)
+    private val scanCooldown = ScanCooldownGate(SCAN_COOLDOWN_MS)
 
     fun setScanningEnabled(enabled: Boolean) {
         if (!isClosed.get()) isScanningEnabled.set(enabled)
@@ -68,15 +68,9 @@ class QrBarcodeAnalyzer(
                     if (isClosed.get() || !isScanningEnabled.get()) return@addOnSuccessListener
 
                     val now = System.currentTimeMillis()
-                    if (now - lastDetectedAtMs.get() < SCAN_COOLDOWN_MS) {
-                        return@addOnSuccessListener
-                    }
-
                     for (barcode in barcodes) {
                         val rawValue = barcode.rawValue ?: barcode.displayValue
-                        if (!rawValue.isNullOrBlank() &&
-                            lastDetectedAtMs.compareAndSet(lastDetectedAtMs.get(), now)
-                        ) {
+                        if (!rawValue.isNullOrBlank() && scanCooldown.tryAcquire(now)) {
                             isScanningEnabled.set(false)
                             onBarcodeDetected(rawValue)
                             break
@@ -98,5 +92,24 @@ class QrBarcodeAnalyzer(
 
     private companion object {
         const val SCAN_COOLDOWN_MS = 1200L
+    }
+}
+
+/**
+ * Atomically admits at most one successful scan per cooldown window.
+ * The observed timestamp must be reused for compareAndSet; reading it again
+ * after the cooldown check can allow two concurrent ML Kit callbacks through.
+ */
+internal class ScanCooldownGate(
+    private val cooldownMs: Long
+) {
+    private val lastAcceptedAtMs = AtomicLong(0L)
+
+    fun tryAcquire(nowMs: Long): Boolean {
+        while (true) {
+            val previous = lastAcceptedAtMs.get()
+            if (nowMs - previous < cooldownMs) return false
+            if (lastAcceptedAtMs.compareAndSet(previous, nowMs)) return true
+        }
     }
 }
