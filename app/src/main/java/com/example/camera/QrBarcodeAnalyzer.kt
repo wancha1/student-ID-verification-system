@@ -1,5 +1,6 @@
 package com.example.camera
 
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
@@ -67,7 +68,9 @@ class QrBarcodeAnalyzer(
                 .addOnSuccessListener { barcodes ->
                     if (isClosed.get() || !isScanningEnabled.get()) return@addOnSuccessListener
 
-                    val now = System.currentTimeMillis()
+                    // elapsedRealtime is monotonic; wall-clock adjustments must
+                    // not extend or bypass the duplicate-scan cooldown.
+                    val now = SystemClock.elapsedRealtime()
                     for (barcode in barcodes) {
                         val rawValue = barcode.rawValue ?: barcode.displayValue
                         if (!rawValue.isNullOrBlank() && scanCooldown.tryAcquire(now)) {
@@ -103,13 +106,17 @@ class QrBarcodeAnalyzer(
 internal class ScanCooldownGate(
     private val cooldownMs: Long
 ) {
-    private val lastAcceptedAtMs = AtomicLong(0L)
+    private val lastAcceptedAtMs = AtomicLong(NO_SCAN)
 
     fun tryAcquire(nowMs: Long): Boolean {
         while (true) {
             val previous = lastAcceptedAtMs.get()
-            if (nowMs - previous < cooldownMs) return false
+            if (previous != NO_SCAN && nowMs - previous < cooldownMs) return false
             if (lastAcceptedAtMs.compareAndSet(previous, nowMs)) return true
         }
+    }
+
+    private companion object {
+        const val NO_SCAN = Long.MIN_VALUE
     }
 }
