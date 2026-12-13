@@ -258,6 +258,32 @@ BEGIN
 END
 $actor_snapshot_contract$;
 
+-- A later membership rename/role change must not rewrite an existing audit actor.
+RESET ROLE;
+UPDATE public.staff_memberships
+SET full_name='Renamed Synthetic Administrator', role='HEAD_TEACHER'
+WHERE school_id='ltc_school_01'
+  AND user_id='00000000-0000-4000-8000-000000000002';
+SET ROLE authenticated;
+DO $immutable_actor_snapshot$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.scholink_list_meal_resolution_events('ltc_school_01')
+    WHERE meal_record_id='synthetic-rejected-meal-001'
+      AND actor_name='Synthetic Administrator'
+      AND actor_role='ADMIN'
+  ) THEN
+    RAISE EXCEPTION 'Historical actor metadata changed after membership rename/role change';
+  END IF;
+END
+$immutable_actor_snapshot$;
+RESET ROLE;
+UPDATE public.staff_memberships
+SET full_name='Synthetic Administrator', role='ADMIN'
+WHERE school_id='ltc_school_01'
+  AND user_id='00000000-0000-4000-8000-000000000002';
+SET ROLE authenticated;
+
 -- Head Teacher has the same leadership-only audit-history read permission as Admin.
 SELECT set_config('test.staff_role','HEAD_TEACHER',false);
 DO $$
