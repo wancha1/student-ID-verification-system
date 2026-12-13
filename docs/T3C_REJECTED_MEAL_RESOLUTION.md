@@ -38,4 +38,11 @@ The local unique key `(studentId, mealType, mealDate)` is checked before the ser
 
 ## Verification boundary
 
-Static source checks and CI workflow YAML parsing have passed locally. The PostgreSQL migration suite and Android Gradle tests have **not** been executed in this environment. GitHub Actions must provide runtime evidence before this change is considered verified. No live database has been changed.
+GitHub Actions run #2728 (run ID 49111890046) passed on commit a25107b628962b902312a991460e3a1e6842af64:
+- PostgreSQL migration integration tests, including rejected-meal receipt and resolution assertions.
+- Canonical migration replay from an empty disposable database.
+- The configured staging role-boundary job.
+- Android compilation and unit tests.
+- Four Android instrumentation tests on a CI emulator; all four completed with zero skips or failures.
+
+This is CI evidence, not physical-device acceptance. The current instrumentation suite does not prove live camera scanning, QR card issuance/activation, photo retrieval, or a two-device offline-to-online operational rehearsal. Those remain required before pilot approval. No live database has been changed.
