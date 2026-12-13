@@ -328,6 +328,11 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261213100000_scholink_read_meal_resolution_receipt_id.sql
 
+      - name: Apply immutable meal-resolution actor snapshots
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261213110000_scholink_meal_resolution_actor_snapshots.sql
+
       - name: Verify student registration approval security boundaries
         env:
           PGPASSWORD: postgres
