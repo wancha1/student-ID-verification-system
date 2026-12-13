@@ -88,6 +88,7 @@ fun GuardScannerScreen(
     var isFlashlightOn by remember { mutableStateOf(false) }
     var useFrontCamera by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
+    var cameraRetryToken by remember { mutableStateOf(0) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -112,6 +113,7 @@ fun GuardScannerScreen(
                 isFlashlightOn = isFlashlightOn,
                 useFrontCamera = useFrontCamera,
                 isScanningActive = true,
+                cameraRetryToken = cameraRetryToken,
                 onBarcodeScanned = onBarcodeDetected,
                 onCameraError = { message -> cameraError = message.ifBlank { null } }
             )
@@ -142,7 +144,7 @@ fun GuardScannerScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center
                         )
-                        Button(onClick = { cameraError = null }) {
+                        Button(onClick = { cameraRetryToken++ }) {
                             Text("Retry camera")
                         }
                     }
