@@ -2,7 +2,7 @@ package com.example
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.util.QrCodeGenerator
-import com.google.mlkit.vision.barcode.Barcode
+import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
