@@ -227,6 +227,7 @@ class SupabaseCloudBackend(
                 actorRole = event.actorRole,
                 occurredAt = java.time.Instant.parse(event.occurredAt).toEpochMilli(),
                 correctionSummary = event.reason,
+                rejectionReceiptId = event.rejectionReceiptId,
                 resolvedMealRecordId = resolvedId
             )
         }
@@ -647,7 +648,8 @@ class SupabaseCloudBackend(
         @SerialName("actor_name") val actorName: String,
         @SerialName("actor_role") val actorRole: String,
         @SerialName("occurred_at") val occurredAt: String,
-        @SerialName("resolved_snapshot") val resolvedSnapshot: kotlinx.serialization.json.JsonObject? = null
+        @SerialName("resolved_snapshot") val resolvedSnapshot: kotlinx.serialization.json.JsonObject? = null,
+        @SerialName("rejection_receipt_id") val rejectionReceiptId: String? = null
     )
 
     @Serializable
