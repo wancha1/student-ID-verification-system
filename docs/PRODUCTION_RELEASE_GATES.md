@@ -11,6 +11,15 @@ Scholink production APK generation is separate from database deployment. The APK
 5. The production environment's approval controls and all required signing secrets must be configured.
 6. Physical-device acceptance must be completed and recorded using [DEVICE_ACCEPTANCE_TESTS.md](DEVICE_ACCEPTANCE_TESTS.md).
 
+## Current staging parity blocker
+
+The isolated staging project currently records migrations only through `20261212194235`. The repository contains two later migrations that are not yet recorded there:
+
+- `20261213100000_scholink_read_meal_resolution_receipt_id.sql`
+- `20261213110000_scholink_meal_resolution_actor_snapshots.sql`
+
+Do not run the authenticated staging role-boundary test or approve a production release until these migrations have been reviewed, explicitly authorized, deployed to the isolated staging project, and parity has been re-verified. They have not been applied by this workflow.
+
 ## Running the staging role-boundary test
 
 Use GitHub Actions → CI → Run workflow. Select the exact release commit/ref and set `allow_staging_writes` to `true` only when authorized to write synthetic test data to isolated staging. The production APK workflow checks that this manual run completed successfully for the exact same commit.
