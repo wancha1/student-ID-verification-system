@@ -204,6 +204,21 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Leadership audit RPC omitted actor identity';
   END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.scholink_list_meal_resolution_events('ltc_school_01')
+    WHERE meal_record_id='synthetic-rejected-meal-001'
+      AND rejection_receipt_id='20000000-0000-4000-8000-000000000001'::uuid
+  ) THEN
+    RAISE EXCEPTION 'Leadership audit RPC omitted the acknowledge/void rejection receipt ID';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.scholink_list_meal_resolution_events('ltc_school_01')
+    WHERE meal_record_id='synthetic-rejected-meal-007'
+      AND rejection_receipt_id='20000000-0000-4000-8000-000000000007'::uuid
+  ) THEN
+    RAISE EXCEPTION 'Leadership audit RPC omitted the correct/requeue rejection receipt ID';
+  END IF;
 END $$;
 
 -- Leadership RPC must reject Meal Staff and cross-school requests.
