@@ -1,6 +1,9 @@
 -- Include the immutable server receipt reference in leadership's replicated audit history.
 -- Historical events created before receipt binding remain visible with a NULL receipt ID.
-CREATE OR REPLACE FUNCTION public.scholink_list_meal_resolution_events(p_school_id text)
+-- PostgreSQL cannot change a RETURNS TABLE row type with CREATE OR REPLACE.
+DROP FUNCTION public.scholink_list_meal_resolution_events(text);
+
+CREATE FUNCTION public.scholink_list_meal_resolution_events(p_school_id text)
 RETURNS TABLE (
   event_id uuid,
   meal_record_id text,
