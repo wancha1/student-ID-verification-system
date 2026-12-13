@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ltc-production-release
@@ -22,6 +23,38 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Restrict production builds to approved release refs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
+              echo "::error::Production tags must use vMAJOR.MINOR.PATCH."
+              exit 1
+            fi
+          elif [[ "$GITHUB_REF" != "refs/heads/main" && ! "$GITHUB_REF" =~ ^refs/heads/release/ ]]; then
+            echo "::error::Production APKs may only be dispatched from main or release/* branches."
+            exit 1
+          fi
+
+      - name: Require successful CI for this exact commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error \\
+            -H "Authorization: Bearer $GH_TOKEN" \\
+            -H "Accept: application/vnd.github+json" \\
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=100")"
+          if ! jq -e --arg sha "$GITHUB_SHA" \
+            '.workflow_runs | any(.[]; .head_sha == $sha and .status == "completed" and .conclusion == "success")' \
+            <<< "$response" >/dev/null; then
+            echo "::error::No successful CI run exists for exact release commit $GITHUB_SHA."
+            exit 1
+          fi
+          echo "A completed successful CI run exists for exact release commit $GITHUB_SHA."
 
       - name: Configure production Supabase backend
         shell: bash
