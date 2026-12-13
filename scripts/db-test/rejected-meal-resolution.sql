@@ -222,6 +222,18 @@ BEGIN
   END IF;
 END $$;
 
+-- Head Teacher has the same leadership-only audit-history read permission as Admin.
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+DO $
+DECLARE v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count
+  FROM public.scholink_list_meal_resolution_events('ltc_school_01');
+  IF v_count <> 2 THEN
+    RAISE EXCEPTION 'Head Teacher audit RPC returned % events; expected 2', v_count;
+  END IF;
+END $;
+
 -- Leadership RPC must reject Meal Staff and cross-school requests.
 SELECT set_config('test.staff_role','MEAL_STAFF',false);
 DO $$
