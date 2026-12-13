@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main, "fix/**", "feat/**", "release/**", "security/**", "integration/**"]
   workflow_dispatch:
+    inputs:
+      allow_staging_writes:
+        description: "Run authenticated tests that write synthetic records to isolated staging"
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   # Keep push and pull_request runs separate; both events fire for PR branch pushes.
@@ -352,7 +358,8 @@ jobs:
 
 
   supabase-authenticated-role-tests:
-    name: Authenticated Supabase role-boundary tests (staging)
+    name: Authenticated Supabase role-boundary tests (staging; manual opt-in)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.allow_staging_writes == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
