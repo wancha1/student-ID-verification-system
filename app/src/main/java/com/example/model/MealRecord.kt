@@ -49,7 +49,9 @@ data class MealRecord(
     val syncError: String? = null,
     val retryCount: Int = 0,
     val nextRetryAt: Long? = null,
-    val needsAttention: Boolean = false
+    val needsAttention: Boolean = false,
+    /** Immutable server receipt required to reconcile a terminal rejection. */
+    val rejectionReceiptId: String? = null
 )
 
 sealed class MealVerificationResult {
