@@ -87,6 +87,7 @@ fun GuardScannerScreen(
 
     var isFlashlightOn by remember { mutableStateOf(false) }
     var useFrontCamera by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -111,9 +112,42 @@ fun GuardScannerScreen(
                 isFlashlightOn = isFlashlightOn,
                 useFrontCamera = useFrontCamera,
                 isScanningActive = true,
-                onBarcodeScanned = onBarcodeDetected
+                onBarcodeScanned = onBarcodeDetected,
+                onCameraError = { message -> cameraError = message.ifBlank { null } }
             )
-            ScannerViewfinderOverlay()
+            if (cameraError == null) {
+                ScannerViewfinderOverlay()
+            } else {
+                Surface(
+                    color = Color(0xE6222222),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Camera unavailable",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = cameraError.orEmpty(),
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center
+                        )
+                        Button(onClick = { cameraError = null }) {
+                            Text("Retry camera")
+                        }
+                    }
+                }
+            }
         } else {
             Column(
                 modifier = Modifier
