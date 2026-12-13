@@ -25,45 +25,75 @@ class QrBarcodeAnalyzer(
     private val lastDetectedAtMs = AtomicLong(0L)
 
     fun setScanningEnabled(enabled: Boolean) {
-        isScanningEnabled.set(enabled)
+        if (!isClosed.get()) isScanningEnabled.set(enabled)
     }
 
     fun close() {
         if (isClosed.compareAndSet(false, true)) {
+            isScanningEnabled.set(false)
             runCatching { scanner.close() }
         }
     }
 
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy) {
-        val mediaImage = imageProxy.image
-        if (mediaImage == null || isClosed.get() || !isScanningEnabled.get()) {
+        if (isClosed.get() || !isScanningEnabled.get()) {
             imageProxy.close()
             return
         }
 
-        val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-        scanner.process(image)
-            .addOnSuccessListener { barcodes ->
-                if (isClosed.get() || !isScanningEnabled.get()) return@addOnSuccessListener
-                val now = System.currentTimeMillis()
-                if (now - lastDetectedAtMs.get() < SCAN_COOLDOWN_MS) return@addOnSuccessListener
+        val mediaImage = imageProxy.image
+        if (mediaImage == null) {
+            imageProxy.close()
+            return
+        }
 
-                for (barcode in barcodes) {
-                    val rawValue = barcode.rawValue ?: barcode.displayValue
-                    if (!rawValue.isNullOrBlank() && lastDetectedAtMs.compareAndSet(lastDetectedAtMs.get(), now)) {
-                        isScanningEnabled.set(false)
-                        onBarcodeDetected(rawValue)
-                        break
+        val image = try {
+            InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+        } catch (_: Exception) {
+            imageProxy.close()
+            return
+        }
+
+        // CameraX requires every delivered frame to be closed exactly once,
+        // including synchronous ML Kit submission failures.
+        val frameClosed = AtomicBoolean(false)
+        fun closeFrame() {
+            if (frameClosed.compareAndSet(false, true)) imageProxy.close()
+        }
+
+        try {
+            scanner.process(image)
+                .addOnSuccessListener { barcodes ->
+                    if (isClosed.get() || !isScanningEnabled.get()) return@addOnSuccessListener
+
+                    val now = System.currentTimeMillis()
+                    if (now - lastDetectedAtMs.get() < SCAN_COOLDOWN_MS) {
+                        return@addOnSuccessListener
+                    }
+
+                    for (barcode in barcodes) {
+                        val rawValue = barcode.rawValue ?: barcode.displayValue
+                        if (!rawValue.isNullOrBlank() &&
+                            lastDetectedAtMs.compareAndSet(lastDetectedAtMs.get(), now)
+                        ) {
+                            isScanningEnabled.set(false)
+                            onBarcodeDetected(rawValue)
+                            break
+                        }
                     }
                 }
-            }
-            .addOnFailureListener {
-                // Ignore transient analysis frame failures
-            }
-            .addOnCompleteListener {
-                imageProxy.close()
-            }
+                .addOnFailureListener {
+                    // Ignore transient analysis frame failures; the frame is
+                    // still released by the completion listener below.
+                }
+                .addOnCompleteListener {
+                    closeFrame()
+                }
+        } catch (_: Exception) {
+            // ML Kit can reject submission synchronously, e.g. during teardown.
+            closeFrame()
+        }
     }
 
     private companion object {
