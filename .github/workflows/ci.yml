@@ -52,6 +52,9 @@ jobs:
           bash -n scripts/supabase-real-token-smoke.sh
           bash -n scripts/android-device-smoke.sh
           bash -n scripts/tests/android-device-smoke-test.sh
+          bash -n scripts/tests/staging-target-guard-test.sh
+          node --check scripts/issuer-enrollment-staging-smoke.mjs
+          bash scripts/tests/staging-target-guard-test.sh
           bash scripts/tests/android-device-smoke-test.sh
           grep -Fqx '          api-level: 35' .github/workflows/ci.yml
           grep -Fqx '          script: bash scripts/android-device-smoke.sh' .github/workflows/ci.yml
