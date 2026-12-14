@@ -425,6 +425,19 @@ jobs:
           TEST_SENTINEL_ATTENDANCE_EVENT_ID: ${{ secrets.TEST_SENTINEL_ATTENDANCE_EVENT_ID }}
           TEST_SENTINEL_EXAM_EVENT_ID: ${{ secrets.TEST_SENTINEL_EXAM_EVENT_ID }}
         run: |
+          set -euo pipefail
+          if [[ "${SUPABASE_URL:-}" != "https://jzsjdybruowhlqzfqoej.supabase.co" ]]; then
+            echo "::error::Refusing authenticated role tests: SUPABASE_URL must target the isolated Scholink staging project."
+            exit 1
+          fi
+          if [[ "${TEST_SCHOOL_ID:-}" != "staging_school_01" ]]; then
+            echo "::error::Refusing authenticated role tests: TEST_SCHOOL_ID must be staging_school_01."
+            exit 1
+          fi
+          if [[ ! "${SUPABASE_PUBLISHABLE_KEY:-}" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::Refusing authenticated role tests: staging publishable key is missing or malformed."
+            exit 1
+          fi
           if [[ -n "${SUPABASE_URL:-}" && -n "${SUPABASE_PUBLISHABLE_KEY:-}" && -n "${TEST_SCHOOL_ID:-}" \
             && -n "${TEST_ADMIN_EMAIL:-}" && -n "${TEST_ADMIN_PASSWORD:-}" \
             && -n "${TEST_HEAD_TEACHER_EMAIL:-}" && -n "${TEST_HEAD_TEACHER_PASSWORD:-}" \
