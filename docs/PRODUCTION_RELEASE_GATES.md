@@ -11,14 +11,15 @@ Scholink production APK generation is separate from database deployment. The APK
 5. The production environment's approval controls and all required signing secrets must be configured.
 6. Physical-device acceptance must be completed and recorded using [DEVICE_ACCEPTANCE_TESTS.md](DEVICE_ACCEPTANCE_TESTS.md).
 
-## Current staging parity blocker
+## Current staging parity
 
-The isolated staging project currently records migrations only through `20261212194235`. The repository contains two later migrations that are not yet recorded there:
+The isolated staging project has the following later migrations applied and read-only verified:
 
 - `20261213100000_scholink_read_meal_resolution_receipt_id.sql`
 - `20261213110000_scholink_meal_resolution_actor_snapshots.sql`
+- `20261213120000_scholink_require_active_issuer_challenge_membership.sql`
 
-Do not run the authenticated staging role-boundary test or approve a production release until these migrations have been reviewed, explicitly authorized, deployed to the isolated staging project, and parity has been re-verified. They have not been applied by this workflow.
+This confirms schema parity for these migrations only. It does not replace the authenticated staging role-boundary test, which remains a separate opt-in test that writes synthetic records and audit history. Do not run it without explicit authorization. Physical-device acceptance also remains required before a pilot or production release.
 
 ## Running the staging role-boundary test
 
