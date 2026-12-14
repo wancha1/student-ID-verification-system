@@ -21,6 +21,18 @@ const baseUrl = process.env.SUPABASE_URL.replace(/\/$/, "");
 const apiKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 const schoolId = process.env.TEST_SCHOOL_ID;
 
+// This script creates issuer-enrollment and audit records. Enforce the exact
+// isolated project and tenant before the first network request.
+if (baseUrl !== "https://jzsjdybruowhlqzfqoej.supabase.co") {
+  throw new Error("Refusing issuer E2E: SUPABASE_URL is not the isolated Scholink staging project.");
+}
+if (schoolId !== "staging_school_01") {
+  throw new Error("Refusing issuer E2E: TEST_SCHOOL_ID is not the isolated staging tenant.");
+}
+if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(apiKey)) {
+  throw new Error("Refusing issuer E2E: publishable key is missing or malformed.");
+}
+
 async function request(path, token, method = "GET", body) {
   const response = await fetch(baseUrl + path, {
     method,
