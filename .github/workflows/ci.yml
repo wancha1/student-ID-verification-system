@@ -339,6 +339,11 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261213110000_scholink_meal_resolution_actor_snapshots.sql
 
+      - name: Prepare synthetic issuer challenge fixtures
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/issuer-challenge-fixture.sql
+
       - name: Apply active-membership issuer challenge guard
         env:
           PGPASSWORD: postgres
@@ -371,6 +376,11 @@ jobs:
           END
           $;
           SQL
+
+      - name: Verify active-membership issuer challenge guard behavior
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/issuer-challenge-guard.sql
 
       - name: Verify student registration approval security boundaries
         env:
