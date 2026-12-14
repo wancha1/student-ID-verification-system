@@ -13,6 +13,21 @@ trap 'status=$?; echo "::error::Staging role smoke test aborted unexpectedly for
 : "${TEST_SENTINEL_ATTENDANCE_EVENT_ID:?Set a pre-seeded staging attendance record ID}"
 : "${TEST_SENTINEL_EXAM_EVENT_ID:?Set a pre-seeded staging exam exception ID}"
 
+# Hard-stop before any network request unless both project and tenant are the
+# dedicated, isolated Scholink staging target. Never rely on secret naming.
+if [[ "$SUPABASE_URL" != "https://jzsjdybruowhlqzfqoej.supabase.co" ]]; then
+  echo "::error::Refusing role-boundary smoke test: SUPABASE_URL is not the isolated Scholink staging project."
+  exit 1
+fi
+if [[ "$TEST_SCHOOL_ID" != "staging_school_01" ]]; then
+  echo "::error::Refusing role-boundary smoke test: TEST_SCHOOL_ID is not the isolated staging tenant."
+  exit 1
+fi
+if [[ ! "$SUPABASE_PUBLISHABLE_KEY" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]]; then
+  echo "::error::Refusing role-boundary smoke test: publishable key is missing or malformed."
+  exit 1
+fi
+
 api="${SUPABASE_URL%/}"
 tmp="$(mktemp -d)"
 storage_probe_path="${TEST_SCHOOL_ID}/ci-storage-probe-${GITHUB_RUN_ID:-local}/photo.jpg"
