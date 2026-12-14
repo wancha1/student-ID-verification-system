@@ -131,16 +131,6 @@ const proofBody = {
   public_key_base64: publicKeyBase64,
   device_label: "CI E2E issuer proof test",
 };
-try {
-const proofResult = await request(
-  "/functions/v1/issuer-enrollment-proof",
-  admin.token,
-  "POST",
-  proofBody,
-);
-if (!proofResult.response.ok || proofResult.data?.enrolled !== true) {
-  throw new Error("Issuer proof completion failed (" + proofResult.response.status + "): " + String(proofResult.text).slice(0, 500));
-}
 const keyId = createHash("sha256").update(spki).digest("hex").slice(0, 16);
 const issuerKeyUrl = "/rest/v1/trusted_issuers?school_id=eq." + encodeURIComponent(schoolId)
   + "&key_id=eq." + encodeURIComponent(keyId);
@@ -156,6 +146,17 @@ async function revokeTemporaryIssuerKey() {
       (result.data.length !== 1 || result.data[0].is_revoked !== true)) {
     throw new Error("Staging issuer key cleanup did not confirm revocation.");
   }
+}
+
+try {
+const proofResult = await request(
+  "/functions/v1/issuer-enrollment-proof",
+  admin.token,
+  "POST",
+  proofBody,
+);
+if (!proofResult.response.ok || proofResult.data?.enrolled !== true) {
+  throw new Error("Issuer proof completion failed (" + proofResult.response.status + "): " + String(proofResult.text).slice(0, 500));
 }
 if (proofResult.data.key_id !== keyId) throw new Error("Server returned an unexpected issuer key ID.");
 
@@ -201,9 +202,6 @@ if (!verify("sha256", Buffer.from(parsedCanonical, "utf8"), parsedPublicKey, Buf
 }
 
 // Successful completion also confirms that cleanup revoked the temporary key.
-console.log("Issuer E2E PASS: dual-role approval, bound challenge, ECDSA proof, atomic registration, replay rejection, V2 card signature verification, and key revocation.");
-console.log("Staging request ID: " + requestId + "; key ID: " + keyId + "; QR card ID: " + cardId);
-
 console.log("Issuer E2E PASS: dual-role approval, bound challenge, ECDSA proof, atomic registration, replay rejection, V2 card signature verification, and key revocation.");
 console.log("Staging request ID: " + requestId + "; key ID: " + keyId + "; QR card ID: " + cardId);
 } finally {
