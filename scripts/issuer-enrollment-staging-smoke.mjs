@@ -21,6 +21,18 @@ const baseUrl = process.env.SUPABASE_URL.replace(/\/$/, "");
 const apiKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 const schoolId = process.env.TEST_SCHOOL_ID;
 
+// This script creates issuer-enrollment and audit records. Enforce the exact
+// isolated project and tenant before the first network request.
+if (baseUrl !== "https://jzsjdybruowhlqzfqoej.supabase.co") {
+  throw new Error("Refusing issuer E2E: SUPABASE_URL is not the isolated Scholink staging project.");
+}
+if (schoolId !== "staging_school_01") {
+  throw new Error("Refusing issuer E2E: TEST_SCHOOL_ID is not the isolated staging tenant.");
+}
+if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(apiKey)) {
+  throw new Error("Refusing issuer E2E: publishable key is missing or malformed.");
+}
+
 async function request(path, token, method = "GET", body) {
   const response = await fetch(baseUrl + path, {
     method,
@@ -119,6 +131,24 @@ const proofBody = {
   public_key_base64: publicKeyBase64,
   device_label: "CI E2E issuer proof test",
 };
+const keyId = createHash("sha256").update(spki).digest("hex").slice(0, 16);
+const issuerKeyUrl = "/rest/v1/trusted_issuers?school_id=eq." + encodeURIComponent(schoolId)
+  + "&key_id=eq." + encodeURIComponent(keyId);
+let cleanupAttempted = false;
+async function revokeTemporaryIssuerKey() {
+  if (cleanupAttempted) return;
+  cleanupAttempted = true;
+  const result = await request(issuerKeyUrl, admin.token, "PATCH", { is_revoked: true });
+  if (!result.response.ok) {
+    throw new Error("Staging issuer key cleanup failed (" + result.response.status + "): " + String(result.text).slice(0, 300));
+  }
+  if (Array.isArray(result.data) && result.data.length > 0 &&
+      (result.data.length !== 1 || result.data[0].is_revoked !== true)) {
+    throw new Error("Staging issuer key cleanup did not confirm revocation.");
+  }
+}
+
+try {
 const proofResult = await request(
   "/functions/v1/issuer-enrollment-proof",
   admin.token,
@@ -128,7 +158,6 @@ const proofResult = await request(
 if (!proofResult.response.ok || proofResult.data?.enrolled !== true) {
   throw new Error("Issuer proof completion failed (" + proofResult.response.status + "): " + String(proofResult.text).slice(0, 500));
 }
-const keyId = createHash("sha256").update(spki).digest("hex").slice(0, 16);
 if (proofResult.data.key_id !== keyId) throw new Error("Server returned an unexpected issuer key ID.");
 
 const replay = await request(
@@ -172,18 +201,11 @@ if (!verify("sha256", Buffer.from(parsedCanonical, "utf8"), parsedPublicKey, Buf
   throw new Error("Generated V2 card signature failed verifier-side verification.");
 }
 
-// Revoke the staging key after verification; this also exercises the lifecycle audit path.
-const revoke = await request(
-  "/rest/v1/trusted_issuers?school_id=eq." + encodeURIComponent(schoolId)
-    + "&key_id=eq." + encodeURIComponent(keyId),
-  admin.token,
-  "PATCH",
-  { is_revoked: true },
-);
-if (!revoke.response.ok || !Array.isArray(revoke.data) || revoke.data.length !== 1 ||
-    revoke.data[0].is_revoked !== true) {
-  throw new Error("Staging issuer key revocation failed: " + String(revoke.text).slice(0, 300));
-}
-
+// Successful completion also confirms that cleanup revoked the temporary key.
 console.log("Issuer E2E PASS: dual-role approval, bound challenge, ECDSA proof, atomic registration, replay rejection, V2 card signature verification, and key revocation.");
 console.log("Staging request ID: " + requestId + "; key ID: " + keyId + "; QR card ID: " + cardId);
+} finally {
+  // Revoke by deterministic key ID even if a later assertion fails. If proof
+  // creation never completed, the update affects zero rows and is harmless.
+  await revokeTemporaryIssuerKey();
+}

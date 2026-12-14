@@ -4,6 +4,20 @@ CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE service_role NOLOGIN;
 
+-- Synthetic staff identity fixture used by the rejected-meal audit-history RPC.
+-- The canonical schema defines this table in the school-access migration; the
+-- focused integration harness creates only the columns needed by this test.
+CREATE TABLE public.staff_memberships (
+  school_id text NOT NULL,
+  user_id uuid NOT NULL,
+  full_name text NOT NULL,
+  role text NOT NULL,
+  is_active boolean NOT NULL DEFAULT true,
+  PRIMARY KEY (school_id, user_id)
+);
+INSERT INTO public.staff_memberships (school_id, user_id, full_name, role)
+VALUES ('ltc_school_01', '00000000-0000-4000-8000-000000000002', 'Synthetic Administrator', 'ADMIN');
+
 CREATE SCHEMA auth;
 CREATE SCHEMA private;
 GRANT USAGE ON SCHEMA private TO authenticated;
@@ -23,6 +37,10 @@ LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = ''
 AS $$
   SELECT COALESCE(current_setting('test.staff_authorized', true) = 'true', false)
+     AND (
+       NULLIF(current_setting('test.staff_school_id', true), '') IS NULL
+       OR p_school_id = current_setting('test.staff_school_id', true)
+     )
      AND (
        p_roles IS NULL
        OR COALESCE(current_setting('test.staff_role', true) = ANY(p_roles), false)

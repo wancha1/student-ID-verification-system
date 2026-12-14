@@ -135,6 +135,7 @@ fun StudentAccessApp(
 
     val activeMealType by viewModel.activeMealType.collectAsStateWithLifecycle()
     val mealRecords by viewModel.mealRecords.collectAsStateWithLifecycle()
+    val mealResolutionAudits by viewModel.mealResolutionAudits.collectAsStateWithLifecycle()
     val mealScanOutcome by viewModel.mealScanOutcome.collectAsStateWithLifecycle()
     val isMealScannerOpen by viewModel.isMealScannerOpen.collectAsStateWithLifecycle()
 
@@ -752,17 +753,23 @@ if (user.role == UserRole.ADMINISTRATOR) {
                         )
                     } else if (showIssuerEnrollmentScreen) {
                         IssuerEnrollmentScreen(userRole = user.role)
-                    } else if (showMealsScreen && user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
+                    } else if (showMealsScreen && user.role in setOf(UserRole.HEAD_TEACHER_MANAGEMENT, UserRole.ADMINISTRATOR)) {
                         MealsMasterScreen(
                             user = user,
                             activeMealType = activeMealType,
                             mealRecords = mealRecords,
+                            mealResolutionAudits = mealResolutionAudits,
                             mealScanOutcome = null,
                             allStudents = allStudents,
                             onSelectMealType = { viewModel.setActiveMealType(it) },
                             onOpenScanner = { },
                             onDismissScanOutcome = { },
                             onExport = { format -> viewModel.exportDataset("MEALS", format, context) },
+                            canResolveRejectedMeals = true,
+                            onAcknowledgeRejectedMeal = { viewModel.acknowledgeRejectedMeal(it) },
+                            onCorrectAndRequeueRejectedMeal = { id, studentNo, type, date, note ->
+                                viewModel.correctAndRequeueRejectedMeal(id, studentNo, type, date, note)
+                            },
                             readOnly = true,
                             selectedMealsTab = "HISTORY"
                         )
@@ -925,6 +932,11 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         onDismissScanOutcome = { viewModel.dismissMealOutcome() },
                                         onExport = { format ->
                                             viewModel.exportDataset("MEALS", format, context)
+                                        },
+                                        canResolveRejectedMeals = false,
+                                        onAcknowledgeRejectedMeal = { viewModel.acknowledgeRejectedMeal(it) },
+                                        onCorrectAndRequeueRejectedMeal = { id, studentNo, type, date, note ->
+                                            viewModel.correctAndRequeueRejectedMeal(id, studentNo, type, date, note)
                                         },
                                         selectedMealsTab = mealsTab
                                     )

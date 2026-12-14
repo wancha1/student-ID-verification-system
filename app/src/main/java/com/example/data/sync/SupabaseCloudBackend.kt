@@ -8,6 +8,7 @@ import com.example.data.local.AttendanceRecordEntity
 import com.example.data.local.CardEntity
 import com.example.data.local.ExamExceptionEntity
 import com.example.data.local.MealRecordEntity
+import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
@@ -26,6 +27,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -203,6 +205,32 @@ class SupabaseCloudBackend(
                 offset += PAGE_SIZE
             }
         }.map { it.toEntity() }
+    }
+
+    override suspend fun fetchMealResolutionEvents(): Result<List<MealResolutionAuditEntity>> = runCatching {
+        val role = activeRole()
+        if (role !in setOf("ADMIN", "HEAD_TEACHER")) {
+            throw SecurityException("Only school leadership can view rejected-meal resolution history.")
+        }
+        client.postgrest.rpc(
+            "scholink_list_meal_resolution_events",
+            buildJsonObject { put("p_school_id", schoolId) }
+        ).decodeList<MealResolutionEventRow>().map { event ->
+            val resolvedId = event.resolvedSnapshot?.get("id")?.let {
+                runCatching { it.jsonPrimitive.content }.getOrNull()
+            }
+            MealResolutionAuditEntity(
+                id = event.eventId,
+                mealRecordId = event.mealRecordId,
+                action = if (event.action == "ACKNOWLEDGE_VOID") "ACKNOWLEDGED_VOID" else event.action,
+                actorName = event.actorName,
+                actorRole = event.actorRole,
+                occurredAt = java.time.Instant.parse(event.occurredAt).toEpochMilli(),
+                correctionSummary = event.reason,
+                rejectionReceiptId = event.rejectionReceiptId,
+                resolvedMealRecordId = resolvedId
+            )
+        }
     }
 
     override suspend fun fetchAllRemoteMealRecords(): Result<List<MealRecordEntity>> = runCatching {
@@ -400,30 +428,27 @@ class SupabaseCloudBackend(
             try {
                 val row = MealRow.from(meal, schoolId)
                 val serverOutcome = client.postgrest.rpc(
-                    "scholink_insert_meal_once",
+                    "scholink_insert_meal_with_receipt",
                     buildJsonObject {
                         put("p_row", Json.encodeToJsonElement(MealRow.serializer(), row))
                     }
-                ).decodeAs<String>()
-                val status = when (serverOutcome.uppercase()) {
-                    "INSERTED" -> MealRecordSyncStatus.INSERTED
-                    "ALREADY_ACCEPTED" -> MealRecordSyncStatus.ALREADY_ACCEPTED
-                    "DUPLICATE_CONFLICT" -> MealRecordSyncStatus.DUPLICATE_CONFLICT
-                    else -> throw IllegalStateException("Unknown meal sync outcome from server: $serverOutcome")
-                }
-                MealRecordSyncOutcome(meal.id, status)
+                ).decodeAs<kotlinx.serialization.json.JsonObject>()
+                val parsed = parseMealServerOutcome(serverOutcome)
+                MealRecordSyncOutcome(meal.id, parsed.status, parsed.reason, parsed.receiptId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (serverError: PostgrestRestException) {
                 val httpStatus = serverError.response.status.value
-                val definitiveRejection = httpStatus in 400..499 && httpStatus !in setOf(401, 408, 425, 429)
+                val outcome = classifyMealHttpStatus(httpStatus)
                 MealRecordSyncOutcome(
                     meal.id,
-                    if (definitiveRejection) MealRecordSyncStatus.REJECTED_BY_SERVER
-                    else MealRecordSyncStatus.RETRYABLE_FAILURE,
+                    outcome,
                     serverError.message?.take(500)
-                        ?: if (definitiveRejection) "The server rejected this meal record"
-                        else "Temporary server failure; this meal will be retried"
+                        ?: if (outcome == MealRecordSyncStatus.REJECTED_BY_SERVER) {
+                            "The server rejected this meal record (HTTP $httpStatus)"
+                        } else {
+                            "Temporary server failure (HTTP $httpStatus); this meal will be retried"
+                        }
                 )
             } catch (retryable: Exception) {
                 MealRecordSyncOutcome(
@@ -433,6 +458,35 @@ class SupabaseCloudBackend(
                 )
             }
         }
+    }
+
+    override suspend fun resolveRejectedMeal(
+        originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String
+    ): Result<String> = runCatching {
+        if (activeRole() !in setOf("ADMIN", "HEAD_TEACHER")) {
+            throw SecurityException("Only an Administrator or Head Teacher can resolve rejected meals.")
+        }
+        if (action !in setOf("ACKNOWLEDGE_VOID", "CORRECT_AND_REQUEUE") || reason.trim().length < 5 ||
+            receiptId.isBlank() ||
+            (action == "CORRECT_AND_REQUEUE" && (resolvedMeal == null || resolvedMeal.id == originalMeal.id)) ||
+            (action == "ACKNOWLEDGE_VOID" && resolvedMeal != null)) {
+            throw IllegalArgumentException("A valid resolution action, reason and snapshot pair are required.")
+        }
+        client.postgrest.rpc(
+            "scholink_resolve_rejected_meal",
+            buildJsonObject {
+                put("p_school_id", schoolId)
+                put("p_request_id", requestId)
+                put("p_meal_record_id", originalMeal.id)
+                put("p_action", action)
+                put("p_reason", reason.trim())
+                put("p_meal_snapshot", Json.encodeToJsonElement(MealRow.serializer(), MealRow.from(originalMeal, schoolId)))
+                put("p_resolved_snapshot", resolvedMeal?.let {
+                    Json.encodeToJsonElement(MealRow.serializer(), MealRow.from(it, schoolId))
+                } ?: JsonNull)
+                put("p_rejection_receipt_id", receiptId)
+            }
+        ).decodeAs<String>()
     }
 
     override suspend fun pushAttendanceRecords(attendance: List<AttendanceRecordEntity>): Result<Unit> = runCatching {
@@ -581,7 +635,21 @@ class SupabaseCloudBackend(
         @SerialName("user_id") val userId: String,
         val role: String,
         @SerialName("is_active") val isActive: Boolean,
-        @SerialName("has_finance_access") val hasFinanceAccess: Boolean = false
+        @SerialName("has_finance_access") val hasFinanceAccess: Boolean = false,
+        @SerialName("full_name") val fullName: String = ""
+    )
+
+    @Serializable
+    private data class MealResolutionEventRow(
+        @SerialName("event_id") val eventId: String,
+        @SerialName("meal_record_id") val mealRecordId: String,
+        val action: String,
+        val reason: String,
+        @SerialName("actor_name") val actorName: String,
+        @SerialName("actor_role") val actorRole: String,
+        @SerialName("occurred_at") val occurredAt: String,
+        @SerialName("resolved_snapshot") val resolvedSnapshot: kotlinx.serialization.json.JsonObject? = null,
+        @SerialName("rejection_receipt_id") val rejectionReceiptId: String? = null
     )
 
     @Serializable

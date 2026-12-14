@@ -6,6 +6,24 @@ The app's current Android minimum SDK is 26 (Android 8.0). Use at least two phys
 
 Record device model, Android version, app version, APK SHA-256, signing certificate fingerprint, date, tester, and result for each test.
 
+## Automated QR decoder coverage
+
+The Android instrumentation suite also runs the production `QrCodeGenerator` output through Google ML Kit's QR-only barcode decoder, the same decoder library used by `QrBarcodeAnalyzer`. It checks exact payload recovery for both the plain QR and the centered-logo card variant.
+
+This is an image-decoder integration check on the CI emulator. It does **not** establish camera focus/exposure, CameraX frame delivery, permission handling, scan-to-student lookup, card activation, printed-card readability, or physical-device reliability. Those checks below remain mandatory.
+
+## Camera failure and recovery checks
+
+- [ ] Deny camera permission on first request; verify the permission explanation and Grant Camera Permission action appear without a crash.
+- [ ] Grant permission after initially denying it; verify the scanner attempts camera startup.
+- [ ] Revoke camera permission in Android Settings while the app is backgrounded; return to the scanner and verify it updates to the permission-required state.
+- [ ] Cause camera startup/provider failure (for example, another app holds the camera); verify a generic, actionable error appears and no raw exception or stack detail is shown.
+- [ ] Cause camera binding failure where reproducible; verify the same safe error state appears.
+- [ ] Tap Retry camera after the failure condition is removed; verify provider initialization and camera binding are attempted again.
+- [ ] Toggle flashlight on a device with and without a flash unit; verify unsupported flash does not crash scanning.
+- [ ] Navigate away from the scanner during preview/analysis; verify camera use stops and no analyzer callback is delivered after disposal.
+- [ ] Repeat scanner open/close at least 10 times; verify no camera-in-use lockup, executor leak symptoms, or crash.
+
 ## Required tests
 
 ### Installation and identity

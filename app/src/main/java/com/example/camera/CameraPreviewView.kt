@@ -29,16 +29,17 @@ fun CameraPreviewView(
     isFlashlightOn: Boolean = false,
     useFrontCamera: Boolean = false,
     isScanningActive: Boolean = true,
-    onBarcodeScanned: (String) -> Unit
+    cameraRetryToken: Int = 0,
+    onBarcodeScanned: (String) -> Unit,
+    onCameraError: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnBarcodeScanned by rememberUpdatedState(onBarcodeScanned)
+    val currentOnCameraError by rememberUpdatedState(onCameraError)
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val analyzer = remember {
-        QrBarcodeAnalyzer { rawText ->
-            currentOnBarcodeScanned(rawText)
-        }
+        QrBarcodeAnalyzer { rawText -> currentOnBarcodeScanned(rawText) }
     }
 
     analyzer.setScanningEnabled(isScanningActive)
@@ -47,33 +48,35 @@ fun CameraPreviewView(
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var activeCamera by remember { mutableStateOf<Camera?>(null) }
 
-    LaunchedEffect(context) {
+    LaunchedEffect(context, cameraRetryToken) {
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
-            runCatching {
+            try {
                 cameraProvider = future.get()
+            } catch (_: Exception) {
+                currentOnCameraError(CAMERA_INITIALIZATION_ERROR)
             }
         }, ContextCompat.getMainExecutor(context))
     }
 
-    LaunchedEffect(cameraProvider, previewView, lifecycleOwner, useFrontCamera) {
+    LaunchedEffect(cameraProvider, previewView, lifecycleOwner, useFrontCamera, cameraRetryToken) {
         val provider = cameraProvider ?: return@LaunchedEffect
         val view = previewView ?: return@LaunchedEffect
-        runCatching {
+        activeCamera = null
+        try {
             val preview = Preview.Builder().build().also {
                 it.surfaceProvider = view.surfaceProvider
             }
             val imageAnalysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
-                .also {
-                    it.setAnalyzer(cameraExecutor, analyzer)
-                }
+                .also { it.setAnalyzer(cameraExecutor, analyzer) }
             val selector = if (useFrontCamera) {
                 CameraSelector.DEFAULT_FRONT_CAMERA
             } else {
                 CameraSelector.DEFAULT_BACK_CAMERA
             }
+
             provider.unbindAll()
             val bound = provider.bindToLifecycle(
                 lifecycleOwner,
@@ -82,9 +85,13 @@ fun CameraPreviewView(
                 imageAnalysis
             )
             activeCamera = bound
+            currentOnCameraError("")
             if (bound.cameraInfo.hasFlashUnit()) {
                 bound.cameraControl.enableTorch(isFlashlightOn)
             }
+        } catch (_: Exception) {
+            activeCamera = null
+            currentOnCameraError(CAMERA_START_ERROR)
         }
     }
 
@@ -92,6 +99,9 @@ fun CameraPreviewView(
         val cam = activeCamera ?: return@LaunchedEffect
         if (cam.cameraInfo.hasFlashUnit()) {
             runCatching { cam.cameraControl.enableTorch(isFlashlightOn) }
+                .onFailure {
+                    currentOnCameraError(FLASHLIGHT_ERROR)
+                }
         }
     }
 
@@ -103,9 +113,7 @@ fun CameraPreviewView(
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 scaleType = PreviewView.ScaleType.FILL_CENTER
-            }.also { created ->
-                previewView = created
-            }
+            }.also { previewView = it }
         },
         modifier = modifier.fillMaxSize()
     )
@@ -118,3 +126,10 @@ fun CameraPreviewView(
         }
     }
 }
+
+private const val CAMERA_INITIALIZATION_ERROR =
+    "Android could not initialize the camera. Check camera access and try again."
+private const val CAMERA_START_ERROR =
+    "The camera could not be started. Close other apps using the camera, then retry."
+private const val FLASHLIGHT_ERROR =
+    "The flashlight could not be changed on this device."

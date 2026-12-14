@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,9 @@ import androidx.core.content.ContextCompat
 import com.example.camera.CameraPreviewView
 import com.example.ui.theme.ApprovedGreen
 import com.example.ui.theme.GoldBright
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
 fun GuardScannerScreen(
@@ -76,6 +80,7 @@ fun GuardScannerScreen(
 ) {
     BackHandler(onBack = onCloseScanner)
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -87,11 +92,27 @@ fun GuardScannerScreen(
 
     var isFlashlightOn by remember { mutableStateOf(false) }
     var useFrontCamera by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    var cameraRetryToken by remember { mutableStateOf(0) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         hasCameraPermission = isGranted
+    }
+
+    // Re-check permission when returning from Android Settings or system permission UI.
+    DisposableEffect(context, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasCameraPermission = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(Unit) {
@@ -111,9 +132,43 @@ fun GuardScannerScreen(
                 isFlashlightOn = isFlashlightOn,
                 useFrontCamera = useFrontCamera,
                 isScanningActive = true,
-                onBarcodeScanned = onBarcodeDetected
+                cameraRetryToken = cameraRetryToken,
+                onBarcodeScanned = onBarcodeDetected,
+                onCameraError = { message -> cameraError = message.ifBlank { null } }
             )
-            ScannerViewfinderOverlay()
+            if (cameraError == null) {
+                ScannerViewfinderOverlay()
+            } else {
+                Surface(
+                    color = Color(0xE6222222),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Camera unavailable",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = cameraError.orEmpty(),
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center
+                        )
+                        Button(onClick = { cameraRetryToken++ }) {
+                            Text("Retry camera")
+                        }
+                    }
+                }
+            }
         } else {
             Column(
                 modifier = Modifier

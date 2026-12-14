@@ -4,6 +4,7 @@ import com.example.data.local.AttendanceRecordEntity
 import com.example.data.local.CardEntity
 import com.example.data.local.ExamExceptionEntity
 import com.example.data.local.MealRecordEntity
+import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
@@ -11,6 +12,9 @@ import com.example.model.FeeStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * Remote cloud backend abstraction (e.g. Firebase Firestore or remote school cluster).
@@ -18,10 +22,43 @@ import kotlinx.coroutines.sync.withLock
  */
 enum class MealRecordSyncStatus { INSERTED, ALREADY_ACCEPTED, DUPLICATE_CONFLICT, REJECTED_BY_SERVER, RETRYABLE_FAILURE }
 
+/**
+ * HTTP status alone is never proof of a business-rule rejection.
+ * A meal may enter REJECTED_BY_SERVER only after the RPC returns an explicit,
+ * authenticated structured rejection outcome with a durable server receipt.
+ * Until that contract is deployed, all HTTP failures remain retryable/fail-closed.
+ */
+internal fun classifyMealHttpStatus(@Suppress("UNUSED_PARAMETER") httpStatus: Int): MealRecordSyncStatus =
+    MealRecordSyncStatus.RETRYABLE_FAILURE
+
+internal data class ParsedMealServerOutcome(
+    val status: MealRecordSyncStatus,
+    val receiptId: String? = null,
+    val reason: String? = null
+)
+
+internal fun parseMealServerOutcome(serverOutcome: JsonObject): ParsedMealServerOutcome {
+    val statusText = serverOutcome["status"]?.jsonPrimitive?.contentOrNull
+        ?: throw IllegalStateException("Meal sync response omitted status")
+    val status = when (statusText.uppercase()) {
+        "INSERTED" -> MealRecordSyncStatus.INSERTED
+        "ALREADY_ACCEPTED" -> MealRecordSyncStatus.ALREADY_ACCEPTED
+        "DUPLICATE_CONFLICT" -> MealRecordSyncStatus.DUPLICATE_CONFLICT
+        "REJECTED_BY_SERVER" -> MealRecordSyncStatus.REJECTED_BY_SERVER
+        else -> throw IllegalStateException("Unknown meal sync outcome from server: $statusText")
+    }
+    val receiptId = serverOutcome["receipt_id"]?.jsonPrimitive?.contentOrNull
+    if (status == MealRecordSyncStatus.REJECTED_BY_SERVER && receiptId.isNullOrBlank()) {
+        throw IllegalStateException("Server rejection omitted its durable receipt ID")
+    }
+    return ParsedMealServerOutcome(status, receiptId, serverOutcome["reason"]?.jsonPrimitive?.contentOrNull)
+}
+
 data class MealRecordSyncOutcome(
     val recordId: String,
     val status: MealRecordSyncStatus,
-    val reason: String? = null
+    val reason: String? = null,
+    val receiptId: String? = null
 )
 
 interface RemoteCloudDataSource {
@@ -29,6 +66,7 @@ interface RemoteCloudDataSource {
     suspend fun fetchCardsUpdatedSince(timestamp: Long): Result<List<CardEntity>>
     suspend fun fetchGateLogsUpdatedSince(timestamp: Long): Result<List<ScanLogEntity>> = Result.success(emptyList())
     suspend fun fetchAllRemoteMealRecords(): Result<List<MealRecordEntity>>
+    suspend fun fetchMealResolutionEvents(): Result<List<com.example.data.local.MealResolutionAuditEntity>> = Result.success(emptyList())
     suspend fun fetchAllRemoteAttendanceRecords(): Result<List<AttendanceRecordEntity>>
     suspend fun fetchAllRemoteExamExceptions(): Result<List<ExamExceptionEntity>>
     suspend fun pushStudentChanges(students: List<StudentEntity>): Result<Unit>
@@ -36,6 +74,8 @@ interface RemoteCloudDataSource {
     suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit>
     suspend fun pushGateLogs(logs: List<ScanLogEntity>): Result<Unit>
     suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<List<MealRecordSyncOutcome>>
+    suspend fun resolveRejectedMeal(originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String): Result<String> =
+        Result.failure(UnsupportedOperationException("Server-side rejected-meal resolution is not supported."))
     suspend fun fetchMealEligibility(): Result<List<MealEligibilityEntity>> = Result.success(emptyList())
     suspend fun setMealEligibility(studentIds: List<String>, mealType: String, eligible: Boolean, effectiveFrom: String, effectiveUntil: String?): Result<Unit> =
         Result.failure(UnsupportedOperationException("Meal eligibility management is not supported by this backend."))
@@ -61,6 +101,7 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
         remoteMealsList.clear()
         remoteAttendanceList.clear()
         remoteExceptionsList.clear()
+        remoteMealResolutionEvents.clear()
     }
 
     private val mutex = Mutex()
@@ -70,6 +111,11 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
     private val remoteMealsList = mutableListOf<MealRecordEntity>()
     private val remoteAttendanceList = mutableListOf<AttendanceRecordEntity>()
     private val remoteExceptionsList = mutableListOf<ExamExceptionEntity>()
+    private val remoteMealResolutionEvents = linkedMapOf<String, MealResolutionAuditEntity>()
+
+    suspend fun seedRemoteMealResolutionEvents(events: List<MealResolutionAuditEntity>) = mutex.withLock {
+        events.forEach { event -> remoteMealResolutionEvents[event.id] = event }
+    }
 
     override suspend fun fetchStudentsUpdatedSince(timestamp: Long): Result<List<StudentEntity>> = mutex.withLock {
         delay(50)
@@ -91,6 +137,10 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
 
     override suspend fun fetchAllRemoteMealRecords(): Result<List<MealRecordEntity>> = mutex.withLock {
         Result.success(remoteMealsList.toList())
+    }
+
+    override suspend fun fetchMealResolutionEvents(): Result<List<MealResolutionAuditEntity>> = mutex.withLock {
+        Result.success(remoteMealResolutionEvents.values.toList())
     }
 
     override suspend fun fetchAllRemoteAttendanceRecords(): Result<List<AttendanceRecordEntity>> = mutex.withLock {
@@ -164,7 +214,8 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
                 )
                 meal.status != "SERVED" -> MealRecordSyncOutcome(
                     meal.id, MealRecordSyncStatus.REJECTED_BY_SERVER,
-                    "Only completed meal servings can be synchronized"
+                    "Only completed meal servings can be synchronized",
+                    receiptId = java.util.UUID.nameUUIDFromBytes(("memory-receipt:" + meal.id).toByteArray()).toString()
                 )
                 else -> {
                     remoteMealsList.add(meal.copy(isSyncedToCloud = true, syncStatus = "SYNCED", syncError = null))
@@ -173,6 +224,16 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
             }
         }
         Result.success(outcomes)
+    }
+
+    override suspend fun resolveRejectedMeal(originalMeal: MealRecordEntity, resolvedMeal: MealRecordEntity?, action: String, reason: String, requestId: String, receiptId: String): Result<String> = mutex.withLock {
+        if (action !in setOf("ACKNOWLEDGE_VOID", "CORRECT_AND_REQUEUE") || reason.trim().length < 5 ||
+            receiptId.isBlank() ||
+            (action == "CORRECT_AND_REQUEUE" && (resolvedMeal == null || resolvedMeal.id == originalMeal.id)) ||
+            (action == "ACKNOWLEDGE_VOID" && resolvedMeal != null)) {
+            return@withLock Result.failure(IllegalArgumentException("A valid resolution action and reason are required."))
+        }
+        Result.success(requestId)
     }
 
     override suspend fun pushAttendanceRecords(attendance: List<AttendanceRecordEntity>): Result<Unit> = mutex.withLock {

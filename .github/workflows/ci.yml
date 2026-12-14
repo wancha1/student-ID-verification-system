@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main, "fix/**", "feat/**", "release/**", "security/**", "integration/**"]
   workflow_dispatch:
+    inputs:
+      allow_staging_writes:
+        description: "Run authenticated tests that write synthetic records to isolated staging"
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   # Keep push and pull_request runs separate; both events fire for PR branch pushes.
@@ -46,6 +52,9 @@ jobs:
           bash -n scripts/supabase-real-token-smoke.sh
           bash -n scripts/android-device-smoke.sh
           bash -n scripts/tests/android-device-smoke-test.sh
+          bash -n scripts/tests/staging-target-guard-test.sh
+          node --check scripts/issuer-enrollment-staging-smoke.mjs
+          bash scripts/tests/staging-target-guard-test.sh
           bash scripts/tests/android-device-smoke-test.sh
           grep -Fqx '          api-level: 35' .github/workflows/ci.yml
           grep -Fqx '          script: bash scripts/android-device-smoke.sh' .github/workflows/ci.yml
@@ -285,11 +294,6 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/meal-eligibility.sql
-      - name: Verify concurrent meal submissions are serialized
-        env:
-          PGPASSWORD: postgres
-        run: bash scripts/db-test/meal-sync-concurrency.sh
-
       - name: Prepare synthetic registration approval fixtures
         env:
           PGPASSWORD: postgres
@@ -306,15 +310,102 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205140000_scholink_preserve_unknown_scan_audit.sql
+      - name: Apply server-side rejected-meal resolution audit migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211090000_scholink_rejected_meal_resolution_audit.sql
+      - name: Apply server-side meal rejection receipt migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211120000_scholink_meal_server_rejection_receipts.sql
+      - name: Bind rejected-meal resolution to server receipt
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211130000_scholink_bind_resolution_to_rejection_receipt.sql
+      - name: Clarify server rejection receipt actor semantics
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211140000_scholink_receipt_actor_semantics.sql
+
+      - name: Apply leadership meal resolution history RPC
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261212100000_scholink_read_meal_resolution_audit.sql
+
+      - name: Apply leadership meal resolution receipt-reference RPC
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261213100000_scholink_read_meal_resolution_receipt_id.sql
+
+      - name: Apply immutable meal-resolution actor snapshots
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261213110000_scholink_meal_resolution_actor_snapshots.sql
+
+      - name: Prepare synthetic issuer challenge fixtures
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/issuer-challenge-fixture.sql
+
+      - name: Apply active-membership issuer challenge guard
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261213120000_scholink_require_active_issuer_challenge_membership.sql
+          psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            v_definition text;
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1
+              FROM pg_trigger t
+              JOIN pg_class c ON c.oid = t.tgrelid
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public'
+                AND c.relname = 'issuer_enrollment_challenges'
+                AND t.tgname = 'issuer_challenge_requires_active_requester'
+                AND NOT t.tgisinternal
+            ) THEN
+              RAISE EXCEPTION 'Active-membership issuer challenge trigger is missing';
+            END IF;
+            SELECT pg_get_functiondef(
+              'private.require_active_issuer_requester_for_challenge()'::regprocedure
+            ) INTO v_definition;
+            IF position('private.is_active_staff' IN v_definition) = 0
+               OR position('auth.uid()' IN v_definition) = 0 THEN
+              RAISE EXCEPTION 'Issuer challenge guard does not bind the active membership to the authenticated requester';
+            END IF;
+          END
+          $$;
+          SQL
+
+      - name: Verify active-membership issuer challenge guard behavior
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/issuer-challenge-guard.sql
 
       - name: Verify student registration approval security boundaries
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-approval.sql
+      - name: Verify concurrent receipt-aware meal submissions are serialized
+        env:
+          PGPASSWORD: postgres
+        run: bash scripts/db-test/meal-sync-concurrency.sh
+      - name: Verify rejected-meal resolution audit boundaries
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/rejected-meal-resolution.sql
+      - name: Verify server-side meal rejection receipt boundaries
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/meal-server-rejection-receipts.sql
 
 
   supabase-authenticated-role-tests:
-    name: Authenticated Supabase role-boundary tests (staging)
+    name: Authenticated Supabase role-boundary tests (staging; manual opt-in)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.allow_staging_writes == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -337,6 +428,19 @@ jobs:
           TEST_SENTINEL_ATTENDANCE_EVENT_ID: ${{ secrets.TEST_SENTINEL_ATTENDANCE_EVENT_ID }}
           TEST_SENTINEL_EXAM_EVENT_ID: ${{ secrets.TEST_SENTINEL_EXAM_EVENT_ID }}
         run: |
+          set -euo pipefail
+          if [[ "${SUPABASE_URL:-}" != "https://jzsjdybruowhlqzfqoej.supabase.co" ]]; then
+            echo "::error::Refusing authenticated role tests: SUPABASE_URL must target the isolated Scholink staging project."
+            exit 1
+          fi
+          if [[ "${TEST_SCHOOL_ID:-}" != "staging_school_01" ]]; then
+            echo "::error::Refusing authenticated role tests: TEST_SCHOOL_ID must be staging_school_01."
+            exit 1
+          fi
+          if [[ ! "${SUPABASE_PUBLISHABLE_KEY:-}" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::Refusing authenticated role tests: staging publishable key is missing or malformed."
+            exit 1
+          fi
           if [[ -n "${SUPABASE_URL:-}" && -n "${SUPABASE_PUBLISHABLE_KEY:-}" && -n "${TEST_SCHOOL_ID:-}" \
             && -n "${TEST_ADMIN_EMAIL:-}" && -n "${TEST_ADMIN_PASSWORD:-}" \
             && -n "${TEST_HEAD_TEACHER_EMAIL:-}" && -n "${TEST_HEAD_TEACHER_PASSWORD:-}" \
