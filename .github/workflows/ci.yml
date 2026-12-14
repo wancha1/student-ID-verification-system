@@ -350,7 +350,7 @@ jobs:
         run: |
           psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261213120000_scholink_require_active_issuer_challenge_membership.sql
           psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 <<'SQL'
-          DO $
+          DO $$
           DECLARE
             v_definition text;
           BEGIN
@@ -374,7 +374,7 @@ jobs:
               RAISE EXCEPTION 'Issuer challenge guard does not bind the active membership to the authenticated requester';
             END IF;
           END
-          $;
+          $$;
           SQL
 
       - name: Verify active-membership issuer challenge guard behavior
