@@ -104,13 +104,17 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO authenticated;
 CREATE FUNCTION storage.foldername(object_name text)
 RETURNS text[]
 LANGUAGE sql IMMUTABLE
-AS $
+AS $folder$
   SELECT CASE
     WHEN object_name IS NULL
       OR position('/' IN trim(both '/' from object_name)) = 0
       THEN ARRAY[]::text[]
     ELSE string_to_array(
-      regexp_replace(trim(both '/' from object_name), '/[^/]*
+      regexp_replace(trim(both '/' from object_name), '/[^/]+$', ''),
+      '/'
+    )
+  END
+$folder$;
 CREATE FUNCTION storage.filename(object_name text)
 RETURNS text
 LANGUAGE sql IMMUTABLE
