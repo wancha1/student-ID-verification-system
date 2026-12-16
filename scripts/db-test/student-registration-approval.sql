@@ -7,6 +7,71 @@ SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001'
 SELECT set_config('test.staff_authorized','true',false);
 SELECT set_config('test.staff_role','HEAD_TEACHER',false);
 
+-- The narrow Head Teacher RPC must atomically persist the roster and private
+-- profile while leaving the registration pending and auditable.
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
+    'name','Synthetic RPC Registration','grade_class','Senior 1-A',
+    'updated_at_ms',123,'is_deleted',false
+  ),
+  jsonb_build_object(
+    'school_id','ltc_school_01','student_id','reg-rpc',
+    'guardian_name','Synthetic Guardian','guardian_phone','0700000000',
+    'emergency_contact','0700000001','notes','Synthetic private profile',
+    'updated_at_ms',123
+  )
+);
+DO $
+BEGIN
+ IF (SELECT registration_status FROM public.students WHERE id='reg-rpc') <> 'PENDING' THEN
+   RAISE EXCEPTION 'Head Teacher RPC registration was not pending';
+ END IF;
+ IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-rpc') <> 'Synthetic Guardian' THEN
+   RAISE EXCEPTION 'Head Teacher RPC did not persist guardian details';
+ END IF;
+ IF (SELECT count(*) FROM public.student_registration_events WHERE student_id='reg-rpc' AND event_type='SUBMITTED') <> 1 THEN
+   RAISE EXCEPTION 'Head Teacher RPC did not create exactly one submission audit event';
+ END IF;
+END $;
+
+-- An exact retry is idempotent.
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
+    'name','Synthetic RPC Registration','grade_class','Senior 1-A',
+    'updated_at_ms',123,'is_deleted',false
+  ),
+  jsonb_build_object(
+    'school_id','ltc_school_01','student_id','reg-rpc',
+    'guardian_name','Synthetic Guardian','guardian_phone','0700000000',
+    'emergency_contact','0700000001','notes','Synthetic private profile',
+    'updated_at_ms',123
+  )
+);
+
+-- A private-profile failure rolls the roster insert back too.
+DO $
+BEGIN
+ BEGIN
+  PERFORM public.scholink_submit_head_teacher_registration(
+    'ltc_school_01',
+    jsonb_build_object(
+      'school_id','ltc_school_01','id','reg-atomic-fail','student_number','SYN-REG-FAIL',
+      'name','Synthetic Atomic Failure','grade_class','Senior 1-A','updated_at_ms',124
+    ),
+    jsonb_build_object('updated_at_ms','not-a-number')
+  );
+  RAISE EXCEPTION 'Invalid private profile unexpectedly succeeded';
+ EXCEPTION WHEN invalid_text_representation THEN NULL;
+ END;
+ IF EXISTS (SELECT 1 FROM public.students WHERE id='reg-atomic-fail') THEN
+   RAISE EXCEPTION 'Failed private write left a partial student row';
+ END IF;
+END $;
+
 -- Replace the production membership lookup only inside this isolated database
 -- test with the bootstrap's explicit synthetic actor claims. The separate
 -- authenticated role-boundary suite tests real membership/RLS enforcement.
@@ -74,6 +139,37 @@ END $$;
 SET ROLE authenticated;
 
 -- Admin identity: short rejection reason must fail; valid approve/reject must work.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+
+-- A stale Head Teacher retry after Admin approval cannot rewrite the approved
+-- roster row or private profile.
+SELECT public.scholink_decide_student_registration('ltc_school_01','reg-rpc','APPROVE',NULL);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
+    'name','Tampered Retry','grade_class','Senior 2-B','updated_at_ms',999,'is_deleted',false
+  ),
+  jsonb_build_object(
+    'school_id','ltc_school_01','student_id','reg-rpc',
+    'guardian_name','Tampered Guardian','updated_at_ms',999
+  )
+);
+DO $
+BEGIN
+ IF (SELECT registration_status FROM public.students WHERE id='reg-rpc') <> 'APPROVED' THEN
+   RAISE EXCEPTION 'Stale Head Teacher retry changed Admin approval';
+ END IF;
+ IF (SELECT name FROM public.students WHERE id='reg-rpc') <> 'Synthetic RPC Registration' THEN
+   RAISE EXCEPTION 'Stale Head Teacher retry changed the approved roster row';
+ END IF;
+ IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-rpc') <> 'Synthetic Guardian' THEN
+   RAISE EXCEPTION 'Stale Head Teacher retry changed private profile data';
+ END IF;
+END $;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 SELECT set_config('test.staff_role','ADMIN',false);
 

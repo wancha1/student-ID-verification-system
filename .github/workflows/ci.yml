@@ -306,6 +306,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205140000_scholink_preserve_unknown_scan_audit.sql
+      - name: Apply atomic Head Teacher registration submission
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261216100000_scholink_head_teacher_registration_rpc.sql
 
       - name: Verify student registration approval security boundaries
         env:
