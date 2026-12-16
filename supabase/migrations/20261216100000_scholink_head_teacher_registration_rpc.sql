@@ -72,7 +72,7 @@ BEGIN
     name = EXCLUDED.name,
     first_name = EXCLUDED.first_name,
     last_name = EXCLUDED.last_name,
-    photo_path = EXCLUDED.photo_path,
+    photo_path = COALESCE(EXCLUDED.photo_path, students.photo_path),
     access_status = EXCLUDED.access_status,
     grade_class = EXCLUDED.grade_class,
     class_name = EXCLUDED.class_name,
