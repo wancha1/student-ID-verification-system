@@ -1,7 +1,6 @@
 package com.example.util
 
 import com.example.crypto.CardDateUtils
-import com.example.util.SchoolDateUtils
 import com.example.crypto.TrustedIssuerRegistry
 import com.example.crypto.ValidityCheckResult
 import com.example.data.local.AppDatabase
