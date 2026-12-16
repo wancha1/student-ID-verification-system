@@ -79,9 +79,7 @@ import com.example.ui.theme.RejectedRedLight
 import com.example.ui.theme.RejectedRedText
 import com.example.ui.theme.roleGlassBackground
 import com.example.util.ExportFormat
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.example.util.SchoolDateUtils
 
 @Composable
 fun MealsMasterScreen(
@@ -113,7 +111,7 @@ fun MealsMasterScreen(
     var correctedMealDate by remember { mutableStateOf("") }
     var correctionNote by remember { mutableStateOf("") }
 
-    val todayStr = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val todayStr = remember { SchoolDateUtils.today() }
     val todayRecords = remember(mealRecords, todayStr) {
         mealRecords.filter { it.mealDate == todayStr }
     }
