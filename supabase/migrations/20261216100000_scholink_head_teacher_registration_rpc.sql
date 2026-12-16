@@ -155,3 +155,74 @@ GRANT EXECUTE ON FUNCTION public.scholink_submit_head_teacher_registration(text,
 
 COMMENT ON FUNCTION public.scholink_submit_head_teacher_registration(text, jsonb, jsonb) IS
   'Atomically submits a Head Teacher-owned pending student registration and private profile; does not grant general student_private write access.';
+
+
+-- Head Teachers may upload or replace only the photo belonging to their own
+-- pending registration. Active school staff retain read access; Admin photo
+-- management policies remain unchanged.
+DROP POLICY IF EXISTS "head teachers upload own pending registration photos" ON storage.objects;
+CREATE POLICY "head teachers upload own pending registration photos"
+  ON storage.objects
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'student-photos'
+    AND private.is_active_staff(
+      (storage.foldername(name))[1],
+      ARRAY['HEAD_TEACHER']::text[]
+    )
+    AND (storage.foldername(name))[2] IS NOT NULL
+    AND storage.filename(name) = 'photo.jpg'
+    AND EXISTS (
+      SELECT 1
+      FROM public.students s
+      WHERE s.school_id = (storage.foldername(name))[1]
+        AND s.id = (storage.foldername(name))[2]
+        AND s.registration_status = 'PENDING'
+        AND s.created_by_user_id = (SELECT auth.uid())
+        AND s.created_by_role = 'HEAD_TEACHER'
+        AND s.is_deleted = false
+    )
+  );
+
+DROP POLICY IF EXISTS "head teachers update own pending registration photos" ON storage.objects;
+CREATE POLICY "head teachers update own pending registration photos"
+  ON storage.objects
+  FOR UPDATE TO authenticated
+  USING (
+    bucket_id = 'student-photos'
+    AND private.is_active_staff(
+      (storage.foldername(name))[1],
+      ARRAY['HEAD_TEACHER']::text[]
+    )
+    AND (storage.foldername(name))[2] IS NOT NULL
+    AND storage.filename(name) = 'photo.jpg'
+    AND EXISTS (
+      SELECT 1
+      FROM public.students s
+      WHERE s.school_id = (storage.foldername(name))[1]
+        AND s.id = (storage.foldername(name))[2]
+        AND s.registration_status = 'PENDING'
+        AND s.created_by_user_id = (SELECT auth.uid())
+        AND s.created_by_role = 'HEAD_TEACHER'
+        AND s.is_deleted = false
+    )
+  )
+  WITH CHECK (
+    bucket_id = 'student-photos'
+    AND private.is_active_staff(
+      (storage.foldername(name))[1],
+      ARRAY['HEAD_TEACHER']::text[]
+    )
+    AND (storage.foldername(name))[2] IS NOT NULL
+    AND storage.filename(name) = 'photo.jpg'
+    AND EXISTS (
+      SELECT 1
+      FROM public.students s
+      WHERE s.school_id = (storage.foldername(name))[1]
+        AND s.id = (storage.foldername(name))[2]
+        AND s.registration_status = 'PENDING'
+        AND s.created_by_user_id = (SELECT auth.uid())
+        AND s.created_by_role = 'HEAD_TEACHER'
+        AND s.is_deleted = false
+    )
+  );

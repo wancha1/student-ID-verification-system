@@ -122,6 +122,34 @@ BEGIN
  END IF;
 END $test$;
 
+DO $test$
+DECLARE
+  v_insert_check text;
+  v_update_check text;
+BEGIN
+  SELECT with_check INTO v_insert_check
+  FROM pg_policies
+  WHERE schemaname='storage'
+    AND tablename='objects'
+    AND policyname='head teachers upload own pending registration photos';
+  SELECT with_check INTO v_update_check
+  FROM pg_policies
+  WHERE schemaname='storage'
+    AND tablename='objects'
+    AND policyname='head teachers update own pending registration photos';
+
+  IF v_insert_check IS NULL
+     OR position('registration_status' IN v_insert_check) = 0
+     OR position('created_by_user_id' IN v_insert_check) = 0 THEN
+    RAISE EXCEPTION 'Head Teacher photo INSERT policy is missing its pending-registration ownership boundary';
+  END IF;
+  IF v_update_check IS NULL
+     OR position('registration_status' IN v_update_check) = 0
+     OR position('created_by_user_id' IN v_update_check) = 0 THEN
+    RAISE EXCEPTION 'Head Teacher photo UPDATE policy is missing its pending-registration ownership boundary';
+  END IF;
+END $test$;
+
 -- Head Teacher submissions must be pending.
 INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
 VALUES ('reg-pending','ltc_school_01','SYN-REG-001','Synthetic Pending','Senior 1-A',false);
