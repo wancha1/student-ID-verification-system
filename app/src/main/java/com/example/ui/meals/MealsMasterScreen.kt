@@ -83,6 +83,7 @@ import com.example.util.SchoolDateUtils
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 @Composable
 fun MealsMasterScreen(
@@ -105,7 +106,7 @@ fun MealsMasterScreen(
 ) {
     var showExportDialog by remember { mutableStateOf(false) }
     var historySearchQuery by remember { mutableStateOf("") }
-    var rejectedReportDate by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
+    var rejectedReportDate by remember { mutableStateOf(SchoolDateUtils.today()) }
     var selectedRejectedMeal by remember { mutableStateOf<MealRecord?>(null) }
     var correctionMealId by remember { mutableStateOf<String?>(null) }
     var showCorrectionDialog by remember { mutableStateOf(false) }
@@ -362,8 +363,8 @@ fun MealsMasterScreen(
                                 it.syncStatus == com.example.model.MealSyncState.REJECTED_BY_SERVER &&
                                     it.mealDate == rejectedReportDate
                             }
-                            val resolutionDateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
-                            val resolutionTimeFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US) }
+                            val resolutionDateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone(SchoolDateUtils.TIMEZONE_ID) } }
+                            val resolutionTimeFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone(SchoolDateUtils.TIMEZONE_ID) } }
                             val resolutionsForDate = mealResolutionAudits.filter {
                                 resolutionDateFormat.format(Date(it.occurredAt)) == rejectedReportDate
                             }
@@ -621,7 +622,7 @@ private fun MealRecordRow(
     modifier: Modifier = Modifier
 ) {
     val timeStr = remember(record.timestamp) {
-        SimpleDateFormat("hh:mm a", Locale.US).format(Date(record.timestamp))
+        SimpleDateFormat("hh:mm a", Locale.US).apply { timeZone = TimeZone.getTimeZone(SchoolDateUtils.TIMEZONE_ID) }.format(Date(record.timestamp))
     }
     val roleTheme = LocalRoleTheme.current
 
@@ -741,7 +742,7 @@ private fun MealOutcomeDialog(
         is MealVerificationResult.Success -> {
             val record = outcome.record
             val timeStr = remember(record.timestamp) {
-                SimpleDateFormat("hh:mm:ss a", Locale.US).format(Date(record.timestamp))
+                SimpleDateFormat("hh:mm:ss a", Locale.US).apply { timeZone = TimeZone.getTimeZone(SchoolDateUtils.TIMEZONE_ID) }.format(Date(record.timestamp))
             }
             AlertDialog(
                 onDismissRequest = onDismiss,
@@ -812,7 +813,7 @@ private fun MealOutcomeDialog(
             val student = outcome.student
             val previous = outcome.previousRecord
             val prevTime = remember(previous.timestamp) {
-                SimpleDateFormat("hh:mm a", Locale.US).format(Date(previous.timestamp))
+                SimpleDateFormat("hh:mm a", Locale.US).apply { timeZone = TimeZone.getTimeZone(SchoolDateUtils.TIMEZONE_ID) }.format(Date(previous.timestamp))
             }
             AlertDialog(
                 onDismissRequest = onDismiss,
