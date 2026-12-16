@@ -2,6 +2,9 @@
 -- Run after scripts/db-test/bootstrap.sql and the LTC school seed.
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
 -- staff_memberships is created by the earlier migration chain in this job.
+ALTER TABLE public.staff_memberships
+  ADD COLUMN IF NOT EXISTS has_finance_access boolean NOT NULL DEFAULT false;
+
 ALTER TABLE public.students
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
   ADD COLUMN IF NOT EXISTS updated_at_ms bigint NOT NULL DEFAULT 0,
@@ -61,12 +64,4 @@ INSERT INTO public.staff_memberships(school_id,user_id,full_name,role,is_active)
  ('ltc_school_01','00000000-0000-4000-8000-000000000001','Synthetic Head Teacher','HEAD_TEACHER',true);
 
 
--- The production finance helper is stubbed false in this isolated fixture so
--- the registration trigger must use only its narrow default-status exception.
-CREATE OR REPLACE FUNCTION private.has_finance_access(p_school_id text)
-RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = ''
-AS $function$
-  SELECT false;
-$function$;
+-- Finance access defaults false for synthetic staff memberships in this fixture.
