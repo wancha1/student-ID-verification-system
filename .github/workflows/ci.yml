@@ -241,6 +241,31 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261126144609_trusted_issuer_lifecycle_audit.sql
+
+      - name: Apply issuer enrollment approval workflow
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202150000_scholink_issuer_enrollment_approval_workflow.sql
+      - name: Apply issuer proof-of-possession workflow
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202180000_scholink_issuer_proof_of_possession.sql
+      - name: Apply issuer proof service-role ACL
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202190000_scholink_issuer_service_role_acl.sql
+      - name: Apply issuer key identifier ambiguity fix
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202192000_scholink_issuer_key_id_ambiguity_fix.sql
+      - name: Require active issuer challenge requester
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261213202240_scholink_require_active_issuer_challenge_membership.sql
+      - name: Guard issuer proof completion against membership revocation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261216185235_scholink_issuer_proof_active_membership_guard.sql
       - name: Apply student school-change guard migration
         env:
           PGPASSWORD: postgres
