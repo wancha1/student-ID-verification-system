@@ -271,20 +271,40 @@ class SupabaseCloudBackend(
 
         for (student in students) {
             val photoPath = uploadPhotoIfLocal(student)
-            client.from("students").upsert(
-                StudentRow.from(student, schoolId, photoPath)
-            ) { onConflict = "school_id,id" }
-            client.from("student_private").upsert(
-                StudentPrivateRow(
-                    schoolId = schoolId,
-                    studentId = student.id,
-                    guardianName = student.guardianName.takeIf { it.isNotBlank() },
-                    guardianPhone = student.guardianPhone.takeIf { it.isNotBlank() },
-                    emergencyContact = student.emergencyContact.takeIf { it.isNotBlank() },
-                    notes = student.notes.takeIf { it.isNotBlank() },
-                    updatedAtMs = student.updatedAt
-                )
-            ) { onConflict = "school_id,student_id" }
+            val studentRow = StudentRow.from(student, schoolId, photoPath)
+            val privateRow = StudentPrivateRow(
+                schoolId = schoolId,
+                studentId = student.id,
+                guardianName = student.guardianName.takeIf { it.isNotBlank() },
+                guardianPhone = student.guardianPhone.takeIf { it.isNotBlank() },
+                emergencyContact = student.emergencyContact.takeIf { it.isNotBlank() },
+                notes = student.notes.takeIf { it.isNotBlank() },
+                updatedAtMs = student.updatedAt
+            )
+
+            if (role == "HEAD_TEACHER") {
+                // The RPC commits the pending roster row and private profile
+                // together without granting general student_private write access.
+                val outcome = client.postgrest.rpc(
+                    "scholink_submit_student_registration",
+                    buildJsonObject {
+                        put("p_school_id", schoolId)
+                        put("p_student", Json.encodeToJsonElement(StudentRow.serializer(), studentRow))
+                        put("p_private", Json.encodeToJsonElement(StudentPrivateRow.serializer(), privateRow))
+                    }
+                ).decodeAs<String>()
+
+                if (outcome != "PENDING" &&
+                    outcome != "ALREADY_DECIDED:APPROVED" &&
+                    outcome != "ALREADY_DECIDED:REJECTED"
+                ) {
+                    throw IllegalStateException("Unexpected Head Teacher registration sync outcome: $outcome")
+                }
+            } else {
+                // Administrators retain the existing approved-registration path.
+                client.from("students").upsert(studentRow) { onConflict = "school_id,id" }
+                client.from("student_private").upsert(privateRow) { onConflict = "school_id,student_id" }
+            }
         }
     }
 
