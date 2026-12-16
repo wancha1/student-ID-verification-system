@@ -23,7 +23,7 @@ SELECT public.scholink_submit_head_teacher_registration(
     'updated_at_ms',123
   )
 );
-DO $
+DO $test$
 BEGIN
  IF (SELECT registration_status FROM public.students WHERE id='reg-rpc') <> 'PENDING' THEN
    RAISE EXCEPTION 'Head Teacher RPC registration was not pending';
@@ -34,7 +34,7 @@ BEGIN
  IF (SELECT count(*) FROM public.student_registration_events WHERE student_id='reg-rpc' AND event_type='SUBMITTED') <> 1 THEN
    RAISE EXCEPTION 'Head Teacher RPC did not create exactly one submission audit event';
  END IF;
-END $;
+END $test$;
 
 -- An exact retry is idempotent.
 SELECT public.scholink_submit_head_teacher_registration(
@@ -53,7 +53,7 @@ SELECT public.scholink_submit_head_teacher_registration(
 );
 
 -- A private-profile failure rolls the roster insert back too.
-DO $
+DO $test$
 BEGIN
  BEGIN
   PERFORM public.scholink_submit_head_teacher_registration(
@@ -70,7 +70,7 @@ BEGIN
  IF EXISTS (SELECT 1 FROM public.students WHERE id='reg-atomic-fail') THEN
    RAISE EXCEPTION 'Failed private write left a partial student row';
  END IF;
-END $;
+END $test$;
 
 -- Replace the production membership lookup only inside this isolated database
 -- test with the bootstrap's explicit synthetic actor claims. The separate
@@ -158,7 +158,7 @@ SELECT public.scholink_submit_head_teacher_registration(
     'guardian_name','Tampered Guardian','updated_at_ms',999
   )
 );
-DO $
+DO $test$
 BEGIN
  IF (SELECT registration_status FROM public.students WHERE id='reg-rpc') <> 'APPROVED' THEN
    RAISE EXCEPTION 'Stale Head Teacher retry changed Admin approval';
@@ -169,7 +169,7 @@ BEGIN
  IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-rpc') <> 'Synthetic Guardian' THEN
    RAISE EXCEPTION 'Stale Head Teacher retry changed private profile data';
  END IF;
-END $;
+END $test$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 SELECT set_config('test.staff_role','ADMIN',false);
 
