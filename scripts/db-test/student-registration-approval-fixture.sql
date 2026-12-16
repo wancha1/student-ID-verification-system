@@ -1,6 +1,6 @@
 -- Synthetic-only prerequisites for the student registration approval integration test.
 -- Run after scripts/db-test/bootstrap.sql and the LTC school seed.
-CREATE TABLE auth.users (id uuid PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
 -- staff_memberships is created by the earlier migration chain in this job.
 ALTER TABLE public.students
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
