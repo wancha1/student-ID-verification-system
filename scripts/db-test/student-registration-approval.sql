@@ -224,6 +224,44 @@ SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002'
 SELECT set_config('test.staff_role','ADMIN',false);
 SELECT public.scholink_decide_student_registration('ltc_school_01','reg-photo','APPROVE',NULL);
 
+-- Head Teachers must not have direct write access to arbitrary private profiles.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+DO $test$
+DECLARE affected integer;
+BEGIN
+  BEGIN
+    INSERT INTO public.student_private(school_id,student_id,guardian_name)
+    VALUES ('ltc_school_01','direct-ht-private','Forbidden Guardian');
+    RAISE EXCEPTION 'Head Teacher directly inserted a private profile';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  UPDATE public.student_private
+  SET guardian_name='Forbidden Direct Update'
+  WHERE school_id='ltc_school_01' AND student_id='reg-photo';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'Head Teacher directly updated a private profile';
+  END IF;
+END
+$test$;
+
+-- Admin direct writes remain available for the existing Admin registration path.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+UPDATE public.student_private
+SET guardian_name='Admin Updated Guardian'
+WHERE school_id='ltc_school_01' AND student_id='reg-photo';
+DO $test$
+BEGIN
+  IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-photo') <> 'Admin Updated Guardian' THEN
+    RAISE EXCEPTION 'Admin private-profile update failed';
+  END IF;
+END
+$test$;
+
 -- Admin identity: short rejection reason must fail; valid approve/reject must work.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 SELECT set_config('test.staff_role','ADMIN',false);
