@@ -887,6 +887,12 @@ class MainViewModel(
             onComplete(false, "Access Denied: Admin or Head Teacher role required.")
             return
         }
+        if (role == UserRole.HEAD_TEACHER_MANAGEMENT &&
+            !student.registrationStatus.equals("PENDING", ignoreCase = true)
+        ) {
+            onComplete(false, "Head Teachers can only edit registrations awaiting Admin approval.")
+            return
+        }
         viewModelScope.launch {
             try {
                 val result = repository.updateStudent(student)
