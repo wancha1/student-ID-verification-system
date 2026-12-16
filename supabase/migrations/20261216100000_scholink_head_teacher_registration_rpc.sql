@@ -56,7 +56,7 @@ BEGIN
     updated_at_ms, is_deleted
   ) VALUES (
     p_school_id, v_student.id, btrim(v_student.student_number), btrim(v_student.name),
-    v_student.first_name, v_student.last_name, v_student.photo_path,
+    COALESCE(v_student.first_name, ''), COALESCE(v_student.last_name, ''), v_student.photo_path,
     COALESCE(v_student.access_status, 'APPROVED'),
     COALESCE(v_student.fee_status, 'CLEARED'),
     COALESCE(v_student.grade_class, ''),

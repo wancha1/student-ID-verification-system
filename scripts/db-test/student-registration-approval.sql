@@ -27,7 +27,7 @@ SELECT public.scholink_submit_head_teacher_registration(
   'ltc_school_01',
   jsonb_build_object(
     'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
-    'name','Synthetic RPC Registration','grade_class','Senior 1-A',
+    'name','Synthetic RPC Registration','first_name','Synthetic','last_name','Registration','grade_class','Senior 1-A',
     'updated_at_ms',123,'is_deleted',false
   ),
   jsonb_build_object(
@@ -55,7 +55,7 @@ SELECT public.scholink_submit_head_teacher_registration(
   'ltc_school_01',
   jsonb_build_object(
     'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
-    'name','Synthetic RPC Registration','grade_class','Senior 1-A',
+    'name','Synthetic RPC Registration','first_name','Synthetic','last_name','Registration','grade_class','Senior 1-A',
     'updated_at_ms',123,'is_deleted',false
   ),
   jsonb_build_object(
@@ -216,7 +216,7 @@ SELECT public.scholink_submit_head_teacher_registration(
   'ltc_school_01',
   jsonb_build_object(
     'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
-    'name','Tampered Retry','grade_class','Senior 2-B','updated_at_ms',999,'is_deleted',false
+    'name','Tampered Retry','first_name','Tampered','last_name','Retry','grade_class','Senior 2-B','updated_at_ms',999,'is_deleted',false
   ),
   jsonb_build_object(
     'school_id','ltc_school_01','student_id','reg-rpc',
