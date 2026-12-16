@@ -21,6 +21,107 @@ AS $function$
      AND (p_roles IS NULL OR COALESCE(current_setting('test.staff_role', true) = ANY(p_roles), false))
 $function$;
 
+-- The narrow Head Teacher RPC atomically persists a pending registration
+-- and its private profile without granting direct student_private writes.
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
+    'name','Synthetic RPC Registration','grade_class','Senior 1-A',
+    'updated_at_ms',123,'is_deleted',false
+  ),
+  jsonb_build_object(
+    'school_id','ltc_school_01','student_id','reg-rpc',
+    'guardian_name','Synthetic Guardian','guardian_phone','0700000000',
+    'emergency_contact','0700000001','notes','Synthetic private profile',
+    'updated_at_ms',123
+  )
+);
+DO $test$
+BEGIN
+ IF (SELECT registration_status FROM public.students WHERE id='reg-rpc') <> 'PENDING' THEN
+   RAISE EXCEPTION 'Head Teacher RPC registration was not pending';
+ END IF;
+ IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-rpc') <> 'Synthetic Guardian' THEN
+   RAISE EXCEPTION 'Head Teacher RPC did not persist guardian details';
+ END IF;
+ IF (SELECT count(*) FROM public.student_registration_events WHERE student_id='reg-rpc' AND event_type='SUBMITTED') <> 1 THEN
+   RAISE EXCEPTION 'Head Teacher RPC did not create exactly one submission audit event';
+ END IF;
+END $test$;
+
+-- An exact retry is idempotent and does not duplicate submission events.
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
+    'name','Synthetic RPC Registration','grade_class','Senior 1-A',
+    'updated_at_ms',123,'is_deleted',false
+  ),
+  jsonb_build_object(
+    'school_id','ltc_school_01','student_id','reg-rpc',
+    'guardian_name','Synthetic Guardian','guardian_phone','0700000000',
+    'emergency_contact','0700000001','notes','Synthetic private profile',
+    'updated_at_ms',123
+  )
+);
+DO $test$
+BEGIN
+ IF (SELECT count(*) FROM public.student_registration_events WHERE student_id='reg-rpc' AND event_type='SUBMITTED') <> 1 THEN
+   RAISE EXCEPTION 'Idempotent retry duplicated the submission audit event';
+ END IF;
+END $test$;
+
+-- A private-profile failure rolls back the roster insert in the same transaction.
+DO $test$
+BEGIN
+ BEGIN
+  PERFORM public.scholink_submit_head_teacher_registration(
+    'ltc_school_01',
+    jsonb_build_object(
+      'school_id','ltc_school_01','id','reg-atomic-fail','student_number','SYN-REG-FAIL',
+      'name','Synthetic Atomic Failure','grade_class','Senior 1-A','updated_at_ms',124
+    ),
+    jsonb_build_object('updated_at_ms','not-a-number')
+  );
+  RAISE EXCEPTION 'Invalid private profile unexpectedly succeeded';
+ EXCEPTION WHEN invalid_text_representation THEN NULL;
+ END;
+ IF EXISTS (SELECT 1 FROM public.students WHERE id='reg-atomic-fail') THEN
+   RAISE EXCEPTION 'Failed private write left a partial student row';
+ END IF;
+END $test$;
+
+-- Head Teachers still cannot directly mutate arbitrary private profiles.
+SET ROLE authenticated;
+DO $test$
+DECLARE
+  v_rows integer;
+BEGIN
+  BEGIN
+    UPDATE public.student_private
+    SET guardian_name='Unauthorized overwrite'
+    WHERE school_id='ltc_school_01' AND student_id='reg-rpc';
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    IF v_rows > 0 THEN
+      RAISE EXCEPTION 'Head Teacher directly updated student_private';
+    END IF;
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $test$;
+RESET ROLE;
+
+DO $test$
+BEGIN
+ IF has_function_privilege('anon', 'public.scholink_submit_head_teacher_registration(text,jsonb,jsonb)', 'EXECUTE') THEN
+   RAISE EXCEPTION 'Anonymous role can execute Head Teacher registration RPC';
+ END IF;
+ IF NOT has_function_privilege('authenticated', 'public.scholink_submit_head_teacher_registration(text,jsonb,jsonb)', 'EXECUTE') THEN
+   RAISE EXCEPTION 'Authenticated role cannot execute Head Teacher registration RPC';
+ END IF;
+END $test$;
+
 -- Head Teacher submissions must be pending.
 INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
 VALUES ('reg-pending','ltc_school_01','SYN-REG-001','Synthetic Pending','Senior 1-A',false);
@@ -76,6 +177,36 @@ END $$;
 SET ROLE authenticated;
 
 -- Admin identity: short rejection reason must fail; valid approve/reject must work.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+
+-- Admin approval is final: a stale Head Teacher retry cannot overwrite it.
+SELECT public.scholink_decide_student_registration('ltc_school_01','reg-rpc','APPROVE',NULL);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
+    'name','Tampered Retry','grade_class','Senior 2-B','updated_at_ms',999,'is_deleted',false
+  ),
+  jsonb_build_object(
+    'school_id','ltc_school_01','student_id','reg-rpc',
+    'guardian_name','Tampered Guardian','updated_at_ms',999
+  )
+);
+DO $test$
+BEGIN
+ IF (SELECT registration_status FROM public.students WHERE id='reg-rpc') <> 'APPROVED' THEN
+   RAISE EXCEPTION 'Stale Head Teacher retry changed Admin approval';
+ END IF;
+ IF (SELECT name FROM public.students WHERE id='reg-rpc') <> 'Synthetic RPC Registration' THEN
+   RAISE EXCEPTION 'Stale Head Teacher retry changed the approved roster row';
+ END IF;
+ IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-rpc') <> 'Synthetic Guardian' THEN
+   RAISE EXCEPTION 'Stale Head Teacher retry changed private profile data';
+ END IF;
+END $test$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 SELECT set_config('test.staff_role','ADMIN',false);
 

@@ -298,21 +298,43 @@ class SupabaseCloudBackend(
         }
 
         for (student in students) {
+            // Photo upload uses a stable object path and is safe to retry. The
+            // roster and private profile are committed together by the RPC.
             val photoPath = uploadPhotoIfLocal(student)
-            client.from("students").upsert(
-                StudentRow.from(student, schoolId, photoPath)
-            ) { onConflict = "school_id,id" }
-            client.from("student_private").upsert(
-                StudentPrivateRow(
-                    schoolId = schoolId,
-                    studentId = student.id,
-                    guardianName = student.guardianName.takeIf { it.isNotBlank() },
-                    guardianPhone = student.guardianPhone.takeIf { it.isNotBlank() },
-                    emergencyContact = student.emergencyContact.takeIf { it.isNotBlank() },
-                    notes = student.notes.takeIf { it.isNotBlank() },
-                    updatedAtMs = student.updatedAt
+            val studentRow = StudentRow.from(student, schoolId, photoPath)
+            val privateRow = StudentPrivateRow(
+                schoolId = schoolId,
+                studentId = student.id,
+                guardianName = student.guardianName.takeIf { it.isNotBlank() },
+                guardianPhone = student.guardianPhone.takeIf { it.isNotBlank() },
+                emergencyContact = student.emergencyContact.takeIf { it.isNotBlank() },
+                notes = student.notes.takeIf { it.isNotBlank() },
+                updatedAtMs = student.updatedAt
+            )
+
+            if (role == "HEAD_TEACHER") {
+                // Head Teachers may submit their own pending registrations but
+                // must not receive general write access to student_private.
+                client.postgrest.rpc(
+                    "scholink_submit_head_teacher_registration",
+                    buildJsonObject {
+                        put("p_school_id", schoolId)
+                        put(
+                            "p_student",
+                            Json.encodeToJsonElement(StudentRow.serializer(), studentRow)
+                        )
+                        put(
+                            "p_private",
+                            Json.encodeToJsonElement(StudentPrivateRow.serializer(), privateRow)
+                        )
+                    }
                 )
-            ) { onConflict = "school_id,student_id" }
+            } else {
+                client.from("students").upsert(studentRow) { onConflict = "school_id,id" }
+                client.from("student_private").upsert(privateRow) {
+                    onConflict = "school_id,student_id"
+                }
+            }
         }
     }
 
