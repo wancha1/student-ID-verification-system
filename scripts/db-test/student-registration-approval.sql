@@ -27,7 +27,7 @@ SELECT public.scholink_submit_head_teacher_registration(
   'ltc_school_01',
   jsonb_build_object(
     'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
-    'name','Synthetic RPC Registration','first_name','Synthetic','last_name','Registration','photo_path','ltc_school_01/reg-rpc/photo.jpg','fee_status','OUTSTANDING','grade_class','Senior 1-A',
+    'name','Synthetic RPC Registration','first_name','Synthetic','last_name','Registration','photo_path','ltc_school_01/reg-rpc/photo.jpg','fee_status','CLEARED','access_status','APPROVED','grade_class','Senior 1-A',
     'updated_at_ms',123,'is_deleted',false
   ),
   jsonb_build_object(
@@ -45,8 +45,11 @@ BEGIN
  IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-rpc') <> 'Synthetic Guardian' THEN
    RAISE EXCEPTION 'Head Teacher RPC did not persist guardian details';
  END IF;
- IF (SELECT fee_status FROM public.students WHERE school_id='ltc_school_01' AND id='reg-rpc') <> 'CLEARED' THEN
-   RAISE EXCEPTION 'Head Teacher RPC allowed an unauthorized fee-status change';
+ IF (SELECT fee_status FROM public.students WHERE school_id='ltc_school_01' AND id='reg-rpc') <> 'OUTSTANDING' THEN
+   RAISE EXCEPTION 'Head Teacher RPC did not preserve the outstanding-fee default';
+ END IF;
+ IF (SELECT access_status FROM public.students WHERE school_id='ltc_school_01' AND id='reg-rpc') <> 'RESTRICTED_FEES' THEN
+   RAISE EXCEPTION 'Head Teacher RPC changed the access-status default';
  END IF;
  IF (SELECT photo_path FROM public.students WHERE school_id='ltc_school_01' AND id='reg-rpc') <> 'ltc_school_01/reg-rpc/photo.jpg' THEN
    RAISE EXCEPTION 'Head Teacher RPC did not preserve the registration photo path';
@@ -61,7 +64,7 @@ SELECT public.scholink_submit_head_teacher_registration(
   'ltc_school_01',
   jsonb_build_object(
     'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
-    'name','Synthetic RPC Registration','first_name','Synthetic','last_name','Registration','photo_path','ltc_school_01/reg-rpc/photo.jpg','fee_status','OUTSTANDING','grade_class','Senior 1-A',
+    'name','Synthetic RPC Registration','first_name','Synthetic','last_name','Registration','photo_path','ltc_school_01/reg-rpc/photo.jpg','fee_status','CLEARED','access_status','APPROVED','grade_class','Senior 1-A',
     'updated_at_ms',123,'is_deleted',false
   ),
   jsonb_build_object(
@@ -103,6 +106,7 @@ SET ROLE authenticated;
 DO $test$
 DECLARE
   v_rows integer;
+  v_insert_denied boolean := false;
 BEGIN
   BEGIN
     UPDATE public.student_private
@@ -115,8 +119,50 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;
+
+  BEGIN
+    UPDATE public.students SET name='Unauthorized roster overwrite'
+    WHERE school_id='ltc_school_01' AND id='reg-rpc';
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    IF v_rows > 0 THEN
+      RAISE EXCEPTION 'Head Teacher directly updated students';
+    END IF;
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
+    VALUES ('direct-ht','ltc_school_01','SYN-DIRECT-HT','Direct HT Insert','Senior 1-A',false);
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_insert_denied := true;
+  END;
+  IF NOT v_insert_denied THEN
+    RAISE EXCEPTION 'Head Teacher directly inserted a student outside the registration RPC';
+  END IF;
 END $test$;
 RESET ROLE;
+
+-- The fee-status trigger still blocks an ordinary Head Teacher fee change.
+DO $test$
+DECLARE
+  v_denied boolean := false;
+BEGIN
+  BEGIN
+    UPDATE public.students SET fee_status='CLEARED'
+    WHERE school_id='ltc_school_01' AND id='reg-rpc';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM = 'Explicit finance permission is required to change fee status' THEN
+      v_denied := true;
+    ELSE
+      RAISE;
+    END IF;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'Head Teacher changed fee status without finance permission';
+  END IF;
+END $test$;
+
 
 DO $test$
 BEGIN
@@ -138,6 +184,34 @@ BEGIN
  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid='private.scholink_submit_head_teacher_registration_impl(text,jsonb,jsonb)'::regprocedure) THEN
    RAISE EXCEPTION 'Private transaction implementation must be SECURITY DEFINER';
  END IF;
+END $test$;
+
+DO $test$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename='students'
+      AND policyname IN ('leadership can submit student registrations','leadership can update student profiles')
+  ) THEN
+    RAISE EXCEPTION 'Broad Head Teacher student INSERT/UPDATE policies remain';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename='students'
+      AND policyname='administrators can submit student registrations'
+      AND position('ADMIN' IN with_check) > 0
+  ) THEN
+    RAISE EXCEPTION 'Admin-only student INSERT policy is missing';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename='students'
+      AND policyname='administrators can update student profiles'
+      AND position('ADMIN' IN qual) > 0
+      AND position('ADMIN' IN with_check) > 0
+  ) THEN
+    RAISE EXCEPTION 'Admin-only student UPDATE policy is missing';
+  END IF;
 END $test$;
 
 DO $test$
@@ -170,9 +244,18 @@ BEGIN
   END IF;
 END $test$;
 
--- Head Teacher submissions must be pending.
-INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
-VALUES ('reg-pending','ltc_school_01','SYN-REG-001','Synthetic Pending','Senior 1-A',false);
+-- Head Teacher submissions must use the narrow registration RPC.
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-pending','student_number','SYN-REG-001',
+    'name','Synthetic Pending','first_name','Synthetic','last_name','Pending',
+    'grade_class','Senior 1-A','updated_at_ms',124,'is_deleted',false
+  ),
+  jsonb_build_object(
+    'guardian_name','Synthetic Guardian','updated_at_ms',124
+  )
+);
 DO $$
 BEGIN
  IF (SELECT registration_status FROM public.students WHERE id='reg-pending') <> 'PENDING' THEN
@@ -236,7 +319,7 @@ SELECT public.scholink_submit_head_teacher_registration(
   'ltc_school_01',
   jsonb_build_object(
     'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
-    'name','Tampered Retry','first_name','Tampered','last_name','Retry','fee_status','OUTSTANDING','grade_class','Senior 2-B','updated_at_ms',999,'is_deleted',false
+    'name','Tampered Retry','first_name','Tampered','last_name','Retry','fee_status','CLEARED','access_status','APPROVED','grade_class','Senior 2-B','updated_at_ms',999,'is_deleted',false
   ),
   jsonb_build_object(
     'school_id','ltc_school_01','student_id','reg-rpc',
@@ -254,8 +337,11 @@ BEGIN
  IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-rpc') <> 'Synthetic Guardian' THEN
    RAISE EXCEPTION 'Stale Head Teacher retry changed private profile data';
  END IF;
- IF (SELECT fee_status FROM public.students WHERE school_id='ltc_school_01' AND id='reg-rpc') <> 'CLEARED' THEN
+ IF (SELECT fee_status FROM public.students WHERE school_id='ltc_school_01' AND id='reg-rpc') <> 'OUTSTANDING' THEN
    RAISE EXCEPTION 'Stale Head Teacher retry changed fee status';
+ END IF;
+ IF (SELECT access_status FROM public.students WHERE school_id='ltc_school_01' AND id='reg-rpc') <> 'RESTRICTED_FEES' THEN
+   RAISE EXCEPTION 'Stale Head Teacher retry changed access status';
  END IF;
  IF (SELECT photo_path FROM public.students WHERE school_id='ltc_school_01' AND id='reg-rpc') <> 'ltc_school_01/reg-rpc/photo.jpg' THEN
    RAISE EXCEPTION 'Stale retry cleared the existing student photo path';

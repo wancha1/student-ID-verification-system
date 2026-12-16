@@ -388,7 +388,12 @@ jobs:
       - name: Apply atomic Head Teacher registration submission
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261216100000_scholink_head_teacher_registration_rpc.sql
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261216165525_scholink_head_teacher_registration_rpc.sql
+
+      - name: Apply Head Teacher registration finance and RLS boundary
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261216170000_scholink_registration_finance_rls_boundary.sql
 
       - name: Verify student registration approval security boundaries
         env:
