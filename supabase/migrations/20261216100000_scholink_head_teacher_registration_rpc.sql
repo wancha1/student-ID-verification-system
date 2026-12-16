@@ -169,6 +169,7 @@ CREATE POLICY "head teachers upload own pending registration photos"
       ARRAY['HEAD_TEACHER']::text[]
     )
     AND (storage.foldername(name))[2] IS NOT NULL
+    AND array_length(storage.foldername(name), 1) = 2
     AND storage.filename(name) = 'photo.jpg'
     AND EXISTS (
       SELECT 1
@@ -193,6 +194,7 @@ CREATE POLICY "head teachers update own pending registration photos"
       ARRAY['HEAD_TEACHER']::text[]
     )
     AND (storage.foldername(name))[2] IS NOT NULL
+    AND array_length(storage.foldername(name), 1) = 2
     AND storage.filename(name) = 'photo.jpg'
     AND EXISTS (
       SELECT 1
@@ -212,6 +214,7 @@ CREATE POLICY "head teachers update own pending registration photos"
       ARRAY['HEAD_TEACHER']::text[]
     )
     AND (storage.foldername(name))[2] IS NOT NULL
+    AND array_length(storage.foldername(name), 1) = 2
     AND storage.filename(name) = 'photo.jpg'
     AND EXISTS (
       SELECT 1

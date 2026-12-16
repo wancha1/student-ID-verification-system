@@ -155,12 +155,14 @@ BEGIN
 
   IF v_insert_check IS NULL
      OR position('registration_status' IN v_insert_check) = 0
-     OR position('created_by_user_id' IN v_insert_check) = 0 THEN
+     OR position('created_by_user_id' IN v_insert_check) = 0
+     OR position('array_length' IN v_insert_check) = 0 THEN
     RAISE EXCEPTION 'Head Teacher photo INSERT policy is missing its pending-registration ownership boundary';
   END IF;
   IF v_update_check IS NULL
      OR position('registration_status' IN v_update_check) = 0
-     OR position('created_by_user_id' IN v_update_check) = 0 THEN
+     OR position('created_by_user_id' IN v_update_check) = 0
+     OR position('array_length' IN v_update_check) = 0 THEN
     RAISE EXCEPTION 'Head Teacher photo UPDATE policy is missing its pending-registration ownership boundary';
   END IF;
 END $test$;
