@@ -50,7 +50,7 @@ BEGIN
 
   INSERT INTO public.students (
     school_id, id, student_number, name, first_name, last_name, photo_path,
-    access_status, fee_status, grade_class, class_name, stream,
+    access_status, grade_class, class_name, stream,
     is_day_scholar, day_scholar_type, transport_route, gender,
     avatar_color_seed, homeroom_teacher, academic_year, qr_token,
     updated_at_ms, is_deleted
@@ -58,7 +58,6 @@ BEGIN
     p_school_id, v_student.id, btrim(v_student.student_number), btrim(v_student.name),
     COALESCE(v_student.first_name, ''), COALESCE(v_student.last_name, ''), v_student.photo_path,
     COALESCE(v_student.access_status, 'APPROVED'),
-    COALESCE(v_student.fee_status, 'CLEARED'),
     COALESCE(v_student.grade_class, ''),
     v_student.class_name, v_student.stream,
     COALESCE(v_student.is_day_scholar, false),
@@ -75,7 +74,6 @@ BEGIN
     last_name = EXCLUDED.last_name,
     photo_path = EXCLUDED.photo_path,
     access_status = EXCLUDED.access_status,
-    fee_status = EXCLUDED.fee_status,
     grade_class = EXCLUDED.grade_class,
     class_name = EXCLUDED.class_name,
     stream = EXCLUDED.stream,

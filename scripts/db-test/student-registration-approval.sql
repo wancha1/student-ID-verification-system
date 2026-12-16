@@ -27,7 +27,7 @@ SELECT public.scholink_submit_head_teacher_registration(
   'ltc_school_01',
   jsonb_build_object(
     'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
-    'name','Synthetic RPC Registration','first_name','Synthetic','last_name','Registration','grade_class','Senior 1-A',
+    'name','Synthetic RPC Registration','first_name','Synthetic','last_name','Registration','fee_status','OUTSTANDING','grade_class','Senior 1-A',
     'updated_at_ms',123,'is_deleted',false
   ),
   jsonb_build_object(
@@ -45,6 +45,9 @@ BEGIN
  IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-rpc') <> 'Synthetic Guardian' THEN
    RAISE EXCEPTION 'Head Teacher RPC did not persist guardian details';
  END IF;
+ IF (SELECT fee_status FROM public.students WHERE school_id='ltc_school_01' AND id='reg-rpc') <> 'CLEARED' THEN
+   RAISE EXCEPTION 'Head Teacher RPC allowed an unauthorized fee-status change';
+ END IF;
  IF (SELECT count(*) FROM public.student_registration_events WHERE student_id='reg-rpc' AND event_type='SUBMITTED') <> 1 THEN
    RAISE EXCEPTION 'Head Teacher RPC did not create exactly one submission audit event';
  END IF;
@@ -55,7 +58,7 @@ SELECT public.scholink_submit_head_teacher_registration(
   'ltc_school_01',
   jsonb_build_object(
     'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
-    'name','Synthetic RPC Registration','first_name','Synthetic','last_name','Registration','grade_class','Senior 1-A',
+    'name','Synthetic RPC Registration','first_name','Synthetic','last_name','Registration','fee_status','OUTSTANDING','grade_class','Senior 1-A',
     'updated_at_ms',123,'is_deleted',false
   ),
   jsonb_build_object(
@@ -228,7 +231,7 @@ SELECT public.scholink_submit_head_teacher_registration(
   'ltc_school_01',
   jsonb_build_object(
     'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
-    'name','Tampered Retry','first_name','Tampered','last_name','Retry','grade_class','Senior 2-B','updated_at_ms',999,'is_deleted',false
+    'name','Tampered Retry','first_name','Tampered','last_name','Retry','fee_status','OUTSTANDING','grade_class','Senior 2-B','updated_at_ms',999,'is_deleted',false
   ),
   jsonb_build_object(
     'school_id','ltc_school_01','student_id','reg-rpc',
@@ -245,6 +248,9 @@ BEGIN
  END IF;
  IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-rpc') <> 'Synthetic Guardian' THEN
    RAISE EXCEPTION 'Stale Head Teacher retry changed private profile data';
+ END IF;
+ IF (SELECT fee_status FROM public.students WHERE school_id='ltc_school_01' AND id='reg-rpc') <> 'CLEARED' THEN
+   RAISE EXCEPTION 'Stale Head Teacher retry changed fee status';
  END IF;
 END $test$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
