@@ -19,7 +19,8 @@ ALTER TABLE public.students
   ADD COLUMN IF NOT EXISTS avatar_color_seed bigint,
   ADD COLUMN IF NOT EXISTS homeroom_teacher text,
   ADD COLUMN IF NOT EXISTS academic_year text,
-  ADD COLUMN IF NOT EXISTS qr_token text;
+  ADD COLUMN IF NOT EXISTS qr_token text,
+  ADD COLUMN IF NOT EXISTS photo_upload_pending boolean NOT NULL DEFAULT false;
 
 ALTER TABLE public.student_private
   ADD COLUMN IF NOT EXISTS guardian_phone text,
