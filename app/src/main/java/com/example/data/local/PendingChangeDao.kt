@@ -42,6 +42,10 @@ interface PendingChangeDao {
     @Query("UPDATE pending_changes SET status = 'SYNCED', lastAttemptAt = :attemptTime WHERE changeId = :changeId")
     suspend fun markSynced(changeId: String, attemptTime: Long = System.currentTimeMillis())
 
+    /** Marks older desired-state mutations for the same record as superseded only after the latest state was accepted. */
+    @Query("UPDATE pending_changes SET status = 'SYNCED', lastAttemptAt = :attemptTime, lastError = 'Superseded by a newer accepted desired state' WHERE entityType = :entityType AND recordId = :recordId AND changeId <> :acceptedChangeId AND status IN ('PENDING', 'FAILED')")
+    suspend fun markSupersededSynced(entityType: String, recordId: String, acceptedChangeId: String, attemptTime: Long = System.currentTimeMillis()): Int
+
     @Query("DELETE FROM pending_changes WHERE status = 'SYNCED' AND createdAt < :cutoffTime")
     suspend fun purgeSyncedChanges(cutoffTime: Long)
 
