@@ -233,8 +233,13 @@ class SyncManager(
                     }
                 }
 
-                // 5. Fetch modified student records from cloud (since last sync time)
-                val fetchStudentsResult = remoteCloudDataSource.fetchStudentsUpdatedSince((lastSuccessfulSyncTime - 5000).coerceAtLeast(-1L))
+                // 5. Reconcile the complete school roster from cloud.
+                // Student updated_at_ms values are client-written, so using a device's
+                // last-sync clock as a cross-device cursor can permanently miss updates
+                // created by a device whose clock is behind. The backend implementation
+                // pages this school-scoped snapshot; do not advance freshness metadata
+                // unless the complete fetch and local application both succeed.
+                val fetchStudentsResult = remoteCloudDataSource.fetchAllRemoteStudents()
                 if (fetchStudentsResult.isFailure) {
                     throw fetchStudentsResult.exceptionOrNull() ?: IllegalStateException("Failed to fetch remote students")
                 }
@@ -260,6 +265,10 @@ class SyncManager(
                             studentsUpdatedCount++
                         }
                     }
+                    val refreshedAt = System.currentTimeMillis()
+                    database.syncMetadataDao().setValue(
+                        SyncMetadataEntity("last_student_reference_refresh_timestamp", refreshedAt.toString(), refreshedAt)
+                    )
                 }
 
                 // One-time backfill for existing installations. Unlike the normal
