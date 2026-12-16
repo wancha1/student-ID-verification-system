@@ -47,8 +47,6 @@ import java.util.UUID
 object QrUnifiedVerifier {
 
     internal const val MEAL_ENTITLEMENT_MAX_AGE_MS = 15 * 60 * 1000L
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-
     internal fun isMealEntitlementSnapshotFresh(
         entitlement: MealEligibilityEntity?,
         now: Long,
@@ -244,8 +242,8 @@ object QrUnifiedVerifier {
             )
         }
 
-        val todayStr = dateFormat.format(Date())
         val now = System.currentTimeMillis()
+        val todayStr = SchoolDateUtils.dateAt(now)
 
         // Step 8: Apply Department Workflows
         when (department) {

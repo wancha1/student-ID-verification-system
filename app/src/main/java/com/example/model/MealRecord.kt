@@ -1,8 +1,6 @@
 package com.example.model
 
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.example.util.SchoolDateUtils
 import java.util.UUID
 
 enum class MealType(
@@ -38,7 +36,7 @@ data class MealRecord(
     val studentName: String,
     val gradeClass: String,
     val mealType: MealType,
-    val mealDate: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
+    val mealDate: String = SchoolDateUtils.today(),
     val timestamp: Long = System.currentTimeMillis(),
     val serverName: String = "Chef Jackson Omondi",
     val status: MealServingStatus = MealServingStatus.SERVED,

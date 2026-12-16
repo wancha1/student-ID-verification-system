@@ -28,6 +28,7 @@ import com.example.model.ExamClearanceStatus
 import com.example.data.database
 import com.example.data.syncManagerInstance
 import com.example.util.QrUnifiedVerifier
+import com.example.util.SchoolDateUtils
 import com.example.model.MealRecord
 import com.example.model.MealServingStatus
 import com.example.model.MealType
@@ -52,9 +53,6 @@ import com.example.util.FeedbackHelper
 import com.example.util.QrCodeUtils
 import com.example.util.QrParseResult
 import com.example.util.SecurityManager
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -779,7 +777,7 @@ class MainViewModel(
             return
         }
         viewModelScope.launch {
-            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val today = SchoolDateUtils.today()
             val result = repository.setMealEligibility(studentIds, mealType, eligible, today, null)
             _userFeedbackMessage.value = if (result.isSuccess) {
                 val action = if (eligible) "granted" else "revoked"
@@ -1467,7 +1465,7 @@ class MainViewModel(
     }
 
     private fun createInitialSampleMeals(): List<MealRecord> {
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val today = SchoolDateUtils.today()
         val now = System.currentTimeMillis()
         return listOf(
             MealRecord(
@@ -1730,7 +1728,7 @@ class MainViewModel(
                                 gradeClass = result.student.gradeClass,
                                 subject = result.attendanceSubject ?: "Mathematics",
                                 sessionName = result.attendanceSession ?: "Session",
-                                lessonDate = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()),
+                                lessonDate = SchoolDateUtils.today(),
                                 teacherName = user.name
                             )
                         }
@@ -1743,7 +1741,7 @@ class MainViewModel(
                         _scanError.value = result.message
                         if (_selectedDepartment.value == ScanDepartment.MEALS) {
                             val meal = _activeMealType.value
-                            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                            val today = SchoolDateUtils.today()
                             val existingRecord = db.mealRecordDao()
                                 .findServing(result.student.id, meal.name, today)
                                 ?.toDomain()
