@@ -294,4 +294,91 @@ BEGIN
 END
 $actor_immutable$;
 
+-- Issuer proof completion must re-check active membership inside the
+-- service-role transaction, not rely only on the earlier Edge Function check.
+INSERT INTO auth.users(id)
+VALUES
+  ('00000000-0000-0000-0000-000000000701'),
+  ('00000000-0000-0000-0000-000000000705')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.staff_memberships
+  (school_id, user_id, role, is_active, has_finance_access)
+VALUES
+  ('ltc_school_01','00000000-0000-0000-0000-000000000701','ADMIN',true,false),
+  ('ltc_school_01','00000000-0000-0000-0000-000000000705','HEAD_TEACHER',true,false)
+ON CONFLICT (school_id,user_id) DO UPDATE
+SET role=EXCLUDED.role, is_active=true, has_finance_access=false;
+
+DO $issuer_membership_revocation$
+DECLARE
+  v_request_id uuid;
+  v_public_key text := replace(encode(decode(repeat('ab',64),'hex'),'base64'), E'\n', '');
+  v_challenge record;
+  v_nonce_hash text;
+  v_key_id text;
+  v_status text;
+  v_consumed timestamptz;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000705',true);
+  v_request_id := public.scholink_request_issuer_enrollment(
+    'ltc_school_01',
+    repeat('d',64),
+    'CI membership revocation proof test',
+    v_public_key
+  );
+
+  PERFORM set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000701',true);
+  PERFORM public.scholink_decide_issuer_enrollment(v_request_id,'APPROVE',NULL);
+
+  PERFORM set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000705',true);
+  SELECT * INTO v_challenge
+  FROM public.scholink_issue_issuer_enrollment_challenge(v_request_id,v_public_key);
+  v_nonce_hash := encode(extensions.digest(decode(v_challenge.nonce_base64,'base64'),'sha256'),'hex');
+  v_key_id := substr(encode(extensions.digest(decode(v_public_key,'base64'),'sha256'),'hex'),1,16);
+
+  UPDATE public.staff_memberships
+  SET is_active=false
+  WHERE school_id='ltc_school_01'
+    AND user_id='00000000-0000-0000-0000-000000000705';
+
+  BEGIN
+    PERFORM * FROM public.scholink_issue_issuer_enrollment_challenge(v_request_id,v_public_key);
+    RAISE EXCEPTION 'Revoked Head Teacher received another issuer challenge';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    PERFORM * FROM public.scholink_complete_issuer_enrollment_proof(
+      v_challenge.challenge_id,
+      v_request_id,
+      '00000000-0000-0000-0000-000000000705',
+      v_nonce_hash,
+      v_key_id,
+      v_public_key,
+      'CI membership revocation proof test'
+    );
+    RAISE EXCEPTION 'Issuer proof completed after requester membership was revoked';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  SELECT status INTO v_status
+  FROM public.issuer_enrollment_requests
+  WHERE request_id=v_request_id;
+  SELECT consumed_at INTO v_consumed
+  FROM public.issuer_enrollment_challenges
+  WHERE challenge_id=v_challenge.challenge_id;
+
+  IF v_status <> 'APPROVED_AWAITING_PROOF' OR v_consumed IS NOT NULL
+     OR EXISTS (
+       SELECT 1 FROM public.trusted_issuers
+       WHERE school_id='ltc_school_01' AND key_id=v_key_id
+     ) THEN
+    RAISE EXCEPTION 'Revoked issuer proof attempt mutated enrollment state';
+  END IF;
+END
+$issuer_membership_revocation$;
+
 SELECT 'PASS: finance read isolation, cross-school audit isolation, and membership actor attribution' AS result;
