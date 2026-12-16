@@ -411,8 +411,15 @@ END $$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
 SELECT set_config('test.staff_role','HEAD_TEACHER',false);
 SELECT set_config('test.staff_school_id','ltc_school_01',false);
-INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
-VALUES ('reg-rejected','ltc_school_01','SYN-REG-003','Synthetic Rejected','Senior 1-A',false);
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-rejected','student_number','SYN-REG-003',
+    'name','Synthetic Rejected','first_name','Synthetic','last_name','Rejected',
+    'grade_class','Senior 1-A','updated_at_ms',126,'is_deleted',false
+  ),
+  jsonb_build_object('guardian_name','Synthetic Guardian','updated_at_ms',126)
+);
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 SELECT set_config('test.staff_role','ADMIN',false);
 SELECT public.scholink_decide_student_registration('ltc_school_01','reg-rejected','REJECT','Duplicate enrollment');
