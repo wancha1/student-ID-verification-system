@@ -6,6 +6,14 @@ CREATE ROLE service_role NOLOGIN;
 
 CREATE SCHEMA auth;
 CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS public.staff_memberships (
+  school_id text NOT NULL,
+  user_id uuid NOT NULL,
+  role text NOT NULL,
+  is_active boolean NOT NULL DEFAULT true,
+  has_finance_access boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (school_id, user_id)
+);
 CREATE SCHEMA private;
 GRANT USAGE ON SCHEMA private TO authenticated;
 
