@@ -1,6 +1,7 @@
 package com.example.util
 
 import com.example.crypto.CardDateUtils
+import com.example.util.SchoolDateUtils
 import com.example.crypto.TrustedIssuerRegistry
 import com.example.crypto.ValidityCheckResult
 import com.example.data.local.AppDatabase
@@ -47,8 +48,6 @@ import java.util.UUID
 object QrUnifiedVerifier {
 
     internal const val MEAL_ENTITLEMENT_MAX_AGE_MS = 15 * 60 * 1000L
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-
     internal fun isMealEntitlementSnapshotFresh(
         entitlement: MealEligibilityEntity?,
         now: Long,
@@ -244,8 +243,8 @@ object QrUnifiedVerifier {
             )
         }
 
-        val todayStr = dateFormat.format(Date())
         val now = System.currentTimeMillis()
+        val todayStr = SchoolDateUtils.dateAt(now)
 
         // Step 8: Apply Department Workflows
         when (department) {
