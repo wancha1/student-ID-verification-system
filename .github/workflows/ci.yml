@@ -321,6 +321,11 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261216184241_scholink_head_teacher_photo_upload_guard.sql
 
+      - name: Apply Admin-only private student write boundary
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261216185101_scholink_student_private_write_boundary.sql
+
       - name: Verify student registration approval security boundaries
         env:
           PGPASSWORD: postgres
