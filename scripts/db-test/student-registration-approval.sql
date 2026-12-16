@@ -219,4 +219,136 @@ BEGIN
  WHERE student_id IN ('reg-pending','reg-admin','reg-rejected');
  IF n <> 5 THEN RAISE EXCEPTION 'Expected 5 registration audit events, found %', n; END IF;
 END $$;
+-- Atomic Head Teacher submission: roster and private profile must commit together.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+SELECT public.scholink_submit_student_registration(
+  'ltc_school_01',
+  '{
+    "id":"rpc-reg-001",
+    "student_number":"SYN-RPC-001",
+    "name":"Synthetic RPC Student",
+    "first_name":"Synthetic",
+    "last_name":"RPC Student",
+    "access_status":"APPROVED",
+    "fee_status":"CLEARED",
+    "grade_class":"Senior 1-A",
+    "class_name":"Senior 1",
+    "stream":"A",
+    "is_day_scholar":true,
+    "day_scholar_type":"DAY_SCHOLAR_WALK",
+    "transport_route":"",
+    "gender":"Female",
+    "avatar_color_seed":42,
+    "homeroom_teacher":"Synthetic Teacher",
+    "academic_year":"2026",
+    "qr_token":"SYNTHETIC-RPC-QR",
+    "updated_at_ms":1,
+    "is_deleted":false
+  }'::jsonb,
+  '{
+    "guardian_name":"Synthetic Guardian",
+    "guardian_phone":"0700000000",
+    "emergency_contact":"0700000001",
+    "notes":"Synthetic registration test"
+  }'::jsonb
+);
+DO $function$
+BEGIN
+  IF (SELECT registration_status FROM public.students WHERE school_id='ltc_school_01' AND id='rpc-reg-001') <> 'PENDING' THEN
+    RAISE EXCEPTION 'Atomic Head Teacher submission was not PENDING';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.student_private
+    WHERE school_id='ltc_school_01' AND student_id='rpc-reg-001'
+      AND guardian_name='Synthetic Guardian'
+      AND guardian_phone='0700000000'
+      AND emergency_contact='0700000001'
+  ) THEN
+    RAISE EXCEPTION 'Atomic Head Teacher submission did not persist the private profile';
+  END IF;
+END
+$function$;
+
+-- A repeated submission is idempotent and does not duplicate the SUBMITTED event.
+SELECT public.scholink_submit_student_registration(
+  'ltc_school_01',
+  '{
+    "id":"rpc-reg-001",
+    "student_number":"SYN-RPC-001",
+    "name":"Synthetic RPC Student",
+    "first_name":"Synthetic",
+    "last_name":"RPC Student",
+    "access_status":"APPROVED",
+    "fee_status":"CLEARED",
+    "grade_class":"Senior 1-A",
+    "class_name":"Senior 1",
+    "stream":"A",
+    "is_day_scholar":true,
+    "day_scholar_type":"DAY_SCHOLAR_WALK",
+    "transport_route":"",
+    "gender":"Female",
+    "avatar_color_seed":42,
+    "homeroom_teacher":"Synthetic Teacher",
+    "academic_year":"2026",
+    "qr_token":"SYNTHETIC-RPC-QR",
+    "updated_at_ms":1,
+    "is_deleted":false
+  }'::jsonb,
+  '{
+    "guardian_name":"Synthetic Guardian",
+    "guardian_phone":"0700000000",
+    "emergency_contact":"0700000001",
+    "notes":"Synthetic registration test"
+  }'::jsonb
+);
+DO $function$
+BEGIN
+  IF (SELECT count(*) FROM public.student_registration_events WHERE student_id='rpc-reg-001' AND event_type='SUBMITTED') <> 1 THEN
+    RAISE EXCEPTION 'Idempotent registration retry duplicated the submission audit event';
+  END IF;
+END
+$function$;
+
+-- After an Admin decision, a delayed Head Teacher retry must not mutate
+-- either the decision or the private profile.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+SELECT public.scholink_decide_student_registration('ltc_school_01','rpc-reg-001','APPROVE',NULL);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+DO $function$
+DECLARE outcome text;
+BEGIN
+  outcome := public.scholink_submit_student_registration(
+    'ltc_school_01',
+    '{
+      "id":"rpc-reg-001",
+      "student_number":"SYN-RPC-001",
+      "name":"Tampered Late Retry",
+      "first_name":"Tampered",
+      "last_name":"Retry",
+      "access_status":"APPROVED",
+      "fee_status":"CLEARED",
+      "grade_class":"Senior 1-A",
+      "is_day_scholar":true,
+      "updated_at_ms":999
+    }'::jsonb,
+    '{"guardian_name":"Tampered Guardian","guardian_phone":"0799999999"}'::jsonb
+  );
+  IF outcome <> 'ALREADY_DECIDED:APPROVED' THEN
+    RAISE EXCEPTION 'Late retry returned unexpected outcome: %', outcome;
+  END IF;
+  IF (SELECT registration_status FROM public.students WHERE school_id='ltc_school_01' AND id='rpc-reg-001') <> 'APPROVED' THEN
+    RAISE EXCEPTION 'Late retry overwrote Admin approval';
+  END IF;
+  IF (SELECT name FROM public.students WHERE school_id='ltc_school_01' AND id='rpc-reg-001') <> 'Synthetic RPC Student' THEN
+    RAISE EXCEPTION 'Late retry overwrote the decided student row';
+  END IF;
+  IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='rpc-reg-001') <> 'Synthetic Guardian' THEN
+    RAISE EXCEPTION 'Late retry overwrote the decided private profile';
+  END IF;
+END
+$function$;
+
 SELECT 'student registration approval integration tests passed' AS result;
