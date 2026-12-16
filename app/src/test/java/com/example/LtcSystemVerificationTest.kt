@@ -145,10 +145,10 @@ class LtcSystemVerificationTest {
         val source = RGBLuminanceSource(width, height, pixels)
         val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
         val reader = MultiFormatReader().apply {
-            // The generated bitmap is a pure QR symbol with a standard quiet zone.
-            // Explicit hints make ZXing use its pure-symbol path in Robolectric as well as devices.
+            // Exercise ZXing's normal finder-pattern detection, as a real scanner does.
+            // PURE_BARCODE bypasses finder-pattern detection and is brittle for the
+            // scaled Android Bitmap produced by Robolectric.
             setHints(mapOf(
-                com.google.zxing.DecodeHintType.PURE_BARCODE to true,
                 com.google.zxing.DecodeHintType.TRY_HARDER to true
             ))
         }
