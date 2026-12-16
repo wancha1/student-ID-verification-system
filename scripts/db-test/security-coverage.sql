@@ -5,7 +5,7 @@
 \set ON_ERROR_STOP on
 
 -- Model the production membership capability used by the finance boundary.
-CREATE TABLE public.staff_memberships (
+CREATE TABLE IF NOT EXISTS public.staff_memberships (
   school_id text NOT NULL,
   user_id uuid NOT NULL,
   role text NOT NULL,
