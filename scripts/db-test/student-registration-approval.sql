@@ -120,6 +120,18 @@ BEGIN
  IF NOT has_function_privilege('authenticated', 'public.scholink_submit_head_teacher_registration(text,jsonb,jsonb)', 'EXECUTE') THEN
    RAISE EXCEPTION 'Authenticated role cannot execute Head Teacher registration RPC';
  END IF;
+ IF has_function_privilege('anon', 'private.scholink_submit_head_teacher_registration_impl(text,jsonb,jsonb)', 'EXECUTE') THEN
+   RAISE EXCEPTION 'Anonymous role can execute the private registration implementation';
+ END IF;
+ IF NOT has_function_privilege('authenticated', 'private.scholink_submit_head_teacher_registration_impl(text,jsonb,jsonb)', 'EXECUTE') THEN
+   RAISE EXCEPTION 'Authenticated role cannot execute the private registration implementation';
+ END IF;
+ IF (SELECT prosecdef FROM pg_proc WHERE oid='public.scholink_submit_head_teacher_registration(text,jsonb,jsonb)'::regprocedure) THEN
+   RAISE EXCEPTION 'Public PostgREST wrapper must not be SECURITY DEFINER';
+ END IF;
+ IF NOT (SELECT prosecdef FROM pg_proc WHERE oid='private.scholink_submit_head_teacher_registration_impl(text,jsonb,jsonb)'::regprocedure) THEN
+   RAISE EXCEPTION 'Private transaction implementation must be SECURITY DEFINER';
+ END IF;
 END $test$;
 
 DO $test$

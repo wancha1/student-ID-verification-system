@@ -2,7 +2,7 @@
 -- Head Teachers may submit their own pending registrations, including private
 -- guardian/emergency details, without receiving general student_private writes.
 
-CREATE OR REPLACE FUNCTION public.scholink_submit_head_teacher_registration(
+CREATE OR REPLACE FUNCTION private.scholink_submit_head_teacher_registration_impl(
   p_school_id text,
   p_student jsonb,
   p_private jsonb
@@ -148,12 +148,12 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.scholink_submit_head_teacher_registration(text, jsonb, jsonb)
+REVOKE ALL ON FUNCTION private.scholink_submit_head_teacher_registration_impl(text, jsonb, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.scholink_submit_head_teacher_registration(text, jsonb, jsonb)
+GRANT EXECUTE ON FUNCTION private.scholink_submit_head_teacher_registration_impl(text, jsonb, jsonb)
   TO authenticated;
 
-COMMENT ON FUNCTION public.scholink_submit_head_teacher_registration(text, jsonb, jsonb) IS
+COMMENT ON FUNCTION private.scholink_submit_head_teacher_registration_impl(text, jsonb, jsonb) IS
   'Atomically submits a Head Teacher-owned pending student registration and private profile; does not grant general student_private write access.';
 
 
@@ -226,3 +226,31 @@ CREATE POLICY "head teachers update own pending registration photos"
         AND s.is_deleted = false
     )
   );
+
+
+-- PostgREST entry point: invoker rights only. The narrowly scoped private
+-- implementation performs the checked transaction as its owner.
+CREATE OR REPLACE FUNCTION public.scholink_submit_head_teacher_registration(
+  p_school_id text,
+  p_student jsonb,
+  p_private jsonb
+)
+RETURNS text
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = ''
+AS $wrapper$
+  SELECT private.scholink_submit_head_teacher_registration_impl(
+    p_school_id,
+    p_student,
+    p_private
+  );
+$wrapper$;
+
+REVOKE ALL ON FUNCTION public.scholink_submit_head_teacher_registration(text, jsonb, jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.scholink_submit_head_teacher_registration(text, jsonb, jsonb)
+  TO authenticated;
+COMMENT ON FUNCTION public.scholink_submit_head_teacher_registration(text, jsonb, jsonb) IS
+  'Invoker-rights PostgREST wrapper for the private Head Teacher registration transaction.';
+GRANT USAGE ON SCHEMA private TO authenticated;
