@@ -292,61 +292,6 @@ CREATE POLICY exam_fixture_leadership_update ON public.exam_exceptions
   USING (private.is_active_staff(school_id, ARRAY['ADMIN','HEAD_TEACHER']::text[]))
   WITH CHECK (private.is_active_staff(school_id, ARRAY['ADMIN','HEAD_TEACHER']::text[]));
 
--- School seed fixture for the idempotent LTC tenant migration.
-CREATE TABLE public.schools (
-  id text PRIMARY KEY,
-  name text NOT NULL,
-  school_code text NOT NULL UNIQUE,
-  is_active boolean NOT NULL DEFAULT true,
-  student_privacy_migration_complete boolean NOT NULL DEFAULT true,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-, ''),
-      '/'
-    )
-  END
-$;
-CREATE FUNCTION storage.filename(object_name text)
-RETURNS text
-LANGUAGE sql IMMUTABLE
-AS $$
-  SELECT reverse(split_part(reverse(object_name), '/', 1))
-$$;
-CREATE POLICY "active school staff can read student photos"
-  ON storage.objects FOR SELECT TO authenticated
-  USING (
-    bucket_id = 'student-photos'
-    AND private.is_active_staff((storage.foldername(name))[1], NULL::text[])
-    AND storage.filename(name) = 'photo.jpg'
-  );
-CREATE POLICY "leadership can upload student photos"
-  ON storage.objects FOR INSERT TO authenticated
-  WITH CHECK (
-    bucket_id = 'student-photos'
-    AND private.is_active_staff((storage.foldername(name))[1], ARRAY['ADMIN','HEAD_TEACHER']::text[])
-    AND storage.filename(name) = 'photo.jpg'
-  );
-CREATE POLICY "leadership can update student photos"
-  ON storage.objects FOR UPDATE TO authenticated
-  USING (
-    bucket_id = 'student-photos'
-    AND private.is_active_staff((storage.foldername(name))[1], ARRAY['ADMIN','HEAD_TEACHER']::text[])
-    AND storage.filename(name) = 'photo.jpg'
-  )
-  WITH CHECK (
-    bucket_id = 'student-photos'
-    AND private.is_active_staff((storage.foldername(name))[1], ARRAY['ADMIN','HEAD_TEACHER']::text[])
-    AND storage.filename(name) = 'photo.jpg'
-  );
-CREATE POLICY "leadership can delete student photos"
-  ON storage.objects FOR DELETE TO authenticated
-  USING (
-    bucket_id = 'student-photos'
-    AND private.is_active_staff((storage.foldername(name))[1], ARRAY['ADMIN','HEAD_TEACHER']::text[])
-    AND storage.filename(name) = 'photo.jpg'
-  );
-
 INSERT INTO public.student_private (school_id, student_id, guardian_name)
 VALUES ('school-test', 'student-test-1', 'Synthetic guardian');
 INSERT INTO storage.objects (bucket_id, name)
