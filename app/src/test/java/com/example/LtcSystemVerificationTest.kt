@@ -8,8 +8,10 @@ import com.example.data.MockStudentRepository
 import com.example.data.RoomStudentRepository
 import com.example.data.local.AppDatabase
 import com.example.data.local.CardEntity
+import com.example.data.local.PendingChangeEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
+import com.example.data.local.SyncMetadataEntity
 import com.example.data.local.SyncEntityType
 import com.example.data.local.SyncOperationType
 import com.example.model.AccessStatus
@@ -240,6 +242,24 @@ class LtcSystemVerificationTest {
             )
             dbSession1.scanLogDao().insertLog(scanLog)
 
+            // Pending offline mutations and sync cursors must survive a database reopen.
+            val pendingChange = PendingChangeEntity(
+                changeId = "change-persistent-01",
+                entityType = SyncEntityType.STUDENT,
+                recordId = studentId,
+                operationType = SyncOperationType.UPDATE,
+                payloadJson = """{"studentId":"$studentId","operation":"UPDATE"}""",
+                status = "FAILED",
+                retryCount = 2,
+                lastError = "Synthetic offline retry failure",
+                createdAt = 1_800_000_000_000L,
+                lastAttemptAt = 1_800_000_000_500L
+            )
+            dbSession1.pendingChangeDao().enqueueChange(pendingChange)
+            dbSession1.syncMetadataDao().setValue(
+                SyncMetadataEntity("last_student_reference_refresh_timestamp", "1800000000500", 1_800_000_000_500L)
+            )
+
             // Close session (simulating app exit/process death)
             dbSession1.close()
 
@@ -262,6 +282,16 @@ class LtcSystemVerificationTest {
             val retrievedLog = dbSession2.scanLogDao().getScanLogById(logId)
             assertNotNull("Gate scan log must survive application restart", retrievedLog)
             assertEquals(GateVerificationDecision.APPROVED.name, retrievedLog?.decision)
+
+            val retrievedPendingChange = dbSession2.pendingChangeDao().getChangeById("change-persistent-01")
+            assertNotNull("Pending offline mutation must survive application restart", retrievedPendingChange)
+            assertEquals("FAILED", retrievedPendingChange?.status)
+            assertEquals(2, retrievedPendingChange?.retryCount)
+            assertEquals("Synthetic offline retry failure", retrievedPendingChange?.lastError)
+            assertEquals(
+                "1800000000500",
+                dbSession2.syncMetadataDao().getValue("last_student_reference_refresh_timestamp")
+            )
 
             dbSession2.close()
             dbFile.delete()
