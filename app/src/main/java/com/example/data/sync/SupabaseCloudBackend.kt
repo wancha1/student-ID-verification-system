@@ -298,21 +298,60 @@ class SupabaseCloudBackend(
         }
 
         for (student in students) {
-            val photoPath = uploadPhotoIfLocal(student)
-            client.from("students").upsert(
-                StudentRow.from(student, schoolId, photoPath)
-            ) { onConflict = "school_id,id" }
-            client.from("student_private").upsert(
-                StudentPrivateRow(
-                    schoolId = schoolId,
-                    studentId = student.id,
-                    guardianName = student.guardianName.takeIf { it.isNotBlank() },
-                    guardianPhone = student.guardianPhone.takeIf { it.isNotBlank() },
-                    emergencyContact = student.emergencyContact.takeIf { it.isNotBlank() },
-                    notes = student.notes.takeIf { it.isNotBlank() },
-                    updatedAtMs = student.updatedAt
-                )
-            ) { onConflict = "school_id,student_id" }
+            val privateRow = StudentPrivateRow(
+                schoolId = schoolId,
+                studentId = student.id,
+                guardianName = student.guardianName.takeIf { it.isNotBlank() },
+                guardianPhone = student.guardianPhone.takeIf { it.isNotBlank() },
+                emergencyContact = student.emergencyContact.takeIf { it.isNotBlank() },
+                notes = student.notes.takeIf { it.isNotBlank() },
+                updatedAtMs = student.updatedAt
+            )
+
+            if (role == "HEAD_TEACHER") {
+                // Create the pending row first. Storage policy then permits this
+                // Head Teacher to upload only this row's pending-registration photo.
+                val currentPhoto = student.photoUrl?.trim().orEmpty()
+                val remotePhotoPath = currentPhoto.takeIf {
+                    it.startsWith("$schoolId/") && it.endsWith("/photo.jpg")
+                }
+                val initialRow = StudentRow.from(student, schoolId, remotePhotoPath)
+
+                suspend fun submitHeadTeacherRegistration(row: StudentRow) {
+                    client.postgrest.rpc(
+                        "scholink_submit_head_teacher_registration",
+                        buildJsonObject {
+                            put("p_school_id", schoolId)
+                            put(
+                                "p_student",
+                                Json.encodeToJsonElement(StudentRow.serializer(), row)
+                            )
+                            put(
+                                "p_private",
+                                Json.encodeToJsonElement(StudentPrivateRow.serializer(), privateRow)
+                            )
+                        }
+                    )
+                }
+
+                submitHeadTeacherRegistration(initialRow)
+
+                // Local photo bytes are uploaded only after the pending row exists.
+                // A second idempotent RPC attaches the stable object path.
+                if (currentPhoto.isNotBlank() && remotePhotoPath == null) {
+                    val uploadedPhotoPath = uploadPhotoIfLocal(student)
+                    if (uploadedPhotoPath != null) {
+                        submitHeadTeacherRegistration(initialRow.copy(photoPath = uploadedPhotoPath))
+                    }
+                }
+            } else {
+                val photoPath = uploadPhotoIfLocal(student)
+                val studentRow = StudentRow.from(student, schoolId, photoPath)
+                client.from("students").upsert(studentRow) { onConflict = "school_id,id" }
+                client.from("student_private").upsert(privateRow) {
+                    onConflict = "school_id,student_id"
+                }
+            }
         }
     }
 
