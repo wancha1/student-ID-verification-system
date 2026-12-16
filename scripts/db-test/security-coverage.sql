@@ -310,6 +310,7 @@ VALUES
 ON CONFLICT (school_id,user_id) DO UPDATE
 SET role=EXCLUDED.role, is_active=true, has_finance_access=false;
 
+BEGIN;
 DO $issuer_membership_revocation$
 DECLARE
   v_request_id uuid;
@@ -380,5 +381,6 @@ BEGIN
   END IF;
 END
 $issuer_membership_revocation$;
+ROLLBACK;
 
 SELECT 'PASS: finance read isolation, cross-school audit isolation, and membership actor attribution' AS result;
