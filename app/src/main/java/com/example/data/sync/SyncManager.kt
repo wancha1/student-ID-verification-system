@@ -8,7 +8,6 @@ import com.example.data.local.SyncEntityType
 import com.example.data.local.SyncOperationType
 import com.example.data.local.StudentProfileEntity
 import com.example.data.local.SyncMetadataEntity
-import com.example.data.local.SyncEntityType
 import com.example.model.SyncInfo
 import com.example.model.SyncStatus
 import com.example.model.SyncSummary
