@@ -117,3 +117,90 @@ GRANT EXECUTE ON FUNCTION public.scholink_decide_issuer_enrollment(uuid, text, t
 
 COMMENT ON FUNCTION public.scholink_decide_issuer_enrollment(uuid, text, text) IS
   'Dual-role issuer approval. Revalidates and row-locks both active leadership memberships and the active school during the decision transaction.';
+
+
+-- Apply the same membership/school locking rule to the explicit emergency
+-- single-Admin path. Its exception is intentional, but it must not survive a
+-- concurrent deactivation of the requesting Admin or school.
+CREATE OR REPLACE FUNCTION public.scholink_emergency_approve_issuer_enrollment(
+  p_request_id uuid,
+  p_reason text
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_school_id text;
+  v_requester uuid;
+  v_requester_role text;
+  v_status text;
+  v_actor_role text;
+BEGIN
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'Authentication is required' USING ERRCODE = '28000';
+  END IF;
+  IF length(btrim(coalesce(p_reason, ''))) < 20 THEN
+    RAISE EXCEPTION 'Emergency approval requires a reason of at least 20 characters';
+  END IF;
+
+  SELECT r.school_id, r.requester_user_id, r.requester_role, r.status
+    INTO v_school_id, v_requester, v_requester_role, v_status
+  FROM public.issuer_enrollment_requests r
+  WHERE r.request_id = p_request_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Issuer enrollment request not found';
+  END IF;
+  IF v_status <> 'PENDING' THEN
+    RAISE EXCEPTION 'Only pending issuer enrollment requests can be emergency-approved';
+  END IF;
+  IF v_requester_role <> 'ADMIN' OR v_requester <> v_actor THEN
+    RAISE EXCEPTION 'Emergency single-Admin approval is restricted to the requesting Admin'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT sm.role INTO v_actor_role
+  FROM public.staff_memberships sm
+  JOIN public.schools s ON s.id = sm.school_id
+  WHERE sm.school_id = v_school_id
+    AND sm.user_id = v_actor
+    AND sm.role = 'ADMIN'
+    AND sm.is_active = true
+    AND s.is_active = true
+  FOR SHARE OF sm, s;
+
+  IF v_actor_role IS NULL THEN
+    RAISE EXCEPTION 'An active Admin membership for an active school is required'
+      USING ERRCODE = '42501';
+  END IF;
+
+  UPDATE public.issuer_enrollment_requests
+  SET status = 'EMERGENCY_APPROVED_AWAITING_PROOF',
+      approval_mode = 'EMERGENCY_SINGLE_ADMIN',
+      approver_user_id = v_actor,
+      approver_role = 'ADMIN',
+      decision_reason = btrim(p_reason),
+      decided_at = now()
+  WHERE request_id = p_request_id;
+
+  INSERT INTO public.issuer_enrollment_request_events (
+    request_id, school_id, event_type, actor_user_id, actor_role, reason,
+    metadata
+  ) VALUES (
+    p_request_id, v_school_id, 'EMERGENCY_APPROVED', v_actor, 'ADMIN',
+    btrim(p_reason), jsonb_build_object('assurance_level', 'SINGLE_ADMIN_EXCEPTION')
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.scholink_emergency_approve_issuer_enrollment(uuid, text)
+  FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.scholink_emergency_approve_issuer_enrollment(uuid, text)
+  TO authenticated;
+
+COMMENT ON FUNCTION public.scholink_emergency_approve_issuer_enrollment(uuid, text) IS
+  'Explicit single-Admin emergency exception. Locks the active Admin membership and active school through the decision transaction; still requires cryptographic proof-of-possession.';
