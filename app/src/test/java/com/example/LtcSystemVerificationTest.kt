@@ -773,6 +773,44 @@ class LtcSystemVerificationTest {
             assertEquals("No new replacement card should exist in DB", 1, database.cardDao().getCardsForStudent(studentId).size)
             assertEquals("Pending changes count must remain unchanged", prePendingCount, database.pendingChangeDao().getPendingCount())
 
+            // TEST 5: reportCardLost rolls back the card row and outbox together.
+            repo.testFailureInterceptor = { step ->
+                if (step == "reportCardLost_afterLocalWrites") {
+                    throw RuntimeException("SIMULATED_FAILURE: Crash during lost-card reporting")
+                }
+            }
+            val failedLostResult = repo.reportCardLost(studentId, initialCard.id, "Lost during rollback test")
+            assertTrue("reportCardLost must fail when an exception is injected", failedLostResult.isFailure)
+            assertEquals(
+                "Card status must roll back to ACTIVE after failed lost-card report",
+                CardStatus.ACTIVE.name,
+                database.cardDao().getCardById(initialCard.id)?.status
+            )
+            assertEquals(
+                "Failed lost-card report must not enqueue an outbox mutation",
+                prePendingCount,
+                database.pendingChangeDao().getPendingCount()
+            )
+
+            // TEST 6: deactivateCard rolls back the card row and outbox together.
+            repo.testFailureInterceptor = { step ->
+                if (step == "deactivateCard_afterLocalWrites") {
+                    throw RuntimeException("SIMULATED_FAILURE: Crash during card deactivation")
+                }
+            }
+            val failedDeactivateResult = repo.deactivateCard(studentId, initialCard.id, "Deactivation rollback test")
+            assertTrue("deactivateCard must fail when an exception is injected", failedDeactivateResult.isFailure)
+            assertEquals(
+                "Card status must roll back to ACTIVE after failed deactivation",
+                CardStatus.ACTIVE.name,
+                database.cardDao().getCardById(initialCard.id)?.status
+            )
+            assertEquals(
+                "Failed deactivation must not enqueue an outbox mutation",
+                prePendingCount,
+                database.pendingChangeDao().getPendingCount()
+            )
+
             database.close()
         }
     }
