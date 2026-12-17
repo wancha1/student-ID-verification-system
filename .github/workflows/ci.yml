@@ -198,7 +198,9 @@ jobs:
       - name: Avoid shared-runner PostgreSQL port collisions
         run: |
           sed -i '/^\[db\]/,/^\[/{s/^port = 54322$/port = 55432/; s/^shadow_port = 54320$/shadow_port = 55430/;}' supabase/config.toml
+          sed -i '/^\[inbucket\]/,/^\[/{s/^port = 54324$/port = 55434/;}' supabase/config.toml
           grep -A8 '^\[db\]' supabase/config.toml
+          grep -A5 '^\[inbucket\]' supabase/config.toml
       - name: Start disposable local Supabase stack
         run: supabase start
       - name: Replay every canonical migration from an empty database
