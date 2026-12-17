@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS public.staff_memberships (
   school_id text NOT NULL,
   user_id uuid NOT NULL,
+  full_name text NOT NULL DEFAULT '',
+  email text NOT NULL DEFAULT '',
   role text NOT NULL,
   is_active boolean NOT NULL DEFAULT true,
   has_finance_access boolean NOT NULL DEFAULT false,
