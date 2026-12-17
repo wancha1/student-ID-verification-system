@@ -777,6 +777,71 @@ class LtcSystemVerificationTest {
         }
     }
 
+    @Test
+    fun testCardLifecycleRejectsCrossStudentCardIds() {
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val database = AppDatabase.createInMemory(context)
+            val repo = RoomStudentRepository(database)
+            repo.setNetworkOnline(false)
+
+            val firstStudent = Student(
+                id = "stu-card-owner-01",
+                studentNumber = "LTC-2026-8101",
+                firstName = "Amina",
+                lastName = "Okello",
+                gradeClass = "Senior 2-A",
+                isDayScholar = true,
+                dayScholarType = DayScholarStatus.DAY_SCHOLAR_WALK,
+                feesStatus = FeeStatus.CLEARED,
+                outstandingAmount = 0.0
+            )
+            val secondStudent = Student(
+                id = "stu-card-owner-02",
+                studentNumber = "LTC-2026-8102",
+                firstName = "Daniel",
+                lastName = "Ocen",
+                gradeClass = "Senior 2-B",
+                isDayScholar = true,
+                dayScholarType = DayScholarStatus.DAY_SCHOLAR_WALK,
+                feesStatus = FeeStatus.CLEARED,
+                outstandingAmount = 0.0
+            )
+
+            assertTrue(repo.addStudent(firstStudent).isSuccess)
+            assertTrue(repo.addStudent(secondStudent).isSuccess)
+            val firstCard = repo.issueCard(firstStudent.id, null, "Initial card").getOrThrow()
+            val secondCard = repo.issueCard(secondStudent.id, null, "Initial card").getOrThrow()
+            val pendingBefore = database.pendingChangeDao().getPendingCount()
+
+            val lost = repo.reportCardLost(firstStudent.id, secondCard.id, "Wrong student/card pairing")
+            val deactivated = repo.deactivateCard(firstStudent.id, secondCard.id, "Wrong student/card pairing")
+            val replaced = repo.issueReplacementCard(firstStudent.id, secondCard.id, "Wrong student/card pairing")
+
+            assertTrue("Reporting another student's card lost must fail", lost.isFailure)
+            assertTrue("Deactivating another student's card must fail", deactivated.isFailure)
+            assertTrue("Replacing another student's card must fail", replaced.isFailure)
+            assertEquals(
+                "Foreign card must remain active after rejected cross-student actions",
+                CardStatus.ACTIVE.name,
+                database.cardDao().getCardById(secondCard.id)?.status
+            )
+            assertEquals(
+                "Rejected actions must not create extra cards",
+                1,
+                database.cardDao().getCardsForStudent(firstStudent.id).size
+            )
+            assertEquals(
+                "Rejected actions must not enqueue lifecycle mutations",
+                pendingBefore,
+                database.pendingChangeDao().getPendingCount()
+            )
+            assertEquals(CardStatus.ACTIVE.name, database.cardDao().getCardById(firstCard.id)?.status)
+
+            database.close()
+        }
+    }
+
     // =========================================================================
     // PRIORITY 8: ROOM DATABASE MIGRATION INTEGRITY AND GROUNDED UPGRADE PATHS
     // =========================================================================
