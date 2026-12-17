@@ -715,20 +715,24 @@ class RoomStudentRepository(
             return@withContext Result.failure(IllegalStateException("Only an active card can be reported lost."))
         }
 
-        val updated = cardEntity.copy(
-            status = CardStatus.LOST.name,
-            deactivationDate = now,
-            reason = reason,
-            updatedAt = now
-        )
-
         try {
-            database.withTransaction {
-                database.cardDao().insertOrUpdateCard(updated)
-
+            val updated = database.withTransaction {
+                val current = database.cardDao().getCardById(cardId)
+                    ?: throw NoSuchElementException("Card $cardId not found")
+                if (current.studentId != studentId) {
+                    throw SecurityException("The selected card does not belong to this student.")
+                }
+                if (current.status != CardStatus.ACTIVE.name) {
+                    throw IllegalStateException("Only an active card can be reported lost.")
+                }
+                val changed = current.copy(
+                    status = CardStatus.LOST.name,
+                    deactivationDate = now,
+                    reason = reason,
+                    updatedAt = now
+                )
+                database.cardDao().insertOrUpdateCard(changed)
                 testFailureInterceptor?.invoke("reportCardLost_afterLocalWrites")
-
-                // Durable offline tracking: Record lost card status change
                 database.pendingChangeDao().enqueueChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
@@ -739,8 +743,8 @@ class RoomStudentRepository(
                         createdAt = now
                     )
                 )
+                changed
             }
-
             syncManager.notifyLocalLogAdded()
             Result.success(updated.toDomain())
         } catch (e: Exception) {
@@ -798,6 +802,14 @@ class RoomStudentRepository(
 
         try {
             database.withTransaction {
+                val currentOldCard = database.cardDao().getCardById(oldCardId)
+                    ?: throw NoSuchElementException("Card $oldCardId not found")
+                if (currentOldCard.studentId != studentId) {
+                    throw SecurityException("The selected card does not belong to this student.")
+                }
+                if (currentOldCard.status !in setOf(CardStatus.ACTIVE.name, CardStatus.LOST.name)) {
+                    throw IllegalStateException("Only an active or lost card can be replaced.")
+                }
                 // Update old card status to REPLACED or LOST
                 database.cardDao().updateCardStatus(
                     cardId = oldCardId,
@@ -938,20 +950,25 @@ class RoomStudentRepository(
             return@withContext Result.failure(IllegalStateException("Only an active card can be deactivated."))
         }
 
-        val updated = cardEntity.copy(
-            status = CardStatus.DEACTIVATED.name,
-            deactivationDate = now,
-            reason = reason,
-            updatedAt = now
-        )
-
         try {
             database.withTransaction {
-                database.cardDao().insertOrUpdateCard(updated)
-
+                val current = database.cardDao().getCardById(cardId)
+                    ?: throw NoSuchElementException("Card $cardId not found")
+                if (current.studentId != studentId) {
+                    throw SecurityException("The selected card does not belong to this student.")
+                }
+                if (current.status != CardStatus.ACTIVE.name) {
+                    throw IllegalStateException("Only an active card can be deactivated.")
+                }
+                database.cardDao().insertOrUpdateCard(
+                    current.copy(
+                        status = CardStatus.DEACTIVATED.name,
+                        deactivationDate = now,
+                        reason = reason,
+                        updatedAt = now
+                    )
+                )
                 testFailureInterceptor?.invoke("deactivateCard_afterLocalWrites")
-
-                // Durable offline tracking: Record card deactivation
                 database.pendingChangeDao().enqueueChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
@@ -963,7 +980,6 @@ class RoomStudentRepository(
                     )
                 )
             }
-
             syncManager.notifyLocalLogAdded()
             Result.success(Unit)
         } catch (e: Exception) {
