@@ -706,6 +706,15 @@ class RoomStudentRepository(
         val cardEntity = database.cardDao().getCardById(cardId)
             ?: return@withContext Result.failure(NoSuchElementException("Card $cardId not found"))
 
+        if (cardEntity.studentId != studentId) {
+            return@withContext Result.failure(
+                SecurityException("The selected card does not belong to this student.")
+            )
+        }
+        if (cardEntity.status != CardStatus.ACTIVE.name) {
+            return@withContext Result.failure(IllegalStateException("Only an active card can be reported lost."))
+        }
+
         val updated = cardEntity.copy(
             status = CardStatus.LOST.name,
             deactivationDate = now,
@@ -746,7 +755,19 @@ class RoomStudentRepository(
     ): Result<Card> = withContext(ioDispatcher) {
         val student = database.studentDao().getStudentById(studentId)
             ?: return@withContext Result.failure(NoSuchElementException("Student $studentId not found"))
+        val oldCard = database.cardDao().getCardById(oldCardId)
+            ?: return@withContext Result.failure(NoSuchElementException("Card $oldCardId not found"))
 
+        if (oldCard.studentId != studentId) {
+            return@withContext Result.failure(
+                SecurityException("The selected card does not belong to this student.")
+            )
+        }
+        if (oldCard.status !in setOf(CardStatus.ACTIVE.name, CardStatus.LOST.name)) {
+            return@withContext Result.failure(
+                IllegalStateException("Only an active or lost card can be replaced.")
+            )
+        }
         if (student.registrationStatus != "APPROVED") {
             return@withContext Result.failure(
                 SecurityException("Student registration must be approved before an active ID card can be issued.")
@@ -907,6 +928,15 @@ class RoomStudentRepository(
         val now = System.currentTimeMillis()
         val cardEntity = database.cardDao().getCardById(cardId)
             ?: return@withContext Result.failure(NoSuchElementException("Card $cardId not found"))
+
+        if (cardEntity.studentId != studentId) {
+            return@withContext Result.failure(
+                SecurityException("The selected card does not belong to this student.")
+            )
+        }
+        if (cardEntity.status != CardStatus.ACTIVE.name) {
+            return@withContext Result.failure(IllegalStateException("Only an active card can be deactivated."))
+        }
 
         val updated = cardEntity.copy(
             status = CardStatus.DEACTIVATED.name,
