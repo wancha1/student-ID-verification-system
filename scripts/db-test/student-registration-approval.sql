@@ -196,6 +196,39 @@ $test$;
 INSERT INTO storage.objects(bucket_id,name)
 VALUES ('student-photos','ltc_school_01/reg-photo/photo.jpg');
 
+-- Storage upsert uses INSERT + SELECT + UPDATE permissions. Verify that a
+-- Head Teacher can replace their own pending registration photo, while an
+-- Admin-owned photo remains outside their update scope.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+INSERT INTO storage.objects(bucket_id,name)
+VALUES ('student-photos','ltc_school_01/admin-owned/photo.jpg');
+
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+DO $storage_update$
+DECLARE
+  own_rows integer;
+  other_rows integer;
+BEGIN
+  UPDATE storage.objects SET name=name
+  WHERE bucket_id='student-photos'
+    AND name='ltc_school_01/reg-photo/photo.jpg';
+  GET DIAGNOSTICS own_rows = ROW_COUNT;
+  IF own_rows <> 1 THEN
+    RAISE EXCEPTION 'Head Teacher could not update their own pending registration photo (rows=%)', own_rows;
+  END IF;
+
+  UPDATE storage.objects SET name=name
+  WHERE bucket_id='student-photos'
+    AND name='ltc_school_01/admin-owned/photo.jpg';
+  GET DIAGNOSTICS other_rows = ROW_COUNT;
+  IF other_rows <> 0 THEN
+    RAISE EXCEPTION 'Head Teacher updated a photo outside their own pending registration';
+  END IF;
+END
+$storage_update$;
+
 -- Attaching the uploaded path clears the pending flag; only then may Admin approve.
 SELECT public.scholink_submit_head_teacher_registration(
   'ltc_school_01',
