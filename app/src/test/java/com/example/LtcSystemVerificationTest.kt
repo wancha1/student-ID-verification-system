@@ -124,7 +124,12 @@ class LtcSystemVerificationTest {
 
     @Test
     fun testQrCodeBitmapGenerationAndZXingDecodability() {
-        val payload = QrCodeUtils.createPayload("LTC-2026-0042", "CRD-2026-0042-01")
+        // Keep this bitmap/decoder test independent of randomized ECDSA DER signature
+        // lengths. Use the maximum Base64URL length for a P-256 DER signature (72 bytes
+        // encodes to 96 unpadded Base64URL characters) to exercise a conservative payload.
+        // Cryptographic signing and verification are covered by testQrPayloadGenerationAndParsing.
+        val payload = "LTC:V2:0123456789abcdef:CRD-2026-0042-01:2026-01-01:2026-12-31:" +
+            "A".repeat(96)
 
         // Generate the production QR code without a center overlay so the full signed payload remains scannable.
         val bitmap = QrCodeGenerator.generateQrBitmap(
