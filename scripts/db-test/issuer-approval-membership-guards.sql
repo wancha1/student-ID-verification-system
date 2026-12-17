@@ -6,6 +6,7 @@ BEGIN;
 DO $issuer_approval_membership_guards$
 DECLARE
   v_request_id uuid;
+  v_emergency_request_id uuid;
   v_status text;
 BEGIN
   INSERT INTO auth.users(id)
@@ -87,6 +88,67 @@ BEGIN
   SELECT status INTO v_status FROM public.issuer_enrollment_requests WHERE request_id=v_request_id;
   IF v_status <> 'PENDING' THEN
     RAISE EXCEPTION 'Rejected inactive-school probe changed request state';
+  END IF;
+
+  -- Exercise the emergency single-Admin path with its intentional self-approval exception.
+  UPDATE public.schools SET is_active=true WHERE id='ltc_school_01';
+  PERFORM set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000701',true);
+  INSERT INTO public.issuer_enrollment_requests (
+    school_id, requester_user_id, requester_role,
+    device_fingerprint_sha256, device_label
+  ) VALUES (
+    'ltc_school_01',
+    '00000000-0000-0000-0000-000000000701',
+    'ADMIN',
+    repeat('b',64),
+    'CI emergency approval guard test'
+  ) RETURNING request_id INTO v_emergency_request_id;
+
+  INSERT INTO public.issuer_enrollment_request_events (
+    request_id, school_id, event_type, actor_user_id, actor_role
+  ) VALUES (
+    v_emergency_request_id, 'ltc_school_01', 'REQUESTED',
+    '00000000-0000-0000-0000-000000000701', 'ADMIN'
+  );
+
+  UPDATE public.schools SET is_active=false WHERE id='ltc_school_01';
+  BEGIN
+    PERFORM public.scholink_emergency_approve_issuer_enrollment(
+      v_emergency_request_id,'CI emergency approval guard reason of sufficient length'
+    );
+    RAISE EXCEPTION 'Emergency approval succeeded while school was inactive';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  SELECT status INTO v_status FROM public.issuer_enrollment_requests WHERE request_id=v_emergency_request_id;
+  IF v_status <> 'PENDING' THEN
+    RAISE EXCEPTION 'Rejected emergency inactive-school probe changed request state';
+  END IF;
+
+  UPDATE public.schools SET is_active=true WHERE id='ltc_school_01';
+  UPDATE public.staff_memberships SET is_active=false
+  WHERE school_id='ltc_school_01' AND user_id='00000000-0000-0000-0000-000000000701';
+  BEGIN
+    PERFORM public.scholink_emergency_approve_issuer_enrollment(
+      v_emergency_request_id,'CI emergency approval guard reason of sufficient length'
+    );
+    RAISE EXCEPTION 'Emergency approval succeeded with inactive Admin membership';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  SELECT status INTO v_status FROM public.issuer_enrollment_requests WHERE request_id=v_emergency_request_id;
+  IF v_status <> 'PENDING' THEN
+    RAISE EXCEPTION 'Rejected emergency inactive-membership probe changed request state';
+  END IF;
+
+  UPDATE public.staff_memberships SET is_active=true
+  WHERE school_id='ltc_school_01' AND user_id='00000000-0000-0000-0000-000000000701';
+  PERFORM public.scholink_emergency_approve_issuer_enrollment(
+    v_emergency_request_id,'CI emergency approval guard reason of sufficient length'
+  );
+  SELECT status INTO v_status FROM public.issuer_enrollment_requests WHERE request_id=v_emergency_request_id;
+  IF v_status <> 'EMERGENCY_APPROVED_AWAITING_PROOF' THEN
+    RAISE EXCEPTION 'Valid emergency approval did not reach awaiting-proof state';
   END IF;
 END
 $issuer_approval_membership_guards$;
