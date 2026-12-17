@@ -2,31 +2,43 @@
 -- Runs in the disposable PostgreSQL CI database; never use against live data.
 \set ON_ERROR_STOP on
 
-INSERT INTO auth.users(id)
-VALUES
-  ('00000000-0000-0000-0000-000000000701'),
-  ('00000000-0000-0000-0000-000000000705')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO public.staff_memberships
-  (school_id, user_id, role, is_active, has_finance_access)
-VALUES
-  ('ltc_school_01','00000000-0000-0000-0000-000000000701','ADMIN',true,false),
-  ('ltc_school_01','00000000-0000-0000-0000-000000000705','HEAD_TEACHER',true,false)
-ON CONFLICT (school_id,user_id) DO UPDATE
-SET role=EXCLUDED.role, is_active=true, has_finance_access=false;
-
 BEGIN;
 DO $issuer_approval_membership_guards$
 DECLARE
   v_request_id uuid;
-  v_public_key text := replace(encode(decode(repeat('cd',64),'hex'),'base64'), E'\n', '');
   v_status text;
 BEGIN
-  -- Create a genuine pending request as the Head Teacher.
-  PERFORM set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000705',true);
-  v_request_id := public.scholink_request_issuer_enrollment(
-    'ltc_school_01', repeat('a',64), 'CI approval membership guard test', v_public_key
+  INSERT INTO auth.users(id)
+  VALUES
+    ('00000000-0000-0000-0000-000000000701'),
+    ('00000000-0000-0000-0000-000000000705')
+  ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO public.staff_memberships
+    (school_id, user_id, role, is_active, has_finance_access)
+  VALUES
+    ('ltc_school_01','00000000-0000-0000-0000-000000000701','ADMIN',true,false),
+    ('ltc_school_01','00000000-0000-0000-0000-000000000705','HEAD_TEACHER',true,false)
+  ON CONFLICT (school_id,user_id) DO UPDATE
+  SET role=EXCLUDED.role, is_active=true, has_finance_access=false;
+
+  -- Insert a pending request directly: this isolates the decision RPC under test.
+  INSERT INTO public.issuer_enrollment_requests (
+    school_id, requester_user_id, requester_role,
+    device_fingerprint_sha256, device_label
+  ) VALUES (
+    'ltc_school_01',
+    '00000000-0000-0000-0000-000000000705',
+    'HEAD_TEACHER',
+    repeat('a',64),
+    'CI approval membership guard test'
+  ) RETURNING request_id INTO v_request_id;
+
+  INSERT INTO public.issuer_enrollment_request_events (
+    request_id, school_id, event_type, actor_user_id, actor_role
+  ) VALUES (
+    v_request_id, 'ltc_school_01', 'REQUESTED',
+    '00000000-0000-0000-0000-000000000705', 'HEAD_TEACHER'
   );
 
   -- A requester whose leadership membership is revoked cannot be approved.
@@ -76,8 +88,6 @@ BEGIN
   IF v_status <> 'PENDING' THEN
     RAISE EXCEPTION 'Rejected inactive-school probe changed request state';
   END IF;
-
-  UPDATE public.schools SET is_active=true WHERE id='ltc_school_01';
 END
 $issuer_approval_membership_guards$;
 ROLLBACK;
