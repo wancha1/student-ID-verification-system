@@ -15,12 +15,12 @@ BEGIN
   ON CONFLICT (id) DO NOTHING;
 
   INSERT INTO public.staff_memberships
-    (school_id, user_id, role, is_active, has_finance_access)
+    (school_id, user_id, full_name, email, role, is_active)
   VALUES
-    ('ltc_school_01','00000000-0000-0000-0000-000000000701','ADMIN',true,false),
-    ('ltc_school_01','00000000-0000-0000-0000-000000000705','HEAD_TEACHER',true,false)
+    ('ltc_school_01','00000000-0000-0000-0000-000000000701','CI Admin','ci-admin@example.invalid','ADMIN',true),
+    ('ltc_school_01','00000000-0000-0000-0000-000000000705','CI Head Teacher','ci-head@example.invalid','HEAD_TEACHER',true)
   ON CONFLICT (school_id,user_id) DO UPDATE
-  SET role=EXCLUDED.role, is_active=true, has_finance_access=false;
+  SET full_name=EXCLUDED.full_name, email=EXCLUDED.email, role=EXCLUDED.role, is_active=true;
 
   -- Insert a pending request directly: this isolates the decision RPC under test.
   INSERT INTO public.issuer_enrollment_requests (
