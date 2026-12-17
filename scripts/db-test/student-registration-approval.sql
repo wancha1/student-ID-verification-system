@@ -19,6 +19,71 @@ AS $function$
      AND (p_roles IS NULL OR COALESCE(current_setting('test.staff_role', true) = ANY(p_roles), false))
 $function$;
 
+-- The narrow Head Teacher RPC must atomically persist the roster and private
+-- profile while leaving the registration pending and auditable.
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
+    'name','Synthetic RPC Registration','grade_class','Senior 1-A',
+    'updated_at_ms',123,'is_deleted',false
+  ),
+  jsonb_build_object(
+    'school_id','ltc_school_01','student_id','reg-rpc',
+    'guardian_name','Synthetic Guardian','guardian_phone','0700000000',
+    'emergency_contact','0700000001','notes','Synthetic private profile',
+    'updated_at_ms',123
+  )
+);
+DO $test$
+BEGIN
+ IF (SELECT registration_status FROM public.students WHERE id='reg-rpc') <> 'PENDING' THEN
+   RAISE EXCEPTION 'Head Teacher RPC registration was not pending';
+ END IF;
+ IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-rpc') <> 'Synthetic Guardian' THEN
+   RAISE EXCEPTION 'Head Teacher RPC did not persist guardian details';
+ END IF;
+ IF (SELECT count(*) FROM public.student_registration_events WHERE student_id='reg-rpc' AND event_type='SUBMITTED') <> 1 THEN
+   RAISE EXCEPTION 'Head Teacher RPC did not create exactly one submission audit event';
+ END IF;
+END $test$;
+
+-- An exact retry is idempotent.
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
+    'name','Synthetic RPC Registration','grade_class','Senior 1-A',
+    'updated_at_ms',123,'is_deleted',false
+  ),
+  jsonb_build_object(
+    'school_id','ltc_school_01','student_id','reg-rpc',
+    'guardian_name','Synthetic Guardian','guardian_phone','0700000000',
+    'emergency_contact','0700000001','notes','Synthetic private profile',
+    'updated_at_ms',123
+  )
+);
+
+-- A private-profile failure rolls the roster insert back too.
+DO $test$
+BEGIN
+ BEGIN
+  PERFORM public.scholink_submit_head_teacher_registration(
+    'ltc_school_01',
+    jsonb_build_object(
+      'school_id','ltc_school_01','id','reg-atomic-fail','student_number','SYN-REG-FAIL',
+      'name','Synthetic Atomic Failure','grade_class','Senior 1-A','updated_at_ms',124
+    ),
+    jsonb_build_object('updated_at_ms','not-a-number')
+  );
+  RAISE EXCEPTION 'Invalid private profile unexpectedly succeeded';
+ EXCEPTION WHEN invalid_text_representation THEN NULL;
+ END;
+ IF EXISTS (SELECT 1 FROM public.students WHERE id='reg-atomic-fail') THEN
+   RAISE EXCEPTION 'Failed private write left a partial student row';
+ END IF;
+END $test$;
+
 -- Head Teacher submissions must be pending.
 INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
 VALUES ('reg-pending','ltc_school_01','SYN-REG-001','Synthetic Pending','Senior 1-A',false);
@@ -73,7 +138,195 @@ BEGIN
 END $$;
 SET ROLE authenticated;
 
+-- Head Teacher photo uploads are a two-phase operation. Approval must
+-- remain blocked until the selected photo has been stored and attached.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-photo','student_number','SYN-REG-PHOTO',
+    'name','Synthetic Photo Registration','first_name','Synthetic','last_name','Photo',
+    'grade_class','Senior 1-A','photo_upload_pending',true,'updated_at_ms',124
+  ),
+  jsonb_build_object(
+    'school_id','ltc_school_01','student_id','reg-photo',
+    'guardian_name','Photo Guardian','updated_at_ms',124
+  )
+);
+DO $test$
+BEGIN
+  IF NOT (SELECT photo_upload_pending FROM public.students WHERE school_id='ltc_school_01' AND id='reg-photo') THEN
+    RAISE EXCEPTION 'Photo upload pending flag was not persisted';
+  END IF;
+END
+$test$;
+
+-- An Admin cannot approve while the chosen photo is still uploading.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+DO $test$
+BEGIN
+  BEGIN
+    PERFORM public.scholink_decide_student_registration('ltc_school_01','reg-photo','APPROVE',NULL);
+    RAISE EXCEPTION 'Admin approval succeeded while photo upload was pending';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+  IF (SELECT registration_status FROM public.students WHERE school_id='ltc_school_01' AND id='reg-photo') <> 'PENDING' THEN
+    RAISE EXCEPTION 'Photo-pending registration did not remain pending';
+  END IF;
+END
+$test$;
+
+-- A Head Teacher may upload only to the path of their own pending registration.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+DO $test$
+BEGIN
+  BEGIN
+    INSERT INTO storage.objects(bucket_id,name)
+    VALUES ('student-photos','ltc_school_01/not-owned/photo.jpg');
+    RAISE EXCEPTION 'Head Teacher uploaded a photo without an owned pending registration';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END
+$test$;
+INSERT INTO storage.objects(bucket_id,name)
+VALUES ('student-photos','ltc_school_01/reg-photo/photo.jpg');
+
+-- Storage upsert uses INSERT + SELECT + UPDATE permissions. Verify that a
+-- Head Teacher can replace their own pending registration photo, while an
+-- Admin-owned photo remains outside their update scope.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+INSERT INTO storage.objects(bucket_id,name)
+VALUES ('student-photos','ltc_school_01/admin-owned/photo.jpg');
+
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+DO $storage_update$
+DECLARE
+  own_rows integer;
+  other_rows integer;
+BEGIN
+  UPDATE storage.objects SET name=name
+  WHERE bucket_id='student-photos'
+    AND name='ltc_school_01/reg-photo/photo.jpg';
+  GET DIAGNOSTICS own_rows = ROW_COUNT;
+  IF own_rows <> 1 THEN
+    RAISE EXCEPTION 'Head Teacher could not update their own pending registration photo (rows=%)', own_rows;
+  END IF;
+
+  UPDATE storage.objects SET name=name
+  WHERE bucket_id='student-photos'
+    AND name='ltc_school_01/admin-owned/photo.jpg';
+  GET DIAGNOSTICS other_rows = ROW_COUNT;
+  IF other_rows <> 0 THEN
+    RAISE EXCEPTION 'Head Teacher updated a photo outside their own pending registration';
+  END IF;
+END
+$storage_update$;
+
+-- Attaching the uploaded path clears the pending flag; only then may Admin approve.
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-photo','student_number','SYN-REG-PHOTO',
+    'name','Synthetic Photo Registration','first_name','Synthetic','last_name','Photo',
+    'grade_class','Senior 1-A','photo_path','ltc_school_01/reg-photo/photo.jpg',
+    'photo_upload_pending',false,'updated_at_ms',125
+  ),
+  jsonb_build_object(
+    'school_id','ltc_school_01','student_id','reg-photo',
+    'guardian_name','Photo Guardian','updated_at_ms',125
+  )
+);
+DO $test$
+BEGIN
+  IF (SELECT photo_upload_pending FROM public.students WHERE school_id='ltc_school_01' AND id='reg-photo') THEN
+    RAISE EXCEPTION 'Photo upload pending flag was not cleared';
+  END IF;
+  IF (SELECT photo_path FROM public.students WHERE school_id='ltc_school_01' AND id='reg-photo') <> 'ltc_school_01/reg-photo/photo.jpg' THEN
+    RAISE EXCEPTION 'Uploaded photo path was not attached to the student';
+  END IF;
+END
+$test$;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+SELECT public.scholink_decide_student_registration('ltc_school_01','reg-photo','APPROVE',NULL);
+
+-- Head Teachers must not have direct write access to arbitrary private profiles.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+DO $test$
+DECLARE affected integer;
+BEGIN
+  BEGIN
+    INSERT INTO public.student_private(school_id,student_id,guardian_name)
+    VALUES ('ltc_school_01','direct-ht-private','Forbidden Guardian');
+    RAISE EXCEPTION 'Head Teacher directly inserted a private profile';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  UPDATE public.student_private
+  SET guardian_name='Forbidden Direct Update'
+  WHERE school_id='ltc_school_01' AND student_id='reg-photo';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'Head Teacher directly updated a private profile';
+  END IF;
+END
+$test$;
+
+-- Admin direct writes remain available for the existing Admin registration path.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+UPDATE public.student_private
+SET guardian_name='Admin Updated Guardian'
+WHERE school_id='ltc_school_01' AND student_id='reg-photo';
+DO $test$
+BEGIN
+  IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-photo') <> 'Admin Updated Guardian' THEN
+    RAISE EXCEPTION 'Admin private-profile update failed';
+  END IF;
+END
+$test$;
+
 -- Admin identity: short rejection reason must fail; valid approve/reject must work.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
+
+-- A stale Head Teacher retry after Admin approval cannot rewrite the approved
+-- roster row or private profile.
+SELECT public.scholink_decide_student_registration('ltc_school_01','reg-rpc','APPROVE',NULL);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+SELECT public.scholink_submit_head_teacher_registration(
+  'ltc_school_01',
+  jsonb_build_object(
+    'school_id','ltc_school_01','id','reg-rpc','student_number','SYN-REG-RPC',
+    'name','Tampered Retry','grade_class','Senior 2-B','updated_at_ms',999,'is_deleted',false
+  ),
+  jsonb_build_object(
+    'school_id','ltc_school_01','student_id','reg-rpc',
+    'guardian_name','Tampered Guardian','updated_at_ms',999
+  )
+);
+DO $test$
+BEGIN
+ IF (SELECT registration_status FROM public.students WHERE id='reg-rpc') <> 'APPROVED' THEN
+   RAISE EXCEPTION 'Stale Head Teacher retry changed Admin approval';
+ END IF;
+ IF (SELECT name FROM public.students WHERE id='reg-rpc') <> 'Synthetic RPC Registration' THEN
+   RAISE EXCEPTION 'Stale Head Teacher retry changed the approved roster row';
+ END IF;
+ IF (SELECT guardian_name FROM public.student_private WHERE school_id='ltc_school_01' AND student_id='reg-rpc') <> 'Synthetic Guardian' THEN
+   RAISE EXCEPTION 'Stale Head Teacher retry changed private profile data';
+ END IF;
+END $test$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 SELECT set_config('test.staff_role','ADMIN',false);
 

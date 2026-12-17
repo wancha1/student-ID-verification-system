@@ -270,21 +270,76 @@ class SupabaseCloudBackend(
         }
 
         for (student in students) {
-            val photoPath = uploadPhotoIfLocal(student)
-            client.from("students").upsert(
-                StudentRow.from(student, schoolId, photoPath)
-            ) { onConflict = "school_id,id" }
-            client.from("student_private").upsert(
-                StudentPrivateRow(
-                    schoolId = schoolId,
-                    studentId = student.id,
-                    guardianName = student.guardianName.takeIf { it.isNotBlank() },
-                    guardianPhone = student.guardianPhone.takeIf { it.isNotBlank() },
-                    emergencyContact = student.emergencyContact.takeIf { it.isNotBlank() },
-                    notes = student.notes.takeIf { it.isNotBlank() },
-                    updatedAtMs = student.updatedAt
-                )
-            ) { onConflict = "school_id,student_id" }
+            val privateRow = StudentPrivateRow(
+                schoolId = schoolId,
+                studentId = student.id,
+                guardianName = student.guardianName.takeIf { it.isNotBlank() },
+                guardianPhone = student.guardianPhone.takeIf { it.isNotBlank() },
+                emergencyContact = student.emergencyContact.takeIf { it.isNotBlank() },
+                notes = student.notes.takeIf { it.isNotBlank() },
+                updatedAtMs = student.updatedAt
+            )
+
+            if (role == "HEAD_TEACHER") {
+                val currentPhoto = student.photoUrl?.trim().orEmpty()
+                val alreadyUploaded = currentPhoto.startsWith("$schoolId/") &&
+                    currentPhoto.endsWith("/photo.jpg")
+                val needsUpload = currentPhoto.isNotBlank() && !alreadyUploaded
+                val initialRow = StudentRow.from(
+                    student,
+                    schoolId,
+                    currentPhoto.takeIf { alreadyUploaded }
+                ).copy(photoUploadPending = needsUpload)
+
+                // Create the pending row first. Storage RLS only permits a
+                // Head Teacher to upload into their own pending registration.
+                val firstOutcome = client.postgrest.rpc(
+                    "scholink_submit_head_teacher_registration",
+                    buildJsonObject {
+                        put("p_school_id", schoolId)
+                        put(
+                            "p_student",
+                            Json.encodeToJsonElement(StudentRow.serializer(), initialRow)
+                        )
+                        put(
+                            "p_private",
+                            Json.encodeToJsonElement(StudentPrivateRow.serializer(), privateRow)
+                        )
+                    }
+                ).decodeAs<String>()
+
+                if (firstOutcome == "PENDING" && needsUpload) {
+                    val uploadedPath = uploadPhotoIfLocal(student)
+                        ?: throw IllegalStateException("The selected student photo could not be uploaded.")
+                    val completedRow = initialRow.copy(
+                        photoPath = uploadedPath,
+                        photoUploadPending = false
+                    )
+                    client.postgrest.rpc(
+                        "scholink_submit_head_teacher_registration",
+                        buildJsonObject {
+                            put("p_school_id", schoolId)
+                            put(
+                                "p_student",
+                                Json.encodeToJsonElement(StudentRow.serializer(), completedRow)
+                            )
+                            put(
+                                "p_private",
+                                Json.encodeToJsonElement(StudentPrivateRow.serializer(), privateRow)
+                            )
+                        }
+                    ).decodeAs<String>()
+                } else if (firstOutcome != "PENDING" && firstOutcome != "ALREADY_DECIDED") {
+                    throw IllegalStateException("Unexpected Head Teacher registration sync outcome: $firstOutcome")
+                }
+            } else {
+                val photoPath = uploadPhotoIfLocal(student)
+                val studentRow = StudentRow.from(student, schoolId, photoPath)
+                client.from("students").upsert(studentRow) { onConflict = "school_id,id" }
+                client.from("student_private").upsert(privateRow) {
+                    onConflict = "school_id,student_id"
+                }
+            }
         }
     }
 
@@ -593,6 +648,7 @@ class SupabaseCloudBackend(
         @SerialName("first_name") val firstName: String? = null,
         @SerialName("last_name") val lastName: String? = null,
         @SerialName("photo_path") val photoPath: String? = null,
+        @SerialName("photo_upload_pending") val photoUploadPending: Boolean = false,
         @SerialName("access_status") val accessStatus: String = "APPROVED",
         @SerialName("fee_status") val feeStatus: String = "CLEARED",
         @SerialName("grade_class") val gradeClass: String = "",

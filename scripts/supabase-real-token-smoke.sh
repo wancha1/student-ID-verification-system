@@ -150,11 +150,21 @@ check_rpc_role() {
     -H 'Content-Type: application/json' \
     --data "$payload")"
   if [[ "$allowed" == "true" ]]; then
-    [[ "$code" == "200" ]] && [[ "$(jq -r 'tostring' "$response")" == "false" ]] || {
-      echo "::error::$role should be allowed to call $rpc idempotently against its existing sentinel row (HTTP $code)."
-      echo "Response: $(diagnostic_body "$response")"
-      exit 1
-    }
+    local body
+    body="$(jq -r 'tostring' "$response")"
+    if [[ "$rpc" == "scholink_insert_meal_once" ]]; then
+      [[ "$code" == "200" ]] && [[ "$body" == "ALREADY_ACCEPTED" ]] || {
+        echo "::error::$role should receive ALREADY_ACCEPTED for the existing meal sentinel (HTTP $code)."
+        echo "Response: $(diagnostic_body "$response")"
+        exit 1
+      }
+    else
+      [[ "$code" == "200" ]] && [[ "$body" == "false" ]] || {
+        echo "::error::$role should be allowed to call $rpc idempotently against its existing sentinel row (HTTP $code)."
+        echo "Response: $(diagnostic_body "$response")"
+        exit 1
+      }
+    fi
   else
     [[ "$code" == "401" || "$code" == "403" ]] || {
       echo "::error::$role must be denied $rpc by RLS (HTTP $code)."

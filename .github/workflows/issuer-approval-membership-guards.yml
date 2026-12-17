@@ -1,0 +1,43 @@
+name: Issuer approval membership guards
+
+on:
+  push:
+    branches: ["integration/**"]
+  pull_request:
+    branches: ["integration/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  issuer-approval-guards:
+    name: Reject revoked requester, approver, and inactive school
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v3
+        with:
+          version: v2.stable
+      - name: Generate local Supabase configuration
+        run: supabase init --force
+      - name: Avoid shared-runner PostgreSQL port collisions
+        run: |
+          sed -i '/^\[db\]/,/^\[/{s/^port = 54322$/port = 55432/; s/^shadow_port = 54320$/shadow_port = 55430/;}' supabase/config.toml
+      - name: Start disposable local Supabase stack and replay migrations
+        run: |
+          supabase start
+          supabase db reset --local
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Verify issuer approval membership guards
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 55432 -U postgres -d postgres -v ON_ERROR_STOP=1 -f scripts/db-test/issuer-approval-membership-guards.sql
+      - name: Stop disposable Supabase stack
+        if: always()
+        run: supabase stop --no-backup

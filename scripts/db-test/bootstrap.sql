@@ -5,6 +5,17 @@ CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE service_role NOLOGIN;
 
 CREATE SCHEMA auth;
+CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS public.staff_memberships (
+  school_id text NOT NULL,
+  user_id uuid NOT NULL,
+  full_name text NOT NULL DEFAULT '',
+  email text NOT NULL DEFAULT '',
+  role text NOT NULL,
+  is_active boolean NOT NULL DEFAULT true,
+  has_finance_access boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (school_id, user_id)
+);
 CREATE SCHEMA private;
 GRANT USAGE ON SCHEMA private TO authenticated;
 
@@ -104,9 +115,17 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO authenticated;
 CREATE FUNCTION storage.foldername(object_name text)
 RETURNS text[]
 LANGUAGE sql IMMUTABLE
-AS $$
-  SELECT string_to_array(trim(both '/' from object_name), '/')
-$$;
+AS $folder$
+  SELECT CASE
+    WHEN object_name IS NULL
+      OR position('/' IN trim(both '/' from object_name)) = 0
+      THEN ARRAY[]::text[]
+    ELSE string_to_array(
+      regexp_replace(trim(both '/' from object_name), '/[^/]+$', ''),
+      '/'
+    )
+  END
+$folder$;
 CREATE FUNCTION storage.filename(object_name text)
 RETURNS text
 LANGUAGE sql IMMUTABLE

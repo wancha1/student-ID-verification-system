@@ -124,7 +124,12 @@ class LtcSystemVerificationTest {
 
     @Test
     fun testQrCodeBitmapGenerationAndZXingDecodability() {
-        val payload = QrCodeUtils.createPayload("LTC-2026-0042", "CRD-2026-0042-01")
+        // Keep this bitmap/decoder test independent of randomized ECDSA DER signature
+        // lengths. Use the maximum Base64URL length for a P-256 DER signature (72 bytes
+        // encodes to 96 unpadded Base64URL characters) to exercise a conservative payload.
+        // Cryptographic signing and verification are covered by testQrPayloadGenerationAndParsing.
+        val payload = "LTC:V2:0123456789abcdef:CRD-2026-0042-01:2026-01-01:2026-12-31:" +
+            "A".repeat(96)
 
         // Generate the production QR code without a center overlay so the full signed payload remains scannable.
         val bitmap = QrCodeGenerator.generateQrBitmap(
@@ -145,10 +150,10 @@ class LtcSystemVerificationTest {
         val source = RGBLuminanceSource(width, height, pixels)
         val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
         val reader = MultiFormatReader().apply {
-            // The generated bitmap is a pure QR symbol with a standard quiet zone.
-            // Explicit hints make ZXing use its pure-symbol path in Robolectric as well as devices.
+            // Exercise ZXing's normal finder-pattern detection, as a real scanner does.
+            // PURE_BARCODE bypasses finder-pattern detection and is brittle for the
+            // scaled Android Bitmap produced by Robolectric.
             setHints(mapOf(
-                com.google.zxing.DecodeHintType.PURE_BARCODE to true,
                 com.google.zxing.DecodeHintType.TRY_HARDER to true
             ))
         }
@@ -772,6 +777,109 @@ class LtcSystemVerificationTest {
             assertEquals("Original card status must remain ACTIVE due to rollback", CardStatus.ACTIVE.name, reloadedCard?.status)
             assertEquals("No new replacement card should exist in DB", 1, database.cardDao().getCardsForStudent(studentId).size)
             assertEquals("Pending changes count must remain unchanged", prePendingCount, database.pendingChangeDao().getPendingCount())
+
+            // TEST 5: reportCardLost rolls back the card row and outbox together.
+            repo.testFailureInterceptor = { step ->
+                if (step == "reportCardLost_afterLocalWrites") {
+                    throw RuntimeException("SIMULATED_FAILURE: Crash during lost-card reporting")
+                }
+            }
+            val failedLostResult = repo.reportCardLost(studentId, initialCard.id, "Lost during rollback test")
+            assertTrue("reportCardLost must fail when an exception is injected", failedLostResult.isFailure)
+            assertEquals(
+                "Card status must roll back to ACTIVE after failed lost-card report",
+                CardStatus.ACTIVE.name,
+                database.cardDao().getCardById(initialCard.id)?.status
+            )
+            assertEquals(
+                "Failed lost-card report must not enqueue an outbox mutation",
+                prePendingCount,
+                database.pendingChangeDao().getPendingCount()
+            )
+
+            // TEST 6: deactivateCard rolls back the card row and outbox together.
+            repo.testFailureInterceptor = { step ->
+                if (step == "deactivateCard_afterLocalWrites") {
+                    throw RuntimeException("SIMULATED_FAILURE: Crash during card deactivation")
+                }
+            }
+            val failedDeactivateResult = repo.deactivateCard(studentId, initialCard.id, "Deactivation rollback test")
+            assertTrue("deactivateCard must fail when an exception is injected", failedDeactivateResult.isFailure)
+            assertEquals(
+                "Card status must roll back to ACTIVE after failed deactivation",
+                CardStatus.ACTIVE.name,
+                database.cardDao().getCardById(initialCard.id)?.status
+            )
+            assertEquals(
+                "Failed deactivation must not enqueue an outbox mutation",
+                prePendingCount,
+                database.pendingChangeDao().getPendingCount()
+            )
+
+            database.close()
+        }
+    }
+
+    @Test
+    fun testCardLifecycleRejectsCrossStudentCardIds() {
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val database = AppDatabase.createInMemory(context)
+            val repo = RoomStudentRepository(database)
+            repo.setNetworkOnline(false)
+
+            val firstStudent = Student(
+                id = "stu-card-owner-01",
+                studentNumber = "LTC-2026-8101",
+                firstName = "Amina",
+                lastName = "Okello",
+                gradeClass = "Senior 2-A",
+                isDayScholar = true,
+                dayScholarType = DayScholarStatus.DAY_SCHOLAR_WALK,
+                feesStatus = FeeStatus.CLEARED,
+                outstandingAmount = 0.0
+            )
+            val secondStudent = Student(
+                id = "stu-card-owner-02",
+                studentNumber = "LTC-2026-8102",
+                firstName = "Daniel",
+                lastName = "Ocen",
+                gradeClass = "Senior 2-B",
+                isDayScholar = true,
+                dayScholarType = DayScholarStatus.DAY_SCHOLAR_WALK,
+                feesStatus = FeeStatus.CLEARED,
+                outstandingAmount = 0.0
+            )
+
+            assertTrue(repo.addStudent(firstStudent).isSuccess)
+            assertTrue(repo.addStudent(secondStudent).isSuccess)
+            val firstCard = repo.issueCard(firstStudent.id, null, "Initial card").getOrThrow()
+            val secondCard = repo.issueCard(secondStudent.id, null, "Initial card").getOrThrow()
+            val pendingBefore = database.pendingChangeDao().getPendingCount()
+
+            val lost = repo.reportCardLost(firstStudent.id, secondCard.id, "Wrong student/card pairing")
+            val deactivated = repo.deactivateCard(firstStudent.id, secondCard.id, "Wrong student/card pairing")
+            val replaced = repo.issueReplacementCard(firstStudent.id, secondCard.id, "Wrong student/card pairing")
+
+            assertTrue("Reporting another student's card lost must fail", lost.isFailure)
+            assertTrue("Deactivating another student's card must fail", deactivated.isFailure)
+            assertTrue("Replacing another student's card must fail", replaced.isFailure)
+            assertEquals(
+                "Foreign card must remain active after rejected cross-student actions",
+                CardStatus.ACTIVE.name,
+                database.cardDao().getCardById(secondCard.id)?.status
+            )
+            assertEquals(
+                "Rejected actions must not create extra cards",
+                1,
+                database.cardDao().getCardsForStudent(firstStudent.id).size
+            )
+            assertEquals(
+                "Rejected actions must not enqueue lifecycle mutations",
+                pendingBefore,
+                database.pendingChangeDao().getPendingCount()
+            )
+            assertEquals(CardStatus.ACTIVE.name, database.cardDao().getCardById(firstCard.id)?.status)
 
             database.close()
         }

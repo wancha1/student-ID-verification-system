@@ -198,7 +198,13 @@ jobs:
       - name: Avoid shared-runner PostgreSQL port collisions
         run: |
           sed -i '/^\[db\]/,/^\[/{s/^port = 54322$/port = 55432/; s/^shadow_port = 54320$/shadow_port = 55430/;}' supabase/config.toml
+          if grep -q '^\[inbucket\]' supabase/config.toml; then
+            sed -i '/^\[inbucket\]/,/^\[/{s/^port = 54324$/port = 55434/;}' supabase/config.toml
+          else
+            printf '\n[inbucket]\nport = 55434\n' >> supabase/config.toml
+          fi
           grep -A8 '^\[db\]' supabase/config.toml
+          grep -A5 '^\[inbucket\]' supabase/config.toml
       - name: Start disposable local Supabase stack
         run: supabase start
       - name: Replay every canonical migration from an empty database
@@ -241,6 +247,31 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261126144609_trusted_issuer_lifecycle_audit.sql
+
+      - name: Apply issuer enrollment approval workflow
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202150000_scholink_issuer_enrollment_approval_workflow.sql
+      - name: Apply issuer proof-of-possession workflow
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202180000_scholink_issuer_proof_of_possession.sql
+      - name: Apply issuer proof service-role ACL
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202190000_scholink_issuer_service_role_acl.sql
+      - name: Apply issuer key identifier ambiguity fix
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261202192000_scholink_issuer_key_id_ambiguity_fix.sql
+      - name: Require active issuer challenge requester
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261213202240_scholink_require_active_issuer_challenge_membership.sql
+      - name: Guard issuer proof completion against membership revocation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261216185235_scholink_issuer_proof_active_membership_guard.sql
       - name: Apply student school-change guard migration
         env:
           PGPASSWORD: postgres
@@ -306,11 +337,40 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205140000_scholink_preserve_unknown_scan_audit.sql
+      - name: Apply atomic Head Teacher registration submission
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261216100000_scholink_head_teacher_registration_rpc.sql
+
+      - name: Apply private Head Teacher registration RPC boundary
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261216183925_scholink_head_teacher_rpc_private_boundary.sql
+
+      - name: Apply Head Teacher photo upload guard
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261216184241_scholink_head_teacher_photo_upload_guard.sql
+
+      - name: Apply Admin-only private student write boundary
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261216185101_scholink_student_private_write_boundary.sql
 
       - name: Verify student registration approval security boundaries
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-approval.sql
+
+      - name: Apply issuer approval active-membership lock migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261217001500_scholink_issuer_approval_membership_lock.sql
+
+      - name: Verify issuer approval rejects revoked requester, inactive approver, and inactive school
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/issuer-approval-membership-guards.sql
 
 
   supabase-authenticated-role-tests:

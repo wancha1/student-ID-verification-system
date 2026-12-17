@@ -1,9 +1,31 @@
 -- Synthetic-only prerequisites for the student registration approval integration test.
 -- Run after scripts/db-test/bootstrap.sql and the LTC school seed.
-CREATE TABLE auth.users (id uuid PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
 -- staff_memberships is created by the earlier migration chain in this job.
 ALTER TABLE public.students
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at_ms bigint NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS first_name text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS last_name text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS photo_path text,
+  ADD COLUMN IF NOT EXISTS access_status text NOT NULL DEFAULT 'APPROVED',
+  ADD COLUMN IF NOT EXISTS fee_status text NOT NULL DEFAULT 'CLEARED',
+  ADD COLUMN IF NOT EXISTS class_name text,
+  ADD COLUMN IF NOT EXISTS stream text,
+  ADD COLUMN IF NOT EXISTS is_day_scholar boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS day_scholar_type text,
+  ADD COLUMN IF NOT EXISTS transport_route text,
+  ADD COLUMN IF NOT EXISTS gender text,
+  ADD COLUMN IF NOT EXISTS avatar_color_seed bigint,
+  ADD COLUMN IF NOT EXISTS homeroom_teacher text,
+  ADD COLUMN IF NOT EXISTS academic_year text,
+  ADD COLUMN IF NOT EXISTS qr_token text,
+  ADD COLUMN IF NOT EXISTS photo_upload_pending boolean NOT NULL DEFAULT false;
+
+ALTER TABLE public.student_private
+  ADD COLUMN IF NOT EXISTS guardian_phone text,
+  ADD COLUMN IF NOT EXISTS emergency_contact text,
+  ADD COLUMN IF NOT EXISTS notes text,
   ADD COLUMN IF NOT EXISTS updated_at_ms bigint NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX IF NOT EXISTS students_school_id_id_registration_test_uidx
   ON public.students (school_id, id);
