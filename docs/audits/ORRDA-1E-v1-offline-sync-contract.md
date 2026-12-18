@@ -105,3 +105,37 @@ PR #123 must remain draft/unmerged until the client sequence implementation and 
 ## Release disposition
 
 This document is a design contract, not implementation evidence. Do not mark offline sync production-ready until the client envelope, server receipt/idempotency mechanism, migration replay, role/tenant isolation, retry recovery, and Android persistence tests all pass on synthetic staging data. Physical-device offline/reconnect acceptance remains a separate release gate.
+
+
+## Server write-path inventory — follow-up audit
+
+The Android backend source was inspected at the current ORRDA-1E branch head. The current server write paths are not uniform, so the next change must be scoped by data semantics rather than forcing every record through one generic RPC.
+
+### Existing append-only event protections
+
+- Gate logs call `public.scholink_insert_gate_log_once(p_row)`. The original migration in PR #84 uses a `SECURITY INVOKER` function and `INSERT ... ON CONFLICT DO NOTHING`; RLS remains the authorization boundary. This protects event rows against overwrite on retry, although the RPC does not accept an explicit outbox mutation ID or return a durable mutation receipt.
+- Meals now call `public.scholink_insert_meal_with_receipt(p_row)`. The T3C work in PR #112 adds server-issued rejection receipts and binds rejected-meal resolution to the original receipt/snapshot. Keep this established receipt workflow; do not replace it with a second generic meal receipt path.
+- Attendance is currently written with an upsert keyed by school, student, date and session. Its correction/update semantics need a separate decision before treating it as append-only.
+
+### Desired-state writes still lacking mutation-level idempotency
+
+- Student profile and private-profile writes use direct upserts in `SupabaseCloudBackend.pushStudentChanges`. They do not pass a stable outbox mutation ID, payload hash, or expected server revision. A delayed stale device write can therefore overwrite a newer profile state unless another server-side guard rejects it.
+- Card writes use direct upserts in `SupabaseCloudBackend.pushCardChanges`. A server trigger prevents terminal card statuses (`LOST`, `REPLACED`, `DEACTIVATED`) from returning to `ACTIVE`, which is an important lifecycle invariant. However, direct upsert still does not identify or deduplicate a specific offline command, and must not be used as the final command-processing contract for issue, replace, lose, deactivate or revoke operations.
+- Fee status/balance writes use direct upserts in `updateRemoteFeeStatus`; they need an explicit expected-revision or conflict policy as well as mutation-level retry semantics.
+
+### Required server contract for the next phase
+
+1. Preserve the existing Gate and Meal append-only RPCs and their RLS/receipt boundaries.
+2. Add a school-scoped mutation receipt ledger only for the desired-state/command write paths that need it. Its uniqueness boundary must include `school_id` and a stable client-generated `mutation_id`; record operation type, entity identity, payload version, canonical payload hash, authenticated actor, server timestamp, and the accepted result/revision.
+3. For an exact replay (same school, mutation ID, operation and payload hash), return the original accepted result without reapplying the mutation. Reuse of a mutation ID with a different operation or payload hash must fail explicitly.
+4. The receipt and domain mutation must commit in one database transaction. A receipt written separately from the domain mutation is insufficient: a crash between the two could either lose a write or falsely acknowledge one.
+5. A caller-supplied school ID is a requested scope, not proof of membership. Every RPC must derive the actor from `auth.uid()`, validate active membership for that school and the operation's role, and enforce tenant ownership on the target entity.
+6. Student desired-state updates must carry an expected server revision (or equivalent compare-and-swap token). The server must reject stale revisions with a structured conflict response; client timestamps must not choose the winner.
+7. Card lifecycle commands must be explicit and validated under a row lock against the current server state. A command may not reactivate a terminal card, regress a lifecycle state, or replace a card without a consistent server-side replacement operation. A client-local sequence is not a cross-device ordering authority.
+8. Fee updates must carry an expected server revision and preserve the existing explicit finance-permission boundary.
+9. The Android outbox must persist immutable, versioned command payloads and stable mutation IDs, dispatch those payloads (not the current mutable Room row), and mark only the exact mutation receipt as accepted.
+10. Add staging SQL tests for exact replay, same ID/different payload, cross-school replay, inactive membership, wrong role, stale student revision, terminal card transitions, concurrent replacement, and timeout-after-commit retry. All tests must use synthetic fixtures.
+
+### Scope boundary
+
+This is an audit and contract update only. No server migration, live database call, deployment, or production data operation was performed. The generic receipt ledger and RPCs are not implemented by this document. They must be introduced through a new additive migration on a dedicated draft branch after the API signatures, row-level security interaction, and staging test harness are reviewed.
