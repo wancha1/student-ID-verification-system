@@ -236,4 +236,45 @@ BEGIN
   END IF;
 END;
 $rpc_test$;
+
+-- Verify the immutable trigger itself, not only its catalog presence.
+RESET ROLE;
+DO $receipt_immutability$
+DECLARE
+  v_failed boolean;
+BEGIN
+  v_failed := false;
+  BEGIN
+    UPDATE public.scholink_mutation_receipts
+    SET result = '{}'::jsonb
+    WHERE school_id = 'mutation_foundation_test_school'
+      AND mutation_id = '10000000-0000-4000-8000-000000000001';
+  EXCEPTION WHEN raise_exception THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Mutation receipt UPDATE must be rejected by its immutable trigger';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    DELETE FROM public.scholink_mutation_receipts
+    WHERE school_id = 'mutation_foundation_test_school'
+      AND mutation_id = '10000000-0000-4000-8000-000000000001';
+  EXCEPTION WHEN raise_exception THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Mutation receipt DELETE must be rejected by its immutable trigger';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.scholink_mutation_receipts
+    WHERE school_id = 'mutation_foundation_test_school'
+      AND mutation_id = '10000000-0000-4000-8000-000000000001'
+  ) THEN
+    RAISE EXCEPTION 'Mutation receipt disappeared after rejected mutation attempts';
+  END IF;
+END;
+$receipt_immutability$;
 ROLLBACK;
