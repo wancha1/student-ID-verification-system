@@ -10,6 +10,7 @@ import com.example.data.local.PendingChangeEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
 import com.example.data.local.StudentProfileEntity
+import com.example.data.local.SyncMetadataEntity
 import com.example.data.local.SyncEntityType
 import com.example.data.local.SyncOperationType
 import com.example.data.sync.InMemoryCloudBackend
@@ -49,6 +50,19 @@ class RoomStudentRepository(
     private val remoteCloudDataSource: RemoteCloudDataSource = InMemoryCloudBackend(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : StudentRepository {
+
+    /**
+     * Allocates a durable per-install sequence inside the caller's Room transaction.
+     * Wall-clock timestamps are never used as the causal ordering authority.
+     */
+    private suspend fun enqueuePendingChange(change: PendingChangeEntity) {
+        val key = "outbox_local_sequence"
+        val current = database.syncMetadataDao().getValue(key)?.toLongOrNull() ?: 0L
+        check(current < Long.MAX_VALUE) { "Local outbox sequence is exhausted." }
+        val next = current + 1L
+        database.syncMetadataDao().setValue(SyncMetadataEntity(key, next.toString()))
+        database.pendingChangeDao().enqueueChange(change.copy(localSequence = next))
+    }
 
     private val syncManager = SyncManager(database, remoteCloudDataSource, ioDispatcher)
 
