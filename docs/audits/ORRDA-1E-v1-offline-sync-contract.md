@@ -78,8 +78,8 @@ Legacy rows with null or unversioned payloads require an explicit compatibility 
 - Dispatch reads the latest Room entity for student/card operations instead of replaying stored payload.
 - The remote interface does not currently demonstrate propagation of `changeId` as a server idempotency key.
 - No verified school-scoped server receipt contract has been demonstrated.
-- The current queue orders by client `createdAt`; a durable monotonic sequence is not yet implemented.
-- The prior coalescing code has a follow-up fix in PR #123; that fix itself still requires CI and regression verification.
+- The draft PR #123 now adds a per-install `localSequence` and additive Room migration 16→17; Android/Room migration and transaction verification are still outstanding.
+- PR #123's sequence-based supersession and clock-rollback regression test are source changes only until CI and Room DAO tests pass.
 
 
 ## Follow-up implementation in PR #123 — draft, unverified
