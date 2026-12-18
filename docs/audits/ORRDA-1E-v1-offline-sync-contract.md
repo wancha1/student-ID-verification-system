@@ -81,6 +81,21 @@ Legacy rows with null or unversioned payloads require an explicit compatibility 
 - The current queue orders by client `createdAt`; a durable monotonic sequence is not yet implemented.
 - The prior coalescing code has a follow-up fix in PR #123; that fix itself still requires CI and regression verification.
 
+
+## Follow-up review of PR #123 — do not merge yet
+
+A second source review found that the current supersession patch still uses `createdAt` as its ordering authority:
+
+- Candidate selection chooses the maximum `createdAt` (with `changeId` as a tie-breaker).
+- The DAO marks other rows superseded when `createdAt < acceptedCreatedAt`.
+- Repository mutation timestamps are generated from `System.currentTimeMillis()`; they are not a monotonic logical clock.
+- If the device clock moves backward, a newer committed mutation can have a smaller timestamp and be marked SYNCED without its own revision being acknowledged.
+- Equal timestamps are retained, which avoids one race, but does not solve clock rollback or establish causal order.
+
+Therefore PR #123 closes the in-flight-newer-edit case only when wall-clock ordering happens to match mutation order. It is not a complete safe-supersession fix and must remain draft/unmerged until ordering is based on a durable local sequence allocated transactionally with each local mutation. The sequence must be migrated additively, assigned at every enqueue site, and covered by Room migration and DAO regression tests.
+
+The same review confirms that student/card dispatch reads the current mutable Room row rather than replaying the queued payload. This is a desired-state synchronization model, not immutable command replay. Card lifecycle actions therefore still need a separate monotonic server-side transition contract and idempotent mutation receipt before offline card changes can be considered production-safe.
+
 ## Release disposition
 
 This document is a design contract, not implementation evidence. Do not mark offline sync production-ready until the client envelope, server receipt/idempotency mechanism, migration replay, role/tenant isolation, retry recovery, and Android persistence tests all pass on synthetic staging data. Physical-device offline/reconnect acceptance remains a separate release gate.
