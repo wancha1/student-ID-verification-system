@@ -42,11 +42,11 @@ internal fun selectOutboxDispatchCandidates(
         .groupBy { it.entityType to it.recordId }
         .values
         .mapNotNull { group ->
-            group.maxWithOrNull(compareBy<PendingChangeEntity> { it.createdAt }.thenBy { it.changeId })
+            group.maxWithOrNull(compareBy<PendingChangeEntity> { it.localSequence }.thenBy { it.createdAt }.thenBy { it.changeId })
         }
     val appendOnly = changes.filter { it.entityType !in COALESCED_DESIRED_STATE_TYPES }
     return (coalesced + appendOnly).sortedWith(
-        compareBy<PendingChangeEntity> { it.createdAt }.thenBy { it.changeId }
+        compareBy<PendingChangeEntity> { it.localSequence }.thenBy { it.createdAt }.thenBy { it.changeId }
     )
 }
 
@@ -241,7 +241,7 @@ class SyncManager(
                                 entityType = change.entityType,
                                 recordId = change.recordId,
                                 acceptedChangeId = change.changeId,
-                                acceptedCreatedAt = change.createdAt,
+                                acceptedLocalSequence = change.localSequence,
                                 attemptTime = queueAttemptTime
                             )
                         }
@@ -264,7 +264,7 @@ class SyncManager(
                                 entityType = feeChange.entityType,
                                 recordId = feeChange.recordId,
                                 acceptedChangeId = feeChange.changeId,
-                                acceptedCreatedAt = feeChange.createdAt,
+                                acceptedLocalSequence = feeChange.localSequence,
                                 attemptTime = queueAttemptTime
                             )
                         } else {
