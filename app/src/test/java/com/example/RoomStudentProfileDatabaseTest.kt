@@ -226,6 +226,11 @@ class RoomStudentProfileDatabaseTest {
         assertEquals("Amina-Edited", updateSnapshot.firstName)
         assertEquals("Namubiru", createSnapshot.lastName)
         assertEquals("Namubiru-Edited", updateSnapshot.lastName)
+        assertTrue(
+            "Outbox sequence must preserve commit order independently of wall-clock time",
+            studentMutations.single { it.operationType == com.example.data.local.SyncOperationType.CREATE }.localSequence <
+                studentMutations.single { it.operationType == com.example.data.local.SyncOperationType.UPDATE }.localSequence
+        )
         assertTrue("Student creation must remain queued for V1 synchronization", pending.any {
             it.entityType == com.example.data.local.SyncEntityType.STUDENT &&
                 it.operationType == com.example.data.local.SyncOperationType.CREATE
