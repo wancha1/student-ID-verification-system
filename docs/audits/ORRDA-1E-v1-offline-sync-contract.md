@@ -139,3 +139,21 @@ The Android backend source was inspected at the current ORRDA-1E branch head. Th
 ### Scope boundary
 
 This is an audit and contract update only. No server migration, live database call, deployment, or production data operation was performed. The generic receipt ledger and RPCs are not implemented by this document. They must be introduced through a new additive migration on a dedicated draft branch after the API signatures, row-level security interaction, and staging test harness are reviewed.
+
+
+## Revision-token design decision
+
+The current client sends `updated_at_ms` values derived from local entity timestamps for student, card and finance writes. That field is useful for display/sync cursors, but it is client-controlled and must not be treated as a concurrency token. A device clock rollback or stale offline device can submit an older or misleading value.
+
+The server-side contract should therefore introduce a separate server-owned revision:
+
+- Student profile: a server-owned integer revision on the school-scoped student row. The RPC checks the expected revision, updates the student and its private profile atomically, increments the revision, and returns the new revision. New student creation is a distinct operation with an explicit initial revision. Admin approval/rejection must participate in the same revision discipline so an offline edit cannot silently overwrite an approval decision.
+- Card: a server-owned revision plus explicit command operations, not a blind row upsert. Commands must lock the current card row, validate the legal transition, apply any linked replacement atomically, append a lifecycle event, and increment the revision in one transaction. The existing terminal-state trigger remains defense in depth.
+- Finance: a server-owned revision on the finance row. The RPC checks expected revision and the existing Admin + finance permission, then updates fee status/balance and increments the revision in one transaction.
+- Receipt ledger: store the exact operation, entity, payload version/hash, actor, and resulting server revision. Return the original result for an identical retry. A duplicate mutation ID with a different payload must raise a conflict. The receipt insert and business update must be one transaction.
+
+Do not overload `updated_at_ms` for this purpose, and do not use client-generated timestamps as compare-and-swap values. The receipt ID and expected server revision solve different problems: the receipt deduplicates retries; the revision prevents stale competing writers.
+
+### Why implementation is deferred
+
+The available DB bootstrap used by issuer/security tests is explicitly a minimal synthetic fixture, not a complete production schema dump. It does not define the complete `students`, `cards`, or `student_finances` tables and cannot safely be used to author a migration against their full constraints. Before implementing the revision columns/RPCs, the exact currently applied schema and migration chain for those tables must be reconstructed from the relevant migration history and replayed in the synthetic DB harness. No schema assumptions should be encoded from the abbreviated bootstrap fixture.
