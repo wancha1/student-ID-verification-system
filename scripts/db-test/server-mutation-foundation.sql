@@ -115,10 +115,10 @@ ON CONFLICT (school_id, user_id) DO UPDATE SET role = EXCLUDED.role, is_active =
 
 INSERT INTO public.students(
   school_id, id, student_number, name, first_name, last_name,
-  access_status, grade_class, updated_at_ms, is_deleted
+  access_status, grade_class, fee_status, updated_at_ms, is_deleted
 ) VALUES (
   'mutation_foundation_test_school', 'mutation-student-001', 'MUT-001',
-  'Synthetic Student', 'Synthetic', 'Student', 'APPROVED', 'S1',
+  'Synthetic Student', 'Synthetic', 'Student', 'APPROVED', 'S1', 'CLEARED',
   1, false
 )
 ON CONFLICT (school_id, id) DO NOTHING;
