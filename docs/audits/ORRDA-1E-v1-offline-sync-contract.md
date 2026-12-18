@@ -82,20 +82,26 @@ Legacy rows with null or unversioned payloads require an explicit compatibility 
 - The prior coalescing code has a follow-up fix in PR #123; that fix itself still requires CI and regression verification.
 
 
-## Follow-up review of PR #123 — do not merge yet
+## Follow-up implementation in PR #123 — draft, unverified
 
-A second source review found that the current supersession patch still uses `createdAt` as its ordering authority:
+The draft branch now adds a client-side monotonic ordering mechanism:
 
-- Candidate selection chooses the maximum `createdAt` (with `changeId` as a tie-breaker).
-- The DAO marks other rows superseded when `createdAt < acceptedCreatedAt`.
-- Repository mutation timestamps are generated from `System.currentTimeMillis()`; they are not a monotonic logical clock.
-- If the device clock moves backward, a newer committed mutation can have a smaller timestamp and be marked SYNCED without its own revision being acknowledged.
-- Equal timestamps are retained, which avoids one race, but does not solve clock rollback or establish causal order.
+- Room schema version 17 adds `pending_changes.localSequence` through a new additive `MIGRATION_16_17`; no previously applied migration was edited.
+- `RoomStudentRepository.enqueuePendingChange` allocates a per-install sequence through the existing `sync_metadata` table and writes the sequence with the outbox row. The repository mutation and enqueue call sites are designed to run inside their existing Room transactions.
+- Candidate selection and supersession now compare `localSequence`, not `createdAt`.
+- A regression test models a later mutation whose device timestamp moved backward and asserts that the higher local sequence wins.
 
-Therefore PR #123 closes the in-flight-newer-edit case only when wall-clock ordering happens to match mutation order. It is not a complete safe-supersession fix and must remain draft/unmerged until ordering is based on a durable local sequence allocated transactionally with each local mutation. The sequence must be migrated additively, assigned at every enqueue site, and covered by Room migration and DAO regression tests.
+This is a source change, not a verified fix yet. Android compilation, Room migration replay from v16, DAO SQL validation, transaction/rollback tests, and CI have not been confirmed for this head. Legacy queued rows migrate with sequence 0 and are conservatively treated as older than newly enqueued rows; this compatibility behavior also needs a migration test.
 
-The same review confirms that student/card dispatch reads the current mutable Room row rather than replaying the queued payload. This is a desired-state synchronization model, not immutable command replay. Card lifecycle actions therefore still need a separate monotonic server-side transition contract and idempotent mutation receipt before offline card changes can be considered production-safe.
+The following material gaps remain unchanged:
 
+- Student/card dispatch still reads the current mutable Room row rather than replaying a persisted immutable payload.
+- The remote student/card/fee APIs do not demonstrate passing the outbox mutation ID as a server idempotency key.
+- No verified school-scoped server receipt table/RPC exists for these outbox mutations.
+- Card issue/lost/deactivate/replace still need immutable command payloads and a server-side monotonic lifecycle transition contract. Local sequence ordering alone does not protect against stale retries from another device.
+- Cross-device student concurrency still needs an explicit server conflict/revision policy.
+
+PR #123 must remain draft/unmerged until the client sequence implementation and migration are tested, and the remaining server-side idempotency/lifecycle guarantees are implemented and verified.
 ## Release disposition
 
 This document is a design contract, not implementation evidence. Do not mark offline sync production-ready until the client envelope, server receipt/idempotency mechanism, migration replay, role/tenant isolation, retry recovery, and Android persistence tests all pass on synthetic staging data. Physical-device offline/reconnect acceptance remains a separate release gate.
