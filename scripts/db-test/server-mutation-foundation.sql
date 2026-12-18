@@ -90,7 +90,9 @@ $test$;
 -- Exercise the callable RPC with synthetic Auth membership in the disposable DB.
 BEGIN;
 INSERT INTO auth.users(id)
-VALUES ('00000000-0000-4000-8000-0000000000a1')
+VALUES
+ ('00000000-0000-4000-8000-0000000000a1'),
+ ('00000000-0000-4000-8000-0000000000a2')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.schools(id, name, school_code, is_active)
@@ -103,8 +105,13 @@ INSERT INTO public.staff_memberships(
   'mutation_foundation_test_school',
   '00000000-0000-4000-8000-0000000000a1',
   'Synthetic Admin', 'mutation-foundation-test@example.invalid', 'ADMIN', true
+),
+(
+  'mutation_foundation_test_school',
+  '00000000-0000-4000-8000-0000000000a2',
+  'Synthetic Head Teacher', 'mutation-foundation-ht@example.invalid', 'HEAD_TEACHER', true
 )
-ON CONFLICT (school_id, user_id) DO UPDATE SET role = 'ADMIN', is_active = true;
+ON CONFLICT (school_id, user_id) DO UPDATE SET role = EXCLUDED.role, is_active = true;
 
 INSERT INTO public.students(
   school_id, id, student_number, name, first_name, last_name,
@@ -196,6 +203,25 @@ BEGIN
   IF NOT v_failed THEN
     RAISE EXCEPTION 'Authenticated client must not change server_revision directly';
   END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000a2', true);
+  v_failed := false;
+  BEGIN
+    PERFORM public.scholink_apply_student_private_mutation(
+      'mutation_foundation_test_school',
+      'mutation-student-001',
+      '10000000-0000-4000-8000-000000000003',
+      1,
+      1,
+      '{"guardian_name":"Head Teacher must not overwrite private profile"}'::jsonb
+    );
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Head Teacher must not call the Admin-only private-profile mutation';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000a1', true);
 
   v_second := public.scholink_apply_student_private_mutation(
     'mutation_foundation_test_school',
