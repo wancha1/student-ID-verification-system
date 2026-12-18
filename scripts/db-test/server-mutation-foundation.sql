@@ -115,6 +115,9 @@ ON CONFLICT (school_id, user_id) DO UPDATE
 SET role = EXCLUDED.role, is_active = true,
     has_finance_access = EXCLUDED.has_finance_access;
 
+-- The fee-status guard checks auth.uid() even when this fixture runs as postgres.
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000a1', true);
+
 INSERT INTO public.students(
   school_id, id, student_number, name, first_name, last_name,
   access_status, grade_class, fee_status, updated_at_ms, is_deleted
