@@ -157,3 +157,12 @@ Do not overload `updated_at_ms` for this purpose, and do not use client-generate
 ### Why implementation is deferred
 
 The available DB bootstrap used by issuer/security tests is explicitly a minimal synthetic fixture, not a complete production schema dump. It does not define the complete `students`, `cards`, or `student_finances` tables and cannot safely be used to author a migration against their full constraints. Before implementing the revision columns/RPCs, the exact currently applied schema and migration chain for those tables must be reconstructed from the relevant migration history and replayed in the synthetic DB harness. No schema assumptions should be encoded from the abbreviated bootstrap fixture.
+
+
+## Canonical schema facts confirmed from migration history
+
+The canonical schema migration `20261111131447_ltc_v1_school_access_schema.sql` defines school-scoped composite primary keys for `students` and `cards`, and a composite student foreign key from cards. Both tables currently use client-provided `updated_at_ms` and have no server-owned revision column in that migration. `student_private` is separately keyed by `(school_id, student_id)` and also stores client-provided `updated_at_ms`. `student_finances` is introduced separately with the same client timestamp pattern.
+
+The registration path adds another constraint to the design: Head Teacher submissions go through `scholink_submit_head_teacher_registration`, which atomically upserts the roster and private profile while the registration remains pending. Admin student writes use a different direct upsert path. A revision/idempotency change must cover both paths and preserve the approval invariant: a stale registration submission must never undo an Admin approval/rejection or overwrite the Admin's decision metadata.
+
+The next migration must be additive and include a forward-only backfill/default strategy for existing rows. The server revision must be generated/advanced by trusted database logic, never copied from `updated_at_ms` or accepted from the client. The test fixture must be expanded to include the real canonical table columns, registration fields, card lifecycle trigger, and finance policies needed by the new functions; the current minimal issuer bootstrap alone is not a sufficient integration fixture.
