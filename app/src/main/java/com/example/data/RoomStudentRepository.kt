@@ -12,6 +12,7 @@ import com.example.data.local.StudentEntity
 import com.example.data.local.StudentProfileEntity
 import com.example.data.local.SyncEntityType
 import com.example.data.local.SyncOperationType
+import com.example.data.local.SyncMetadataEntity
 import com.example.data.sync.InMemoryCloudBackend
 import com.example.data.sync.RemoteCloudDataSource
 import com.example.data.sync.SyncManager
