@@ -100,18 +100,20 @@ VALUES ('mutation_foundation_test_school', 'Mutation Foundation Test', 'MUTATION
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.staff_memberships(
-  school_id, user_id, full_name, email, role, is_active
+  school_id, user_id, full_name, email, role, is_active, has_finance_access
 ) VALUES (
   'mutation_foundation_test_school',
   '00000000-0000-4000-8000-0000000000a1',
-  'Synthetic Admin', 'mutation-foundation-test@example.invalid', 'ADMIN', true
+  'Synthetic Admin', 'mutation-foundation-test@example.invalid', 'ADMIN', true, true
 ),
 (
   'mutation_foundation_test_school',
   '00000000-0000-4000-8000-0000000000a2',
-  'Synthetic Head Teacher', 'mutation-foundation-ht@example.invalid', 'HEAD_TEACHER', true
+  'Synthetic Head Teacher', 'mutation-foundation-ht@example.invalid', 'HEAD_TEACHER', true, false
 )
-ON CONFLICT (school_id, user_id) DO UPDATE SET role = EXCLUDED.role, is_active = true;
+ON CONFLICT (school_id, user_id) DO UPDATE
+SET role = EXCLUDED.role, is_active = true,
+    has_finance_access = EXCLUDED.has_finance_access;
 
 INSERT INTO public.students(
   school_id, id, student_number, name, first_name, last_name,
