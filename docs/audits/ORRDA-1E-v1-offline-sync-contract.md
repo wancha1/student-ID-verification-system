@@ -166,3 +166,17 @@ The canonical schema migration `20261111131447_ltc_v1_school_access_schema.sql` 
 The registration path adds another constraint to the design: Head Teacher submissions go through `scholink_submit_head_teacher_registration`, which atomically upserts the roster and private profile while the registration remains pending. Admin student writes use a different direct upsert path. A revision/idempotency change must cover both paths and preserve the approval invariant: a stale registration submission must never undo an Admin approval/rejection or overwrite the Admin's decision metadata.
 
 The next migration must be additive and include a forward-only backfill/default strategy for existing rows. The server revision must be generated/advanced by trusted database logic, never copied from `updated_at_ms` or accepted from the client. The test fixture must be expanded to include the real canonical table columns, registration fields, card lifecycle trigger, and finance policies needed by the new functions; the current minimal issuer bootstrap alone is not a sufficient integration fixture.
+
+
+## Additional confirmed client-dispatch gap
+
+A direct read of `SyncManager.dispatchPendingChange` confirms that `payloadJson` is not replayed:
+
+- STUDENT dispatch loads the current Room student row. DELETE sends the queue row's client `createdAt` as the remote update timestamp.
+- CARD dispatch loads the current Room card row and upserts it, regardless of the queued operation's original payload. The code comment calls this idempotent, but that only describes repeating the same row; it does not prove command-level idempotency or preserve intermediate lifecycle intent.
+- FEE_STATUS dispatch loads the current student row and sends its current fee values, not an immutable snapshot of the queued fee mutation.
+- SCAN_LOG dispatch loads the event row by ID and uses the dedicated append-only server RPC.
+
+The current candidate selector still coalesces CARD rows. This is not acceptable as the final card lifecycle contract: issue/lost/replace/deactivate operations can be collapsed to the latest row, and the dispatcher then sends that latest row for the selected queue item. A replacement spans at least two card rows and requires server-side atomicity or a recoverable, explicitly modelled workflow.
+
+Until immutable card commands are implemented, card queue rows must not be described as a fully reliable command log. The next code change should be coordinated with the server RPC contract, rather than merely removing CARD from the coalescing set while the dispatcher still ignores the queued payload.
