@@ -9,9 +9,9 @@ import org.junit.Test
 class PendingChangeCoalescingTest {
 
     @Test
-    fun latestDesiredStatePerRecordIsSelected() {
-        val older = change("student-1", SyncEntityType.STUDENT, "student", 100L)
-        val latest = change("student-2", SyncEntityType.STUDENT, "student", 200L)
+    fun latestDesiredStatePerRecordIsSelectedByLocalSequence() {
+        val older = change("student-1", SyncEntityType.STUDENT, "student", 100L, 1L)
+        val latest = change("student-2", SyncEntityType.STUDENT, "student", 200L, 2L)
 
         val selected = selectOutboxDispatchCandidates(listOf(older, latest))
 
@@ -19,13 +19,21 @@ class PendingChangeCoalescingTest {
     }
 
     @Test
-    fun equalTimestampsUseStableChangeIdTieBreaker() {
-        val first = change("change-a", SyncEntityType.CARD, "card-1", 100L)
-        val second = change("change-b", SyncEntityType.CARD, "card-1", 100L)
+    fun equalSequencesUseStableCreatedAtAndChangeIdTieBreaker() {
+        val first = change("change-a", SyncEntityType.CARD, "card-1", 100L, 7L)
+        val second = change("change-b", SyncEntityType.CARD, "card-1", 100L, 7L)
 
         val selected = selectOutboxDispatchCandidates(listOf(second, first))
 
         assertEquals(listOf(second), selected)
+    }
+
+    @Test
+    fun laterMutationWinsEvenWhenDeviceClockMovesBackward() {
+        val earlier = change("earlier", SyncEntityType.STUDENT, "student-clock", 900L, 11L)
+        val later = change("later", SyncEntityType.STUDENT, "student-clock", 100L, 12L)
+
+        assertEquals(listOf(later), selectOutboxDispatchCandidates(listOf(earlier, later)))
     }
 
     @Test
@@ -63,12 +71,14 @@ class PendingChangeCoalescingTest {
         id: String,
         entityType: String,
         recordId: String,
-        createdAt: Long
+        createdAt: Long,
+        localSequence: Long = 0L
     ) = PendingChangeEntity(
         changeId = id,
         entityType = entityType,
         recordId = recordId,
         operationType = SyncOperationType.UPDATE,
-        createdAt = createdAt
+        createdAt = createdAt,
+        localSequence = localSequence
     )
 }
