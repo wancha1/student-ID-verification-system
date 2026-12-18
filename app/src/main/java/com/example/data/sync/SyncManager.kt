@@ -241,6 +241,7 @@ class SyncManager(
                                 entityType = change.entityType,
                                 recordId = change.recordId,
                                 acceptedChangeId = change.changeId,
+                                acceptedCreatedAt = change.createdAt,
                                 attemptTime = queueAttemptTime
                             )
                         }
@@ -263,6 +264,7 @@ class SyncManager(
                                 entityType = feeChange.entityType,
                                 recordId = feeChange.recordId,
                                 acceptedChangeId = feeChange.changeId,
+                                acceptedCreatedAt = feeChange.createdAt,
                                 attemptTime = queueAttemptTime
                             )
                         } else {
