@@ -19,7 +19,6 @@ DECLARE
   v_actor uuid := auth.uid();
   v_hash text;
   v_receipt public.scholink_mutation_receipts%ROWTYPE;
-  v_student_revision bigint;
   v_current_revision bigint;
   v_next_revision bigint;
   v_operation text;
@@ -30,7 +29,7 @@ BEGIN
   END IF;
   IF p_school_id IS NULL OR btrim(p_school_id) = ''
      OR p_student_id IS NULL OR btrim(p_student_id) = ''
-     OR p_mutation_id IS NULL OR p_payload_version <> 1
+     OR p_mutation_id IS NULL OR p_payload_version IS DISTINCT FROM 1
      OR jsonb_typeof(p_private) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'Invalid student-private mutation envelope';
   END IF;
@@ -68,7 +67,7 @@ BEGIN
   END IF;
 
   -- Lock the parent first so deletion/tenant reassignment cannot race this write.
-  SELECT s.server_revision INTO v_student_revision
+  PERFORM 1
   FROM public.students s
   WHERE s.school_id = p_school_id
     AND s.id = p_student_id
