@@ -15,6 +15,7 @@ import com.example.data.local.SyncOperationType
 import com.example.data.sync.InMemoryCloudBackend
 import com.example.data.sync.RemoteCloudDataSource
 import com.example.data.sync.SyncManager
+import com.example.data.sync.StudentMutationSnapshot
 import com.example.model.AccessStatus
 import com.example.model.Card
 import com.example.model.CardStatus
@@ -489,6 +490,7 @@ class RoomStudentRepository(
                         entityType = SyncEntityType.STUDENT,
                         recordId = student.id,
                         operationType = SyncOperationType.CREATE,
+                        payloadJson = StudentMutationSnapshot.encode(entity),
                         createdAt = now
                     )
                 )
@@ -520,6 +522,7 @@ class RoomStudentRepository(
                         entityType = SyncEntityType.STUDENT,
                         recordId = student.id,
                         operationType = SyncOperationType.UPDATE,
+                        payloadJson = StudentMutationSnapshot.encode(entity),
                         createdAt = now
                     )
                 )
