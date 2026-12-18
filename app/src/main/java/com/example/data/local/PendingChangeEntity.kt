@@ -57,5 +57,7 @@ data class PendingChangeEntity(
     val retryCount: Int = 0,                 // Number of failed sync attempts
     val lastError: String? = null,           // Last error message or failure description
     val createdAt: Long = System.currentTimeMillis(),
+    // Monotonic per-install sequence; createdAt remains diagnostic only.
+    val localSequence: Long = 0L,
     val lastAttemptAt: Long? = null
 )

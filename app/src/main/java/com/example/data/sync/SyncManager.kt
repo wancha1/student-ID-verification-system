@@ -22,6 +22,34 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+
+/**
+ * Selects one latest desired-state mutation per student/card/fee record.
+ * Gate scan logs and any future non-coalesced operation types remain append-only.
+ * A superseded row is only marked SYNCED after the selected latest state succeeds.
+ */
+internal val COALESCED_DESIRED_STATE_TYPES = setOf(
+    SyncEntityType.STUDENT,
+    SyncEntityType.CARD,
+    SyncEntityType.FEE_STATUS
+)
+
+internal fun selectOutboxDispatchCandidates(
+    changes: List<PendingChangeEntity>
+): List<PendingChangeEntity> {
+    val coalesced = changes
+        .filter { it.entityType in COALESCED_DESIRED_STATE_TYPES }
+        .groupBy { it.entityType to it.recordId }
+        .values
+        .mapNotNull { group ->
+            group.maxWithOrNull(compareBy<PendingChangeEntity> { it.localSequence }.thenBy { it.createdAt }.thenBy { it.changeId })
+        }
+    val appendOnly = changes.filter { it.entityType !in COALESCED_DESIRED_STATE_TYPES }
+    return (coalesced + appendOnly).sortedWith(
+        compareBy<PendingChangeEntity> { it.localSequence }.thenBy { it.createdAt }.thenBy { it.changeId }
+    )
+}
+
 class SyncManager(
     private val database: AppDatabase,
     private val remoteCloudDataSource: RemoteCloudDataSource = InMemoryCloudBackend(),
@@ -204,10 +232,19 @@ class SyncManager(
                 // snapshot cannot overwrite a local change that has not yet been uploaded.
                 val queueAttemptTime = System.currentTimeMillis()
                 val pendingChanges = database.pendingChangeDao().getPendingChanges() // Includes PENDING and FAILED for retry
-                for (change in pendingChanges) {
+                for (change in selectOutboxDispatchCandidates(pendingChanges)) {
                     val dispatchResult = dispatchPendingChange(change)
                     if (dispatchResult.isSuccess) {
                         database.pendingChangeDao().markSynced(change.changeId, queueAttemptTime)
+                        if (change.entityType in COALESCED_DESIRED_STATE_TYPES) {
+                            database.pendingChangeDao().markSupersededSynced(
+                                entityType = change.entityType,
+                                recordId = change.recordId,
+                                acceptedChangeId = change.changeId,
+                                acceptedLocalSequence = change.localSequence,
+                                attemptTime = queueAttemptTime
+                            )
+                        }
                     } else {
                         database.pendingChangeDao().recordFailure(
                             change.changeId,
@@ -219,10 +256,17 @@ class SyncManager(
 
                 if (activeRole == UserRole.ADMINISTRATOR && activeHasFinanceAccess) {
                     val pendingFeeChanges = database.pendingChangeDao().getPendingFeeChanges()
-                    for (feeChange in pendingFeeChanges) {
+                    for (feeChange in selectOutboxDispatchCandidates(pendingFeeChanges)) {
                         val dispatchResult = dispatchPendingChange(feeChange)
                         if (dispatchResult.isSuccess) {
                             database.pendingChangeDao().markSynced(feeChange.changeId, queueAttemptTime)
+                            database.pendingChangeDao().markSupersededSynced(
+                                entityType = feeChange.entityType,
+                                recordId = feeChange.recordId,
+                                acceptedChangeId = feeChange.changeId,
+                                acceptedLocalSequence = feeChange.localSequence,
+                                attemptTime = queueAttemptTime
+                            )
                         } else {
                             database.pendingChangeDao().recordFailure(
                                 feeChange.changeId,
