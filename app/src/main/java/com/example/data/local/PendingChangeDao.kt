@@ -12,16 +12,16 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface PendingChangeDao {
 
-    @Query("SELECT * FROM pending_changes WHERE status IN ('PENDING', 'FAILED') AND entityType != 'FEE_STATUS' ORDER BY createdAt ASC")
+    @Query("SELECT * FROM pending_changes WHERE status IN ('PENDING', 'FAILED') AND entityType != 'FEE_STATUS' ORDER BY localSequence ASC, createdAt ASC")
     fun getPendingChangesFlow(): Flow<List<PendingChangeEntity>>
 
-    @Query("SELECT * FROM pending_changes WHERE status IN ('PENDING', 'FAILED') AND entityType != 'FEE_STATUS' ORDER BY createdAt ASC")
+    @Query("SELECT * FROM pending_changes WHERE status IN ('PENDING', 'FAILED') AND entityType != 'FEE_STATUS' ORDER BY localSequence ASC, createdAt ASC")
     suspend fun getPendingChanges(): List<PendingChangeEntity>
 
-    @Query("SELECT * FROM pending_changes WHERE status = 'FAILED' AND entityType != 'FEE_STATUS' ORDER BY createdAt ASC")
+    @Query("SELECT * FROM pending_changes WHERE status = 'FAILED' AND entityType != 'FEE_STATUS' ORDER BY localSequence ASC, createdAt ASC")
     suspend fun getFailedChanges(): List<PendingChangeEntity>
 
-    @Query("SELECT * FROM pending_changes WHERE status IN ('PENDING', 'FAILED') AND entityType = 'FEE_STATUS' ORDER BY createdAt ASC")
+    @Query("SELECT * FROM pending_changes WHERE status IN ('PENDING', 'FAILED') AND entityType = 'FEE_STATUS' ORDER BY localSequence ASC, createdAt ASC")
     suspend fun getPendingFeeChanges(): List<PendingChangeEntity>
 
     @Query("SELECT * FROM pending_changes WHERE changeId = :changeId LIMIT 1")
