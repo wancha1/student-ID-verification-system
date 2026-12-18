@@ -41,6 +41,29 @@ BEGIN
     RAISE EXCEPTION 'Direct receipt ledger privileges must remain revoked';
   END IF;
 
+  FOREACH v_table IN ARRAY ARRAY[
+    'public.students'::regclass,
+    'public.student_private'::regclass,
+    'public.cards'::regclass,
+    'public.student_finances'::regclass
+  ] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgrelid = v_table
+        AND tgname = CASE v_table::text
+          WHEN 'students' THEN 'students_server_revision_guard'
+          WHEN 'student_private' THEN 'student_private_server_revision_guard'
+          WHEN 'cards' THEN 'cards_server_revision_guard'
+          WHEN 'student_finances' THEN 'student_finances_server_revision_guard'
+        END
+        AND NOT tgisinternal
+        AND (tgtype & 2) = 2
+        AND (tgtype & 16) = 16
+    ) THEN
+      RAISE EXCEPTION 'Server revision write guard is missing on %', v_table;
+    END IF;
+  END LOOP;
+
   IF NOT EXISTS (
     SELECT 1 FROM pg_trigger
     WHERE tgrelid = 'public.scholink_mutation_receipts'::regclass
