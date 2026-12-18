@@ -215,6 +215,14 @@ class RoomStudentProfileDatabaseTest {
         val studentMutations = pending.filter {
             it.entityType == com.example.data.local.SyncEntityType.STUDENT && it.recordId == student.id
         }
+        assertEquals(
+            "DAO dispatch order must follow local commit sequence",
+            listOf(
+                com.example.data.local.SyncOperationType.CREATE,
+                com.example.data.local.SyncOperationType.UPDATE
+            ),
+            studentMutations.map { it.operationType }
+        )
         assertEquals("Create and update must remain distinct outbox mutations", 2, studentMutations.size)
         val createSnapshot = com.example.data.sync.StudentMutationSnapshot.decode(
             studentMutations.single { it.operationType == com.example.data.local.SyncOperationType.CREATE }.payloadJson!!
