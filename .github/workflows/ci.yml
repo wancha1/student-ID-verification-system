@@ -209,6 +209,8 @@ jobs:
         run: supabase start
       - name: Replay every canonical migration from an empty database
         run: supabase db reset --local
+      - name: Assert server mutation revision and receipt foundation
+        run: psql "postgresql://postgres:postgres@localhost:55432/postgres" -v ON_ERROR_STOP=1 -f scripts/db-test/server-mutation-foundation.sql
       - name: Stop disposable local Supabase stack
         if: always()
         run: supabase stop --no-backup
