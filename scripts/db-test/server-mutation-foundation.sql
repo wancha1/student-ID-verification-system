@@ -85,3 +85,129 @@ BEGIN
   END IF;
 END;
 $test$;
+
+
+-- Exercise the callable RPC with synthetic Auth membership in the disposable DB.
+BEGIN;
+INSERT INTO auth.users(id)
+VALUES ('00000000-0000-4000-8000-0000000000a1')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.schools(id, name, school_code, is_active)
+VALUES ('mutation_foundation_test_school', 'Mutation Foundation Test', 'MUTATION-FOUNDATION-TEST', true)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.staff_memberships(
+  school_id, user_id, full_name, email, role, is_active
+) VALUES (
+  'mutation_foundation_test_school',
+  '00000000-0000-4000-8000-0000000000a1',
+  'Synthetic Admin', 'mutation-foundation-test@example.invalid', 'ADMIN', true
+)
+ON CONFLICT (school_id, user_id) DO UPDATE SET role = 'ADMIN', is_active = true;
+
+INSERT INTO public.students(
+  school_id, id, student_number, name, first_name, last_name,
+  access_status, grade_class, updated_at_ms, is_deleted
+) VALUES (
+  'mutation_foundation_test_school', 'mutation-student-001', 'MUT-001',
+  'Synthetic Student', 'Synthetic', 'Student', 'APPROVED', 'S1',
+  1, false
+)
+ON CONFLICT (school_id, id) DO NOTHING;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000a1', true);
+
+DO $rpc_test$
+DECLARE
+  v_first jsonb;
+  v_replay jsonb;
+  v_second jsonb;
+  v_failed boolean;
+BEGIN
+  v_first := public.scholink_apply_student_private_mutation(
+    'mutation_foundation_test_school',
+    'mutation-student-001',
+    '10000000-0000-4000-8000-000000000001',
+    0,
+    1,
+    '{"guardian_name":"Synthetic Guardian","guardian_phone":"0700000000","emergency_contact":null,"notes":"Initial synthetic profile"}'::jsonb
+  );
+  IF (v_first->>'server_revision')::bigint <> 1 THEN
+    RAISE EXCEPTION 'Initial private-profile revision must be 1: %', v_first;
+  END IF;
+
+  v_replay := public.scholink_apply_student_private_mutation(
+    'mutation_foundation_test_school',
+    'mutation-student-001',
+    '10000000-0000-4000-8000-000000000001',
+    0,
+    1,
+    '{"guardian_name":"Synthetic Guardian","guardian_phone":"0700000000","emergency_contact":null,"notes":"Initial synthetic profile"}'::jsonb
+  );
+  IF v_replay IS DISTINCT FROM v_first THEN
+    RAISE EXCEPTION 'Exact mutation replay must return the original receipt result';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    PERFORM public.scholink_apply_student_private_mutation(
+      'mutation_foundation_test_school',
+      'mutation-student-001',
+      '10000000-0000-4000-8000-000000000001',
+      0,
+      1,
+      '{"guardian_name":"Changed payload"}'::jsonb
+    );
+  EXCEPTION WHEN unique_violation THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Mutation ID reuse with a different payload must be rejected';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    PERFORM public.scholink_apply_student_private_mutation(
+      'mutation_foundation_test_school',
+      'mutation-student-001',
+      '10000000-0000-4000-8000-000000000002',
+      9,
+      1,
+      '{"guardian_name":"Stale write"}'::jsonb
+    );
+  EXCEPTION WHEN serialization_failure THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Stale private-profile revision must be rejected';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    UPDATE public.student_private
+    SET server_revision = 99
+    WHERE school_id = 'mutation_foundation_test_school'
+      AND student_id = 'mutation-student-001';
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Authenticated client must not change server_revision directly';
+  END IF;
+
+  v_second := public.scholink_apply_student_private_mutation(
+    'mutation_foundation_test_school',
+    'mutation-student-001',
+    '10000000-0000-4000-8000-000000000002',
+    1,
+    1,
+    '{"guardian_name":"Updated Synthetic Guardian","guardian_phone":"0700000001","emergency_contact":null,"notes":"Updated synthetic profile"}'::jsonb
+  );
+  IF (v_second->>'server_revision')::bigint <> 2 THEN
+    RAISE EXCEPTION 'Successful update must advance revision to 2: %', v_second;
+  END IF;
+END;
+$rpc_test$;
+ROLLBACK;
