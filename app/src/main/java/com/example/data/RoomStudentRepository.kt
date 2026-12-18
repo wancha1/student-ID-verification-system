@@ -49,6 +49,19 @@ class RoomStudentRepository(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : StudentRepository {
 
+    /**
+     * Allocates a durable per-install causal sequence in the same Room transaction
+     * as the local mutation and its outbox row. Wall-clock time is diagnostic only.
+     */
+    private suspend fun enqueuePendingChange(change: PendingChangeEntity) {
+        val key = "outbox_local_sequence"
+        val current = database.syncMetadataDao().getValue(key)?.toLongOrNull() ?: 0L
+        check(current < Long.MAX_VALUE) { "Local outbox sequence is exhausted." }
+        val next = current + 1L
+        database.syncMetadataDao().setValue(SyncMetadataEntity(key, next.toString()))
+        database.pendingChangeDao().enqueueChange(change.copy(localSequence = next))
+    }
+
     private val syncManager = SyncManager(database, remoteCloudDataSource, ioDispatcher)
 
     fun getAppDatabase(): AppDatabase = database
@@ -423,7 +436,7 @@ class RoomStudentRepository(
                 testFailureInterceptor?.invoke("updateFeeStatus_afterLocalWrites")
 
                 // Durable offline tracking: Record fee status mutation in pending queue
-                database.pendingChangeDao().enqueueChange(
+                enqueuePendingChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
                         entityType = SyncEntityType.FEE_STATUS,
@@ -483,7 +496,7 @@ class RoomStudentRepository(
 
                 // Durable offline tracking: Record only the student registration.
                 // A CARD outbox item is created only by the explicit Issue Card action.
-                database.pendingChangeDao().enqueueChange(
+                enqueuePendingChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
                         entityType = SyncEntityType.STUDENT,
@@ -514,7 +527,7 @@ class RoomStudentRepository(
                 testFailureInterceptor?.invoke("updateStudent_afterLocalWrites")
 
                 // Durable offline tracking: Record student update
-                database.pendingChangeDao().enqueueChange(
+                enqueuePendingChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
                         entityType = SyncEntityType.STUDENT,
@@ -573,7 +586,7 @@ class RoomStudentRepository(
                 testFailureInterceptor?.invoke("deleteStudent_afterLocalWrites")
 
                 // Durable offline tracking: Record soft deletion
-                database.pendingChangeDao().enqueueChange(
+                enqueuePendingChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
                         entityType = SyncEntityType.STUDENT,
@@ -665,7 +678,7 @@ class RoomStudentRepository(
                 previousActiveCardIds.forEach { previousCardId ->
                     val replacedCard = database.cardDao().getCardById(previousCardId)
                         ?: throw IllegalStateException("Replaced card $previousCardId disappeared during issuance.")
-                    database.pendingChangeDao().enqueueChange(
+                    enqueuePendingChange(
                         PendingChangeEntity(
                             changeId = UUID.randomUUID().toString(),
                             entityType = SyncEntityType.CARD,
@@ -679,7 +692,7 @@ class RoomStudentRepository(
                 database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(newCard))
                 testFailureInterceptor?.invoke("issueCard_afterLocalWrites")
 
-                database.pendingChangeDao().enqueueChange(
+                enqueuePendingChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
                         entityType = SyncEntityType.CARD,
@@ -720,7 +733,7 @@ class RoomStudentRepository(
                 testFailureInterceptor?.invoke("reportCardLost_afterLocalWrites")
 
                 // Durable offline tracking: Record lost card status change
-                database.pendingChangeDao().enqueueChange(
+                enqueuePendingChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
                         entityType = SyncEntityType.CARD,
@@ -792,7 +805,7 @@ class RoomStudentRepository(
                 testFailureInterceptor?.invoke("issueReplacementCard_afterLocalWrites")
 
                 // Durable offline tracking: Record replacement card and previous card status change
-                database.pendingChangeDao().enqueueChange(
+                enqueuePendingChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
                         entityType = SyncEntityType.CARD,
@@ -802,7 +815,7 @@ class RoomStudentRepository(
                         createdAt = now
                     )
                 )
-                database.pendingChangeDao().enqueueChange(
+                enqueuePendingChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
                         entityType = SyncEntityType.CARD,
@@ -869,7 +882,7 @@ class RoomStudentRepository(
                 previousActiveCardIds.forEach { previousCardId ->
                     val replacedCard = database.cardDao().getCardById(previousCardId)
                         ?: throw IllegalStateException("Replaced card $previousCardId disappeared during reissue.")
-                    database.pendingChangeDao().enqueueChange(
+                    enqueuePendingChange(
                         PendingChangeEntity(
                             changeId = UUID.randomUUID().toString(),
                             entityType = SyncEntityType.CARD,
@@ -881,7 +894,7 @@ class RoomStudentRepository(
                 }
 
                 database.cardDao().insertOrUpdateCard(CardEntity.fromDomain(newCard))
-                database.pendingChangeDao().enqueueChange(
+                enqueuePendingChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
                         entityType = SyncEntityType.CARD,
@@ -922,7 +935,7 @@ class RoomStudentRepository(
                 testFailureInterceptor?.invoke("deactivateCard_afterLocalWrites")
 
                 // Durable offline tracking: Record card deactivation
-                database.pendingChangeDao().enqueueChange(
+                enqueuePendingChange(
                     PendingChangeEntity(
                         changeId = UUID.randomUUID().toString(),
                         entityType = SyncEntityType.CARD,
