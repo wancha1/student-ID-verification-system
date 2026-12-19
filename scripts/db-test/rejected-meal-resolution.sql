@@ -339,7 +339,7 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN rejected := true;
   END;
   IF NOT rejected THEN RAISE EXCEPTION 'Cross-school Admin unexpectedly read meal resolution audit RPC'; END IF;
-END $$;
+END $cross_school$;
 DO $$
 DECLARE rejected boolean := false;
 BEGIN
