@@ -207,9 +207,38 @@ class RoomStudentProfileDatabaseTest {
         )
 
         repo.addStudent(student)
+        val editedStudent = student.copy(firstName = "Amina-Edited", lastName = "Namubiru-Edited")
+        assertTrue("Student edit should save offline", repo.updateStudent(editedStudent).isSuccess)
         repo.updateFeeStatus(student.id, FeeStatus.CLEARED, 0.0)
 
         val pending = database.pendingChangeDao().getPendingChanges()
+        val studentMutations = pending.filter {
+            it.entityType == com.example.data.local.SyncEntityType.STUDENT && it.recordId == student.id
+        }
+        assertEquals(
+            "DAO dispatch order must follow local commit sequence",
+            listOf(
+                com.example.data.local.SyncOperationType.CREATE,
+                com.example.data.local.SyncOperationType.UPDATE
+            ),
+            studentMutations.map { it.operationType }
+        )
+        assertEquals("Create and update must remain distinct outbox mutations", 2, studentMutations.size)
+        val createSnapshot = com.example.data.sync.StudentMutationSnapshot.decode(
+            studentMutations.single { it.operationType == com.example.data.local.SyncOperationType.CREATE }.payloadJson!!
+        )
+        val updateSnapshot = com.example.data.sync.StudentMutationSnapshot.decode(
+            studentMutations.single { it.operationType == com.example.data.local.SyncOperationType.UPDATE }.payloadJson!!
+        )
+        assertEquals("Amina", createSnapshot.firstName)
+        assertEquals("Amina-Edited", updateSnapshot.firstName)
+        assertEquals("Namubiru", createSnapshot.lastName)
+        assertEquals("Namubiru-Edited", updateSnapshot.lastName)
+        assertTrue(
+            "Outbox sequence must preserve commit order independently of wall-clock time",
+            studentMutations.single { it.operationType == com.example.data.local.SyncOperationType.CREATE }.localSequence <
+                studentMutations.single { it.operationType == com.example.data.local.SyncOperationType.UPDATE }.localSequence
+        )
         assertTrue("Student creation must remain queued for V1 synchronization", pending.any {
             it.entityType == com.example.data.local.SyncEntityType.STUDENT &&
                 it.operationType == com.example.data.local.SyncOperationType.CREATE

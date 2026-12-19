@@ -2,6 +2,7 @@ package com.example.data.sync
 
 import com.example.data.local.AppDatabase
 import com.example.data.local.PendingChangeEntity
+import com.example.data.sync.StudentMutationSnapshot
 import com.example.data.local.SyncEntityType
 import com.example.data.local.SyncOperationType
 import com.example.data.local.StudentProfileEntity
@@ -468,8 +469,14 @@ class SyncManager(
                 if (change.operationType == SyncOperationType.DELETE) {
                     remoteCloudDataSource.deleteRemoteStudent(change.recordId, change.createdAt)
                 } else {
-                    val student = database.studentDao().getStudentById(change.recordId)
-                        ?: return Result.failure(IllegalStateException("Queued student ${change.recordId} is missing locally"))
+                    val payload = change.payloadJson
+                        ?: return Result.failure(IllegalStateException("Queued student mutation ${change.changeId} has no immutable snapshot. It must be reviewed; current mutable state will not be substituted."))
+                    val student = runCatching { StudentMutationSnapshot.decode(payload) }.getOrElse {
+                        return Result.failure(IllegalStateException("Queued student mutation ${change.changeId} has an invalid snapshot.", it))
+                    }
+                    if (student.id != change.recordId) {
+                        return Result.failure(IllegalStateException("Queued student mutation ${change.changeId} does not match its record ID."))
+                    }
                     remoteCloudDataSource.pushStudentChanges(listOf(student))
                 }
             }
