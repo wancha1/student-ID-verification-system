@@ -3,6 +3,19 @@
 -- Run as the fixture owner so these assertions exercise SECURITY DEFINER triggers
 -- and RPC guards independently of the separate RLS role-boundary suite.
 RESET ROLE;
+
+DO $fee_default$
+DECLARE
+  v_default text;
+BEGIN
+  SELECT column_default INTO v_default
+  FROM information_schema.columns
+  WHERE table_schema='public' AND table_name='students' AND column_name='fee_status';
+  IF v_default IS NULL OR v_default NOT ILIKE '%OUTSTANDING%' THEN
+    RAISE EXCEPTION 'New student fee_status default must be OUTSTANDING; found %', v_default;
+  END IF;
+END
+$fee_default$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
 SELECT set_config('test.staff_authorized','true',false);
 SELECT set_config('test.staff_role','HEAD_TEACHER',false);
