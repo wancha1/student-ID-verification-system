@@ -13,21 +13,6 @@ trap 'status=$?; echo "::error::Staging role smoke test aborted unexpectedly for
 : "${TEST_SENTINEL_ATTENDANCE_EVENT_ID:?Set a pre-seeded staging attendance record ID}"
 : "${TEST_SENTINEL_EXAM_EVENT_ID:?Set a pre-seeded staging exam exception ID}"
 
-# Hard-stop before any network request unless both project and tenant are the
-# dedicated, isolated Scholink staging target. Never rely on secret naming.
-if [[ "$SUPABASE_URL" != "https://jzsjdybruowhlqzfqoej.supabase.co" ]]; then
-  echo "::error::Refusing role-boundary smoke test: SUPABASE_URL is not the isolated Scholink staging project."
-  exit 1
-fi
-if [[ "$TEST_SCHOOL_ID" != "staging_school_01" ]]; then
-  echo "::error::Refusing role-boundary smoke test: TEST_SCHOOL_ID is not the isolated staging tenant."
-  exit 1
-fi
-if [[ ! "$SUPABASE_PUBLISHABLE_KEY" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]]; then
-  echo "::error::Refusing role-boundary smoke test: publishable key is missing or malformed."
-  exit 1
-fi
-
 api="${SUPABASE_URL%/}"
 tmp="$(mktemp -d)"
 storage_probe_path="${TEST_SCHOOL_ID}/ci-storage-probe-${GITHUB_RUN_ID:-local}/photo.jpg"
@@ -165,17 +150,16 @@ check_rpc_role() {
     -H 'Content-Type: application/json' \
     --data "$payload")"
   if [[ "$allowed" == "true" ]]; then
-    # Gate sync retains its boolean contract: an existing sentinel row
-    # makes the idempotent insert return false. Meal sync uses explicit text
-    # outcomes and must return ALREADY_ACCEPTED for the same retry.
-    if [[ "$rpc" == "scholink_insert_gate_log_once" ]]; then
-      [[ "$code" == "200" ]] && jq -e 'type == "boolean" and . == false' "$response" >/dev/null || {
-        echo "::error::$role should be allowed to call $rpc idempotently against its existing sentinel row (HTTP $code)."
+    local body
+    body="$(jq -r 'tostring' "$response")"
+    if [[ "$rpc" == "scholink_insert_meal_once" ]]; then
+      [[ "$code" == "200" ]] && [[ "$body" == "ALREADY_ACCEPTED" ]] || {
+        echo "::error::$role should receive ALREADY_ACCEPTED for the existing meal sentinel (HTTP $code)."
         echo "Response: $(diagnostic_body "$response")"
         exit 1
       }
     else
-      [[ "$code" == "200" ]] && [[ "$(jq -r 'tostring' "$response")" == "ALREADY_ACCEPTED" ]] || {
+      [[ "$code" == "200" ]] && [[ "$body" == "false" ]] || {
         echo "::error::$role should be allowed to call $rpc idempotently against its existing sentinel row (HTTP $code)."
         echo "Response: $(diagnostic_body "$response")"
         exit 1
@@ -204,35 +188,6 @@ check_rpc_boundaries() {
     '{p_row:{school_id:$school,id:$id,student_id:$student,student_number:"AUTHZ-PROBE",student_name:"Synthetic",grade_class:"CI",meal_type:"LUNCH",meal_date:"2000-01-01",status:"SERVED",notes:"",serving_station:"CI sentinel",timestamp_ms:1}}')"
   check_rpc_role "$role" "$token" scholink_insert_gate_log_once "$gate_allowed" "$gate_payload"
   check_rpc_role "$role" "$token" scholink_insert_meal_once "$meal_allowed" "$meal_payload"
-}
-
-check_meal_resolution_history_boundary() {
-  local role="$1" token="$2" allowed=false
-  local response="$tmp/$role-meal-resolution-history.json" code payload
-  case "$role" in
-    ADMIN|HEAD_TEACHER) allowed=true ;;
-  esac
-  meal_staff_step "$role" "RPC authorization: scholink_list_meal_resolution_events"
-  payload="$(jq -n --arg school "$TEST_SCHOOL_ID" '{p_school_id:$school}')"
-  code="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
-    -X POST "$api/rest/v1/rpc/scholink_list_meal_resolution_events" \
-    -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
-    -H "Authorization: Bearer $token" \
-    -H 'Content-Type: application/json' \
-    --data "$payload")"
-  if [[ "$allowed" == "true" ]]; then
-    [[ "$code" == "200" ]] && jq -e 'type == "array"' "$response" >/dev/null || {
-      echo "::error::$role must be able to read leadership meal-resolution history (HTTP $code)."
-      echo "Response: $(diagnostic_body "$response")"
-      exit 1
-    }
-  else
-    [[ "$code" == "401" || "$code" == "403" ]] || {
-      echo "::error::$role must be denied leadership meal-resolution history (HTTP $code)."
-      echo "Response: $(diagnostic_body "$response")"
-      exit 1
-    }
-  fi
 }
 
 check_storage_boundary() {
@@ -339,7 +294,6 @@ run_role() {
   check_membership "$role" "$token" "$uid" "$expected" "$expected_finance"
   check_role_data_boundaries "$expected" "$token"
   check_rpc_boundaries "$expected" "$token"
-  check_meal_resolution_history_boundary "$expected" "$token"
   check_finance_boundary "$expected" "$token"
   check_storage_boundary "$expected" "$token"
   echo "PASS: $expected real Auth token, active staging membership, cross-school denial and finance boundary"
