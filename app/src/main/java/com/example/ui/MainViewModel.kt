@@ -418,6 +418,20 @@ class MainViewModel(
     fun lockSession() {
         _currentUser.value = null
         repository.syncManagerInstance?.setActiveRole(null, false)
+        appContext?.let { SecurityManager.clearActiveSession(it) }
+
+        // Clear transient identity and scan state from memory. Persistent school
+        // records and pending offline events remain intact for safe later sync.
+        _activeScanResult.value = null
+        _currentScannedStudent.value = null
+        _currentScannedCard.value = null
+        _scanError.value = null
+        _isScannerOpen.value = false
+        _departmentScanResult.value = null
+        _mealScanOutcome.value = null
+        _isMealScannerOpen.value = false
+        _selectedStudentId.value = null
+        _userFeedbackMessage.value = null
         dismissScanResult()
     }
 
@@ -431,7 +445,8 @@ class MainViewModel(
 
     fun logout() {
         lockSession()
-        // Explicit logout revokes the Supabase session and clears its encrypted refresh token.
+        appContext?.let { ExportManager.clearPrivateExports(it) }
+        // Revoke the remote Supabase session and its encrypted refresh token.
         viewModelScope.launch {
             runCatching {
                 val authenticator = supabaseAuthenticator ?: appContext?.let {
@@ -439,7 +454,7 @@ class MainViewModel(
                 }
                 authenticator?.signOut()
             }
-            // Clear any legacy Firebase session left on an upgraded installation.
+            supabaseAuthenticator = null
         }
     }
 
