@@ -17,7 +17,7 @@ data class Student(
     val isDayScholar: Boolean = true,
     val dayScholarType: DayScholarStatus = DayScholarStatus.DAY_SCHOLAR_BUS,
     val transportRoute: String = "Route 1 (Lira Main Town)",
-    val feesStatus: FeeStatus = FeeStatus.CLEARED,
+    val feesStatus: FeeStatus = FeeStatus.OUTSTANDING,
     val outstandingAmount: Double = 0.0,
     val gender: String = "Unspecified",
     val avatarColorSeed: Long = 0xFF3B82F6,
