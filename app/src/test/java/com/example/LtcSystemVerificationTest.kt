@@ -151,7 +151,11 @@ class LtcSystemVerificationTest {
             // interoperability check. This does not claim camera/device acceptance.
             setHints(mapOf(
                 com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(com.google.zxing.BarcodeFormat.QR_CODE),
-                com.google.zxing.DecodeHintType.TRY_HARDER to true
+                com.google.zxing.DecodeHintType.TRY_HARDER to true,
+                // This is a generated, clean QR bitmap: PURE_BARCODE samples its module grid
+                // directly and avoids camera-style finder-pattern localization. Physical
+                // camera acceptance remains a separate device test.
+                com.google.zxing.DecodeHintType.PURE_BARCODE to true
             ))
         }
         val result = reader.decode(binaryBitmap)
