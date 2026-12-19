@@ -171,10 +171,37 @@ jobs:
           import xml.etree.ElementTree as ET
           root = Path("app/build/outputs/androidTest-results/connected/debug")
           reports = sorted(root.rglob("TEST-*.xml")) if root.exists() else []
-          count = sum(len(ET.parse(path).getroot().findall(".//testcase")) for path in reports)
-          print(f"Completed instrumentation test cases: {count}")
-          sys.exit(0 if count > 0 else 1)
+          total = 0
+          failures = 0
+          for path in reports:
+              suite = ET.parse(path).getroot()
+              for case in suite.findall(".//testcase"):
+                  total += 1
+                  name = f"{case.get('classname', '')}.{case.get('name', '')}".strip(".")
+                  problem = case.find("failure")
+                  error = case.find("error")
+                  skipped = case.find("skipped")
+                  if problem is not None or error is not None:
+                      failures += 1
+                      detail = problem if problem is not None else error
+                      print(f"FAIL: {name}: {(detail.get('message') or '').strip()}")
+                  elif skipped is not None:
+                      print(f"SKIP: {name}")
+                  else:
+                      print(f"PASS: {name}")
+          print(f"Instrumentation totals: {total} tests, {failures} failures")
+          sys.exit(0 if total > 0 and failures == 0 else 1)
           PY
+      - name: Upload Android instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-reports
+          path: |
+            app/build/outputs/androidTest-results/connected/debug/
+            app/build/reports/androidTests/connected/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Upload debug APK
         # Preserve the compiled APK even if the emulator smoke test fails.
         if: always()
