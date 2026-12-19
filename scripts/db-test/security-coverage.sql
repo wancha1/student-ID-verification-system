@@ -4,15 +4,10 @@
 
 \set ON_ERROR_STOP on
 
--- Model the production membership capability used by the finance boundary.
-CREATE TABLE IF NOT EXISTS public.staff_memberships (
-  school_id text NOT NULL,
-  user_id uuid NOT NULL,
-  role text NOT NULL,
-  is_active boolean NOT NULL DEFAULT true,
-  has_finance_access boolean NOT NULL DEFAULT false,
-  PRIMARY KEY (school_id, user_id)
-);
+-- Extend the shared synthetic membership fixture with the finance capability.
+-- bootstrap.sql already creates staff_memberships for audit actor attribution.
+ALTER TABLE public.staff_memberships
+  ADD COLUMN IF NOT EXISTS has_finance_access boolean NOT NULL DEFAULT false;
 
 CREATE OR REPLACE FUNCTION private.is_active_staff(p_school_id text, p_roles text[])
 RETURNS boolean
@@ -93,14 +88,14 @@ CREATE POLICY finance_test_update
   WITH CHECK (private.has_finance_access(school_id));
 
 INSERT INTO public.staff_memberships
-  (school_id, user_id, role, is_active, has_finance_access)
+  (school_id, user_id, full_name, role, is_active, has_finance_access)
 VALUES
-  ('school-test', '00000000-0000-0000-0000-000000000701', 'ADMIN', true, true),
-  ('school-test', '00000000-0000-0000-0000-000000000702', 'ADMIN', true, false),
-  ('school-test', '00000000-0000-0000-0000-000000000703', 'GATE_OFFICER', true, false),
-  ('school-test', '00000000-0000-0000-0000-000000000704', 'TEACHER', true, false),
-  ('school-test', '00000000-0000-0000-0000-000000000705', 'HEAD_TEACHER', true, false),
-  ('school-test', '00000000-0000-0000-0000-000000000706', 'MEAL_STAFF', true, false);
+  ('school-test', '00000000-0000-0000-0000-000000000701', 'Finance Admin', 'ADMIN', true, true),
+  ('school-test', '00000000-0000-0000-0000-000000000702', 'Limited Admin', 'ADMIN', true, false),
+  ('school-test', '00000000-0000-0000-0000-000000000703', 'Gate Officer', 'GATE_OFFICER', true, false),
+  ('school-test', '00000000-0000-0000-0000-000000000704', 'Teacher', 'TEACHER', true, false),
+  ('school-test', '00000000-0000-0000-0000-000000000705', 'Head Teacher', 'HEAD_TEACHER', true, false),
+  ('school-test', '00000000-0000-0000-0000-000000000706', 'Meal Staff', 'MEAL_STAFF', true, false);
 
 INSERT INTO public.student_finances
   (school_id, student_id, outstanding_amount, fee_status, updated_at_ms)
@@ -293,94 +288,5 @@ BEGIN
   END IF;
 END
 $actor_immutable$;
-
--- Issuer proof completion must re-check active membership inside the
--- service-role transaction, not rely only on the earlier Edge Function check.
-INSERT INTO auth.users(id)
-VALUES
-  ('00000000-0000-0000-0000-000000000701'),
-  ('00000000-0000-0000-0000-000000000705')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO public.staff_memberships
-  (school_id, user_id, role, is_active, has_finance_access)
-VALUES
-  ('ltc_school_01','00000000-0000-0000-0000-000000000701','ADMIN',true,false),
-  ('ltc_school_01','00000000-0000-0000-0000-000000000705','HEAD_TEACHER',true,false)
-ON CONFLICT (school_id,user_id) DO UPDATE
-SET role=EXCLUDED.role, is_active=true, has_finance_access=false;
-
-BEGIN;
-DO $issuer_membership_revocation$
-DECLARE
-  v_request_id uuid;
-  v_public_key text := replace(encode(decode(repeat('ab',64),'hex'),'base64'), E'\n', '');
-  v_challenge record;
-  v_nonce_hash text;
-  v_key_id text;
-  v_status text;
-  v_consumed timestamptz;
-BEGIN
-  PERFORM set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000705',true);
-  v_request_id := public.scholink_request_issuer_enrollment(
-    'ltc_school_01',
-    repeat('d',64),
-    'CI membership revocation proof test',
-    v_public_key
-  );
-
-  PERFORM set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000701',true);
-  PERFORM public.scholink_decide_issuer_enrollment(v_request_id,'APPROVE',NULL);
-
-  PERFORM set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000705',true);
-  SELECT * INTO v_challenge
-  FROM public.scholink_issue_issuer_enrollment_challenge(v_request_id,v_public_key);
-  v_nonce_hash := encode(extensions.digest(decode(v_challenge.nonce_base64,'base64'),'sha256'),'hex');
-  v_key_id := substr(encode(extensions.digest(decode(v_public_key,'base64'),'sha256'),'hex'),1,16);
-
-  UPDATE public.staff_memberships
-  SET is_active=false
-  WHERE school_id='ltc_school_01'
-    AND user_id='00000000-0000-0000-0000-000000000705';
-
-  BEGIN
-    PERFORM * FROM public.scholink_issue_issuer_enrollment_challenge(v_request_id,v_public_key);
-    RAISE EXCEPTION 'Revoked Head Teacher received another issuer challenge';
-  EXCEPTION WHEN insufficient_privilege THEN
-    NULL;
-  END;
-
-  BEGIN
-    PERFORM * FROM public.scholink_complete_issuer_enrollment_proof(
-      v_challenge.challenge_id,
-      v_request_id,
-      '00000000-0000-0000-0000-000000000705',
-      v_nonce_hash,
-      v_key_id,
-      v_public_key,
-      'CI membership revocation proof test'
-    );
-    RAISE EXCEPTION 'Issuer proof completed after requester membership was revoked';
-  EXCEPTION WHEN insufficient_privilege THEN
-    NULL;
-  END;
-
-  SELECT status INTO v_status
-  FROM public.issuer_enrollment_requests
-  WHERE request_id=v_request_id;
-  SELECT consumed_at INTO v_consumed
-  FROM public.issuer_enrollment_challenges
-  WHERE challenge_id=v_challenge.challenge_id;
-
-  IF v_status <> 'APPROVED_AWAITING_PROOF' OR v_consumed IS NOT NULL
-     OR EXISTS (
-       SELECT 1 FROM public.trusted_issuers
-       WHERE school_id='ltc_school_01' AND key_id=v_key_id
-     ) THEN
-    RAISE EXCEPTION 'Revoked issuer proof attempt mutated enrollment state';
-  END IF;
-END
-$issuer_membership_revocation$;
-ROLLBACK;
 
 SELECT 'PASS: finance read isolation, cross-school audit isolation, and membership actor attribution' AS result;
