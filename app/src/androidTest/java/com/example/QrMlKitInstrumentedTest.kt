@@ -17,10 +17,11 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Exercises the same ML Kit QR decoder used by the CameraX scanner against
- * bitmaps produced by the production card QR generator.
+ * production QR bitmaps, including the 280px image used by physical card printing.
  *
- * This validates image decoding, not camera focus, exposure, permissions,
- * printed-card quality, or a physical-device scan.
+ * The production print path deliberately omits a center logo to avoid obscuring
+ * signed credential modules. This validates image decoding, not camera focus,
+ * exposure, permissions, printed-card quality, or a physical-device scan.
  */
 @RunWith(AndroidJUnit4::class)
 class QrMlKitInstrumentedTest {
@@ -30,19 +31,19 @@ class QrMlKitInstrumentedTest {
 
     @Test
     fun mlKitDecodesProductionQrBitmapWithoutLogo() {
-        assertProductionQrDecodes(addLtcLogo = false)
+        assertProductionQrDecodes(size = 500)
     }
 
     @Test
-    fun mlKitDecodesProductionQrBitmapWithCardLogo() {
-        assertProductionQrDecodes(addLtcLogo = true)
+    fun mlKitDecodesProductionQrBitmapAtPrintedCardResolution() {
+        assertProductionQrDecodes(size = 280)
     }
 
-    private fun assertProductionQrDecodes(addLtcLogo: Boolean) {
+    private fun assertProductionQrDecodes(size: Int) {
         val bitmap = QrCodeGenerator.generateQrBitmap(
             content = payload,
-            size = 500,
-            addLtcLogo = addLtcLogo
+            size = size,
+            addLtcLogo = false
         )
         assertNotNull("Production QR generator must return a bitmap", bitmap)
 
@@ -62,7 +63,7 @@ class QrMlKitInstrumentedTest {
                 .addOnCompleteListener { completed.countDown() }
 
             assertTrue(
-                "ML Kit must finish decoding the generated QR within 20 seconds",
+                "ML Kit must finish decoding the generated $size px QR within 20 seconds",
                 completed.await(20, TimeUnit.SECONDS)
             )
             failure.get()?.let { throw AssertionError("ML Kit QR decoding failed", it) }
@@ -70,7 +71,7 @@ class QrMlKitInstrumentedTest {
             val qr = decoded.get().orEmpty().firstOrNull {
                 it.format == Barcode.FORMAT_QR_CODE
             }
-            assertNotNull("ML Kit must detect a QR barcode", qr)
+            assertNotNull("ML Kit must detect a QR barcode at $size px", qr)
             assertEquals("ML Kit must recover the exact signed-card payload", payload, qr?.rawValue)
         } finally {
             scanner.close()
