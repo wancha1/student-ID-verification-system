@@ -1,12 +1,8 @@
 package com.example.util
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -77,18 +73,14 @@ object ExportManager {
     private fun generateStudentsCsv(students: List<Student>): String {
         val sb = StringBuilder()
         sb.append("\uFEFF") // UTF-8 BOM for Excel
-        sb.append("Student Number,Full Name,Class,Transport Route,Fees Status,Access Status,Guardian Name,Guardian Phone,Homeroom Teacher,Unique QR Code\n")
+        sb.append("Student Number,Full Name,Class,Fees Status,Access Status,Homeroom Teacher\n")
         for (s in students) {
             sb.append(escapeCsv(s.studentNumber)).append(",")
             sb.append(escapeCsv(s.fullName)).append(",")
             sb.append(escapeCsv(s.gradeClass)).append(",")
-            sb.append(escapeCsv(s.transportRoute)).append(",")
             sb.append(escapeCsv(s.feesStatus.name)).append(",")
             sb.append(escapeCsv(s.accessStatus.name)).append(",")
-            sb.append(escapeCsv(s.guardianName)).append(",")
-            sb.append(escapeCsv(s.guardianPhone)).append(",")
-            sb.append(escapeCsv(s.homeroomTeacher)).append(",")
-            sb.append(escapeCsv(s.uniqueQrCode)).append("\n")
+            sb.append(escapeCsv(s.homeroomTeacher)).append("\n")
         }
         return sb.toString()
     }
@@ -120,10 +112,6 @@ object ExportManager {
                     <th>Full Name</th>
                     <th>Class</th>
                     <th>Fees Status</th>
-                    <th>Transport Route</th>
-                    <th>Guardian Name</th>
-                    <th>Guardian Phone</th>
-                    <th>Unique QR Payload</th>
                 </tr>
         """.trimIndent())
 
@@ -136,10 +124,6 @@ object ExportManager {
                     <td>${escapeHtml(s.fullName)}</td>
                     <td>${escapeHtml(s.gradeClass)}</td>
                     <td class="$feeClass">${s.feesStatus.name}</td>
-                    <td>${escapeHtml(s.transportRoute)}</td>
-                    <td>${escapeHtml(s.guardianName)}</td>
-                    <td>${escapeHtml(s.guardianPhone)}</td>
-                    <td><code>${escapeHtml(s.uniqueQrCode)}</code></td>
                 </tr>
             """.trimIndent())
         }
@@ -177,9 +161,6 @@ object ExportManager {
                     <th>Student Name</th>
                     <th>Class</th>
                     <th>Fee Status</th>
-                    <th>Transport Route</th>
-                    <th>Guardian Contact</th>
-                    <th>Unique QR Token</th>
                 </tr>
         """.trimIndent())
 
@@ -191,9 +172,6 @@ object ExportManager {
                     <td>${escapeHtml(s.fullName)}</td>
                     <td>${escapeHtml(s.gradeClass)}</td>
                     <td>${s.feesStatus.name}</td>
-                    <td>${escapeHtml(s.transportRoute)}</td>
-                    <td>${escapeHtml(s.guardianPhone)}</td>
-                    <td>${escapeHtml(s.qrToken)}</td>
                 </tr>
             """.trimIndent())
         }
@@ -212,16 +190,15 @@ object ExportManager {
         sb.append("LIRA TOWN COLLEGE (LTC) • STUDENT DIRECTORY REPORT\n")
         sb.append("Generated: ${dateTimeFormatter.format(Date())} | Total Students: ${students.size}\n")
         sb.append("========================================================================================\n\n")
-        sb.append(String.format(Locale.US, "%-4s %-16s %-24s %-12s %-12s %-22s\n", "#", "STUDENT ID", "NAME", "CLASS", "FEES", "GUARDIAN"))
+        sb.append(String.format(Locale.US, "%-4s %-16s %-24s %-12s %-12s\n", "#", "STUDENT ID", "NAME", "CLASS", "FEES"))
         sb.append("----------------------------------------------------------------------------------------\n")
         students.forEachIndexed { i, s ->
-            sb.append(String.format(Locale.US, "%-4d %-16s %-24s %-12s %-12s %-22s\n",
+            sb.append(String.format(Locale.US, "%-4d %-16s %-24s %-12s %-12s\n",
                 i + 1,
                 s.studentNumber.take(15),
                 s.fullName.take(23),
                 s.gradeClass.take(11),
-                s.feesStatus.name.take(11),
-                s.guardianPhone.take(21)
+                s.feesStatus.name.take(11)
             ))
         }
         sb.append("\nTotal Registered: ${students.size} | Cleared: ${students.count { it.feesStatus.name == "CLEARED" }}\n")
@@ -660,6 +637,14 @@ object ExportManager {
     // 5. DOWNLOAD & SHARE HANDLER
     // ==========================================
 
+    /** Deletes private export copies during explicit logout. */
+    fun clearPrivateExports(context: Context) {
+        val exportDir = File(context.filesDir, "exports")
+        if (exportDir.exists() && !exportDir.deleteRecursively()) {
+            Log.w(TAG, "Could not completely clear private export directory during logout")
+        }
+    }
+
     fun downloadAndShare(
         context: Context,
         content: String,
@@ -670,54 +655,16 @@ object ExportManager {
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val fullFileName = baseFileName + "_" + timestamp + "." + format.extension
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // Save directly into the user's public Downloads collection.
-                // MediaStore avoids broad storage permissions on Android 10+.
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, fullFileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, format.mimeType)
-                    put(
-                        MediaStore.MediaColumns.RELATIVE_PATH,
-                        Environment.DIRECTORY_DOWNLOADS + "/Scholink"
-                    )
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-                val resolver = context.contentResolver
-                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IOException("Android could not create the export file.")
-
-                try {
-                    resolver.openOutputStream(uri, "w")?.use { output ->
-                        output.write(content.toByteArray(Charsets.UTF_8))
-                    } ?: throw IOException("Android could not open the export file for writing.")
-
-                    val published = ContentValues().apply {
-                        put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    }
-                    resolver.update(uri, published, null, null)
-                    Toast.makeText(
-                        context,
-                        "Saved to Downloads/Scholink/" + fullFileName,
-                        Toast.LENGTH_LONG
-                    ).show()
-                } catch (error: Exception) {
-                    resolver.delete(uri, null, null)
-                    throw error
-                }
-                return
-            }
-
-            // Android 8/9 fallback: keep a persistent private copy in the configured
-            // FileProvider files/exports path, then let the user choose a public destination.
+            // Keep exports in app-private internal storage; never publish student
+            // records to the shared Downloads collection.
             val exportDir = File(context.filesDir, "exports")
             if (!exportDir.exists() && !exportDir.mkdirs()) {
-                throw IOException("Could not create the Scholink export directory.")
+                throw IOException("Could not create the private Scholink export directory.")
             }
             val exportFile = File(exportDir, fullFileName)
             FileOutputStream(exportFile).use { output ->
                 output.write(content.toByteArray(Charsets.UTF_8))
             }
-
             val contentUri: Uri = FileProvider.getUriForFile(
                 context,
                 context.packageName + ".fileprovider",
@@ -736,7 +683,7 @@ object ExportManager {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             )
-            Toast.makeText(context, "Export prepared: " + fullFileName, Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Private export prepared: " + fullFileName, Toast.LENGTH_LONG).show()
         } catch (_: android.content.ActivityNotFoundException) {
             Toast.makeText(context, "No compatible app found to save or open the export.", Toast.LENGTH_LONG).show()
         } catch (error: Exception) {

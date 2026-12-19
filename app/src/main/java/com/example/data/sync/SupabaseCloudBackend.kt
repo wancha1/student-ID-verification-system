@@ -701,7 +701,7 @@ class SupabaseCloudBackend(
         @SerialName("last_name") val lastName: String? = null,
         @SerialName("photo_path") val photoPath: String? = null,
         @SerialName("access_status") val accessStatus: String = "APPROVED",
-        @SerialName("fee_status") val feeStatus: String = "CLEARED",
+        @SerialName("fee_status") val feeStatus: String = "OUTSTANDING",
         @SerialName("grade_class") val gradeClass: String = "",
         @SerialName("class_name") val className: String? = null,
         val stream: String? = null,

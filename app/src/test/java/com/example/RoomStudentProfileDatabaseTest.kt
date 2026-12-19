@@ -110,6 +110,25 @@ class RoomStudentProfileDatabaseTest {
     }
 
     @Test
+    fun entryApprovalIgnoresFeesAndBoardingButRequiresAdminRegistrationApproval() {
+        val approvedUnpaidBoarder = Student(
+            studentNumber = "LTC-2026-GATE-001",
+            firstName = "A",
+            lastName = "Student",
+            gradeClass = "S1",
+            isDayScholar = false,
+            dayScholarType = DayScholarStatus.BOARDER,
+            feesStatus = FeeStatus.OUTSTANDING,
+            accessStatus = AccessStatus.RESTRICTED_BOARDER,
+            registrationStatus = "APPROVED"
+        )
+        assertTrue(approvedUnpaidBoarder.isEntryApproved)
+
+        val pendingRegistration = approvedUnpaidBoarder.copy(registrationStatus = "PENDING")
+        assertFalse(pendingRegistration.isEntryApproved)
+    }
+
+    @Test
     fun testStudentEntityWithAccessStatusAndName() = runBlocking {
         val student = Student(
             id = UUID.randomUUID().toString(),

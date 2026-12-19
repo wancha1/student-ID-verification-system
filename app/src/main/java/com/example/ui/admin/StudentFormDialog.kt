@@ -560,7 +560,7 @@ fun StudentFormDialog(
                         0xFF1D4ED8, 0xFF059669, 0xFF7C3AED, 0xFF0891B2, 0xFF4F46E5, 0xFFDB2777
                     ).random()
 
-                    val feeStatus = initialStudent?.feesStatus ?: FeeStatus.CLEARED
+                    val feeStatus = initialStudent?.feesStatus ?: FeeStatus.OUTSTANDING
                     val resolvedIsDayScholar = dayScholarType.isDayScholar
                     val newStudent = Student(
                         id = initialStudent?.id ?: UUID.randomUUID().toString(),

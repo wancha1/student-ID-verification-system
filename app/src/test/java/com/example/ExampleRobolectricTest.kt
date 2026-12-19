@@ -174,7 +174,7 @@ class ExampleRobolectricTest {
         val studentNumber = "OAK-2026-0002"
         val initialStudent = repository.getStudentByStudentNumber(studentNumber)
         assertNotNull(initialStudent)
-        assertFalse(initialStudent!!.isEntryApproved)
+        assertTrue("Registration approval indicator must not depend on fee status", initialStudent!!.isEntryApproved)
 
         val card = repository.getActiveCardForStudent(initialStudent.id)!!
 
