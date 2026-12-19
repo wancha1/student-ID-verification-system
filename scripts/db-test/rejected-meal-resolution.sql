@@ -329,7 +329,9 @@ BEGIN
 END $$;
 
 SELECT set_config('test.staff_role','ADMIN',false);
-DO $$
+-- Pin the synthetic session to LTC so the cross-school call must be denied.
+SELECT set_config('test.staff_school_id','ltc_school_01',false);
+DO $
 DECLARE rejected boolean := false;
 BEGIN
   BEGIN
