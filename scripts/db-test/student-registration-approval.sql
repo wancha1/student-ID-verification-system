@@ -85,8 +85,11 @@ BEGIN
 END $test$;
 
 -- Head Teacher submissions must be pending.
-INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
-VALUES ('reg-pending','ltc_school_01','SYN-REG-001','Synthetic Pending','Senior 1-A',false);
+SELECT public.scholink_submit_head_teacher_registration(
+ 'ltc_school_01',
+ jsonb_build_object('school_id','ltc_school_01','id','reg-pending','student_number','SYN-REG-001','name','Synthetic Pending','grade_class','Senior 1-A','is_deleted',false),
+ jsonb_build_object('school_id','ltc_school_01','student_id','reg-pending','guardian_name','Pending Guardian')
+);
 DO $$
 BEGIN
  IF (SELECT registration_status FROM public.students WHERE id='reg-pending') <> 'PENDING' THEN
@@ -390,8 +393,11 @@ END $$;
 -- Another Head Teacher submission, then Admin rejection with a valid reason.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
 SELECT set_config('test.staff_role','HEAD_TEACHER',false);
-INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted)
-VALUES ('reg-rejected','ltc_school_01','SYN-REG-003','Synthetic Rejected','Senior 1-A',false);
+SELECT public.scholink_submit_head_teacher_registration(
+ 'ltc_school_01',
+ jsonb_build_object('school_id','ltc_school_01','id','reg-rejected','student_number','SYN-REG-003','name','Synthetic Rejected','grade_class','Senior 1-A','is_deleted',false),
+ jsonb_build_object('school_id','ltc_school_01','student_id','reg-rejected','guardian_name','Rejected Guardian')
+);
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 SELECT set_config('test.staff_role','ADMIN',false);
 SELECT public.scholink_decide_student_registration('ltc_school_01','reg-rejected','REJECT','Duplicate enrollment');
