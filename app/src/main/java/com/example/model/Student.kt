@@ -54,15 +54,10 @@ data class Student(
     val qrPayload: String get() = uniqueQrCode
 
     /**
-     * Entry verification policy:
-     * Student may enter only when the registration is Admin-approved, the student is a
-     * registered Day Scholar, and school fees are cleared. Registration approval is an
-     * independent hard gate and must never be inferred from fee/access status.
+     * Legacy entry-approval indicator. Registration approval is the only student
+     * attribute represented here. Fees and boarding/day-scholar classification must
+     * never be used to deny gate movement. Signed-card validity and active lifecycle
+     * checks are performed by the gate verifier, not this domain convenience property.
      */
-    val isEntryApproved: Boolean get() = (
-        registrationStatus == "APPROVED" &&
-            accessStatus.isApproved &&
-            feesStatus == FeeStatus.CLEARED &&
-            isDayScholar
-    )
+    val isEntryApproved: Boolean get() = registrationStatus == "APPROVED"
 }
