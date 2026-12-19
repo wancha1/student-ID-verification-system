@@ -331,6 +331,9 @@ END $$;
 SELECT set_config('test.staff_role','ADMIN',false);
 -- Pin the synthetic session to LTC so the cross-school call must be denied.
 SELECT set_config('test.staff_school_id','ltc_school_01',false);
+SELECT current_setting('test.staff_school_id', true) AS synthetic_school_scope,
+       private.is_active_staff('another_school', ARRAY['ADMIN']::text[]) AS helper_allows_cross_school;
+SELECT pg_get_functiondef('public.scholink_list_meal_resolution_events(text)'::regprocedure);
 DO $cross_school$
 DECLARE rejected boolean := false;
 BEGIN
