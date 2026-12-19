@@ -333,7 +333,8 @@ SELECT set_config('test.staff_role','ADMIN',false);
 SELECT set_config('test.staff_school_id','ltc_school_01',false);
 SELECT current_setting('test.staff_school_id', true) AS synthetic_school_scope,
        private.is_active_staff('another_school', ARRAY['ADMIN']::text[]) AS helper_allows_cross_school;
-SELECT pg_get_functiondef('public.scholink_list_meal_resolution_events(text)'::regprocedure);
+SELECT pg_get_functiondef('private.is_active_staff(text,text[])'::regprocedure) AS synthetic_staff_helper_definition;
+SELECT pg_get_functiondef('public.scholink_list_meal_resolution_events(text)'::regprocedure) AS meal_resolution_rpc_definition;
 DO $cross_school$
 DECLARE rejected boolean := false;
 BEGIN
