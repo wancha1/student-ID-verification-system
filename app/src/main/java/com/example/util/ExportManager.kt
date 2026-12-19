@@ -637,6 +637,14 @@ object ExportManager {
     // 5. DOWNLOAD & SHARE HANDLER
     // ==========================================
 
+    /** Deletes private export copies during explicit logout. */
+    fun clearPrivateExports(context: Context) {
+        val exportDir = File(context.filesDir, "exports")
+        if (exportDir.exists() && !exportDir.deleteRecursively()) {
+            Log.w(TAG, "Could not completely clear private export directory during logout")
+        }
+    }
+
     fun downloadAndShare(
         context: Context,
         content: String,
