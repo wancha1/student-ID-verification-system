@@ -29,6 +29,10 @@ LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = ''
 AS $function$
   SELECT COALESCE(current_setting('test.staff_authorized', true) = 'true', false)
+     AND (
+       NULLIF(current_setting('test.staff_school_id', true), '') IS NULL
+       OR p_school_id = current_setting('test.staff_school_id', true)
+     )
      AND (p_roles IS NULL OR COALESCE(current_setting('test.staff_role', true) = ANY(p_roles), false))
 $function$;
 
