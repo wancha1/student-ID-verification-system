@@ -1,12 +1,8 @@
 package com.example.util
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -84,8 +80,7 @@ object ExportManager {
             sb.append(escapeCsv(s.gradeClass)).append(",")
             sb.append(escapeCsv(s.feesStatus.name)).append(",")
             sb.append(escapeCsv(s.accessStatus.name)).append(",")
-            sb.append(escapeCsv(s.homeroomTeacher)).append(",")
-            sb.append("\n")
+            sb.append(escapeCsv(s.homeroomTeacher)).append("\n")
         }
         return sb.toString()
     }
@@ -198,7 +193,7 @@ object ExportManager {
         sb.append(String.format(Locale.US, "%-4s %-16s %-24s %-12s %-12s\n", "#", "STUDENT ID", "NAME", "CLASS", "FEES"))
         sb.append("----------------------------------------------------------------------------------------\n")
         students.forEachIndexed { i, s ->
-            sb.append(String.format(Locale.US, "%-4d %-16s %-24s %-12s %-12s %-22s\n",
+            sb.append(String.format(Locale.US, "%-4d %-16s %-24s %-12s %-12s\n",
                 i + 1,
                 s.studentNumber.take(15),
                 s.fullName.take(23),
