@@ -1,5 +1,6 @@
 package com.example.camera
 
+import android.media.Image
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.camera.core.ExperimentalGetImage
@@ -11,6 +12,10 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+
+/** Shared camera-frame conversion used by the live analyzer and instrumented decoder tests. */
+internal fun inputImageFromCameraFrame(mediaImage: Image, rotationDegrees: Int): InputImage =
+    InputImage.fromMediaImage(mediaImage, rotationDegrees)
 
 class QrBarcodeAnalyzer(
     private val onBarcodeDetected: (String) -> Unit
@@ -50,7 +55,7 @@ class QrBarcodeAnalyzer(
         }
 
         val image = try {
-            InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+            inputImageFromCameraFrame(mediaImage, imageProxy.imageInfo.rotationDegrees)
         } catch (_: Exception) {
             imageProxy.close()
             return
