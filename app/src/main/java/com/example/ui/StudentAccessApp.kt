@@ -982,7 +982,7 @@ if (user.role == UserRole.ADMINISTRATOR) {
                         hostState = snackbarHostState,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .fillMaxSize()
+                            .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                             .zIndex(10f)
                             .pointerInput(snackbarHostState) {
