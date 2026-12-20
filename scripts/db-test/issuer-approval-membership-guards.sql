@@ -181,6 +181,25 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'V1 direct enrollment approval audit event is missing';
   END IF;
+
+  PERFORM set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000705',true);
+  v_direct_request_id := public.scholink_request_issuer_enrollment(
+    'ltc_school_01',
+    repeat('d',64),
+    'CI direct Head Teacher issuer enrollment test',
+    v_public_key_base64
+  );
+  SELECT status INTO v_status
+  FROM public.issuer_enrollment_requests
+  WHERE request_id = v_direct_request_id
+    AND requester_user_id = '00000000-0000-0000-0000-000000000705'
+    AND approver_user_id = requester_user_id
+    AND approval_mode = 'SELF_ENROLLMENT_V1'
+    AND requester_role = 'HEAD_TEACHER'
+    AND approver_role = 'HEAD_TEACHER';
+  IF v_status <> 'APPROVED_AWAITING_PROOF' THEN
+    RAISE EXCEPTION 'V1 direct Head Teacher enrollment did not proceed directly to proof-of-possession';
+  END IF;
 END
 $issuer_approval_membership_guards$;
 ROLLBACK;
