@@ -7,6 +7,8 @@ DO $issuer_approval_membership_guards$
 DECLARE
   v_request_id uuid;
   v_emergency_request_id uuid;
+  v_direct_request_id uuid;
+  v_public_key_base64 text;
   v_status text;
 BEGIN
   INSERT INTO auth.users(id)
@@ -149,6 +151,35 @@ BEGIN
   SELECT status INTO v_status FROM public.issuer_enrollment_requests WHERE request_id=v_emergency_request_id;
   IF v_status <> 'EMERGENCY_APPROVED_AWAITING_PROOF' THEN
     RAISE EXCEPTION 'Valid emergency approval did not reach awaiting-proof state';
+  END IF;
+
+  -- V1 direct enrollment: both leadership roles may enroll without cross-role approval.
+  -- The server still requires active membership and a public key; the later proof
+  -- endpoint must verify possession of the matching private key before trust is granted.
+  v_public_key_base64 := replace(encode(convert_to(repeat('x',80),'UTF8'),'base64'), E'\\n', '');
+  v_direct_request_id := public.scholink_request_issuer_enrollment(
+    'ltc_school_01',
+    repeat('c',64),
+    'CI direct issuer enrollment test',
+    v_public_key_base64
+  );
+  SELECT status INTO v_status
+  FROM public.issuer_enrollment_requests
+  WHERE request_id = v_direct_request_id
+    AND requester_user_id = '00000000-0000-0000-0000-000000000701'
+    AND approver_user_id = requester_user_id
+    AND approval_mode = 'SELF_ENROLLMENT_V1'
+    AND requester_role = 'ADMIN'
+    AND approver_role = 'ADMIN';
+  IF v_status <> 'APPROVED_AWAITING_PROOF' THEN
+    RAISE EXCEPTION 'V1 direct Admin enrollment did not proceed directly to proof-of-possession';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.issuer_enrollment_request_events
+    WHERE request_id = v_direct_request_id AND event_type = 'APPROVED'
+      AND actor_user_id = '00000000-0000-0000-0000-000000000701'
+  ) THEN
+    RAISE EXCEPTION 'V1 direct enrollment approval audit event is missing';
   END IF;
 END
 $issuer_approval_membership_guards$;
