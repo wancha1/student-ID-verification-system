@@ -201,7 +201,7 @@ class MockStudentRepository : StudentRepository {
 
                 // Gate policy is not approved/configured. This verifier confirms identity only;
                 // fee and boarding attributes must never authorize or deny gate movement.
-                val reason = "Student identity and active card verified. Gate policy is pending school approval. No movement authorization was issued."
+                val reason = "Student identity and active card verified. Gate policy is pending school approval. No gate movement authorization was issued."
                 StudentScanResult.Success(
                     student = student,
                     card = card,
@@ -266,7 +266,7 @@ class MockStudentRepository : StudentRepository {
             student = student,
             card = activeCard,
             isApproved = false,
-            reason = "Student identity found through the local roster. Gate policy is pending school approval. No movement authorization was issued.",
+            reason = "Student identity found through the local roster. Gate policy is pending school approval. No gate movement authorization was issued.",
             isOfflineData = isOffline,
             lastSyncTimestamp = lastSync,
             isPolicyPending = true
