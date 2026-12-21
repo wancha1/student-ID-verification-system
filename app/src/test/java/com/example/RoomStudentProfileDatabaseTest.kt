@@ -110,7 +110,7 @@ class RoomStudentProfileDatabaseTest {
     }
 
     @Test
-    fun entryApprovalIgnoresFeesAndBoardingButRequiresAdminRegistrationApproval() {
+    fun legacyRegistrationStateDoesNotAffectV1EntryIdentityStatus() {
         val approvedUnpaidBoarder = Student(
             studentNumber = "LTC-2026-GATE-001",
             firstName = "A",
@@ -124,8 +124,8 @@ class RoomStudentProfileDatabaseTest {
         )
         assertTrue(approvedUnpaidBoarder.isEntryApproved)
 
-        val pendingRegistration = approvedUnpaidBoarder.copy(registrationStatus = "PENDING")
-        assertFalse(pendingRegistration.isEntryApproved)
+        val legacyPendingRegistration = approvedUnpaidBoarder.copy(registrationStatus = "PENDING")
+        assertTrue(legacyPendingRegistration.isEntryApproved)
     }
 
     @Test
@@ -344,7 +344,7 @@ class RoomStudentProfileDatabaseTest {
     }
 
     @Test
-    fun unapprovedRegistrationCannotReceiveCard() = runBlocking {
+    fun legacyPendingRegistrationCanReceiveCardInV1() = runBlocking {
         TestCardCryptoHelper.configureTestKeyPair(TestCardCryptoHelper.generateKeyPair())
         val repository = RoomStudentRepository(database)
         val student = Student(
@@ -358,8 +358,8 @@ class RoomStudentProfileDatabaseTest {
 
         assertTrue(repository.addStudent(student).isSuccess)
         val result = repository.issueCard(student.id)
-        assertTrue("Pending registrations must be blocked from issuance", result.isFailure)
-        assertTrue(repository.getCardsForStudent(student.id).isEmpty())
+        assertTrue("Registration approval is not part of V1 card issuance", result.isSuccess)
+        assertEquals(1, repository.getCardsForStudent(student.id).size)
     }
 
 

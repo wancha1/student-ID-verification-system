@@ -10,9 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
+import kotlin.math.abs
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
@@ -298,7 +303,6 @@ fun StudentAccessApp(
             BackHandler(enabled = isMealScannerOpen) { viewModel.closeMealScanner() }
 
             Scaffold(
-                snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
                     if (!isSubScreenOpen) {
                         TopAppBar(
@@ -830,7 +834,9 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                             viewModel.selectStudentForDetail(studentId)
                                         },
                                         onQuickToggleFeeStatus = { _, _ -> },
-                                        onAddStudent = { }
+                                        onAddStudent = { newStudent ->
+                                            viewModel.registerNewStudent(newStudent)
+                                        }
                                     )
                                 } else {
                                     HeadTeacherDashboardScreen(
@@ -897,9 +903,6 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         },
                                         onAddStudent = { newStudent ->
                                             viewModel.registerNewStudent(newStudent)
-                                        },
-                                        onDecideStudentRegistration = { studentId, decision, reason ->
-                                            viewModel.decideStudentRegistration(studentId, decision, reason)
                                         },
                                         mealEligibility = mealEligibility,
                                         onRefreshMealEligibility = { viewModel.refreshMealEligibility() },
@@ -974,6 +977,31 @@ if (user.role == UserRole.ADMINISTRATOR) {
                             }
                         )
                     }
+
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .zIndex(10f)
+                            .pointerInput(snackbarHostState) {
+                                var horizontalTravel = 0f
+                                detectHorizontalDragGestures(
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        horizontalTravel += dragAmount
+                                        change.consume()
+                                    },
+                                    onDragEnd = {
+                                        if (abs(horizontalTravel) >= 72f) {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                        }
+                                        horizontalTravel = 0f
+                                    },
+                                    onDragCancel = { horizontalTravel = 0f }
+                                )
+                            }
+                    )
 
                     if (showSignOutConfirm) {
                         AlertDialog(

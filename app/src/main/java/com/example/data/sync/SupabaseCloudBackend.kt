@@ -155,7 +155,7 @@ class SupabaseCloudBackend(
                 qrToken = row.qrToken.orEmpty(),
                 updatedAt = row.updatedAtMs,
                 isDeleted = row.isDeleted,
-                registrationStatus = row.registrationStatus
+                registrationStatus = "APPROVED"
             )
         }
     }
@@ -309,8 +309,8 @@ class SupabaseCloudBackend(
             )
 
             if (role == "HEAD_TEACHER") {
-                // Create the pending row first. Storage policy then permits this
-                // Head Teacher to upload only this row's pending-registration photo.
+                // Register the student first. Storage policy then permits this
+                // Head Teacher to upload only this row's own student photo.
                 val currentPhoto = student.photoUrl?.trim().orEmpty()
                 val remotePhotoPath = currentPhoto.takeIf {
                     it.startsWith("$schoolId/") && it.endsWith("/photo.jpg")
@@ -336,7 +336,7 @@ class SupabaseCloudBackend(
 
                 submitHeadTeacherRegistration(initialRow)
 
-                // Local photo bytes are uploaded only after the pending row exists.
+                // Local photo bytes are uploaded after the registered row exists.
                 // A second idempotent RPC attaches the stable object path.
                 if (currentPhoto.isNotBlank() && remotePhotoPath == null) {
                     val uploadedPhotoPath = uploadPhotoIfLocal(student)
@@ -353,31 +353,6 @@ class SupabaseCloudBackend(
                 }
             }
         }
-    }
-
-    override suspend fun decideStudentRegistration(
-        studentId: String,
-        decision: String,
-        reason: String?
-    ): Result<String> = runCatching {
-        if (activeRole() != "ADMIN") {
-            throw SecurityException("Only an Admin can approve or reject student registrations.")
-        }
-        if (decision !in setOf("APPROVE", "REJECT")) {
-            throw IllegalArgumentException("Choose APPROVE or REJECT.")
-        }
-        if (decision == "REJECT" && reason.orEmpty().trim().length < 10) {
-            throw IllegalArgumentException("A rejection reason of at least 10 characters is required.")
-        }
-        client.postgrest.rpc(
-            "scholink_decide_student_registration",
-            buildJsonObject {
-                put("p_school_id", schoolId)
-                put("p_student_id", studentId)
-                put("p_decision", decision)
-                put("p_reason", reason?.trim()?.takeIf { decision == "REJECT" }?.let(::JsonPrimitive) ?: JsonNull)
-            }
-        ).decodeAs<String>()
     }
 
     override suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit> = runCatching {
@@ -732,7 +707,7 @@ class SupabaseCloudBackend(
                 transportRoute = s.transportRoute, gender = s.gender,
                 avatarColorSeed = s.avatarColorSeed, homeroomTeacher = s.homeroomTeacher,
                 academicYear = s.academicYear, qrToken = s.qrToken, updatedAtMs = s.updatedAt,
-                    isDeleted = s.isDeleted, registrationStatus = s.registrationStatus
+                    isDeleted = s.isDeleted, registrationStatus = "APPROVED"
                 )
             }
         }

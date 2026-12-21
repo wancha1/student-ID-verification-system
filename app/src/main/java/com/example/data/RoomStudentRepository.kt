@@ -243,11 +243,7 @@ class RoomStudentRepository(
 
                 // Gate policy is not approved/configured. This verifier confirms identity only;
                 // fee and boarding attributes must never authorize or deny gate movement.
-                val reason = if (student.registrationStatus != "APPROVED") {
-                    "Student identity and active card verified. Registration status is ${student.registrationStatus}; refer to Administration. No gate movement authorization was issued."
-                } else {
-                    "Student identity and active card verified. Gate policy is pending school approval. No movement authorization was issued."
-                }
+                val reason = "Student identity and active card verified. Gate policy is pending school approval. No movement authorization was issued."
                 StudentScanResult.Success(
                     student = student,
                     card = card,
@@ -347,11 +343,7 @@ class RoomStudentRepository(
 
         // The card and student identity are valid. Gate policy remains pending regardless
         // of fee or boarding attributes; no movement authorization is issued.
-        val reason = if (student.registrationStatus != "APPROVED") {
-            "Student identity found; registration status is ${student.registrationStatus}. No gate movement authorization was issued."
-        } else {
-            "Student identity and active card found. Gate policy is pending school approval. No movement authorization was issued."
-        }
+        val reason = "Student identity and active card found. Gate policy is pending school approval. No movement authorization was issued."
         return StudentScanResult.Success(
             student = student,
             card = activeCard,
@@ -532,37 +524,6 @@ class RoomStudentRepository(
         }
     }
 
-    override suspend fun decideStudentRegistration(
-        studentId: String,
-        decision: String,
-        reason: String?
-    ): Result<Unit> = withContext(ioDispatcher) {
-        val normalizedDecision = decision.trim().uppercase()
-        if (normalizedDecision !in setOf("APPROVE", "REJECT")) {
-            return@withContext Result.failure(IllegalArgumentException("Choose APPROVE or REJECT."))
-        }
-        if (normalizedDecision == "REJECT" && reason.orEmpty().trim().length < 10) {
-            return@withContext Result.failure(IllegalArgumentException("A rejection reason of at least 10 characters is required."))
-        }
-        val current = database.studentDao().getStudentById(studentId)
-            ?: return@withContext Result.failure(NoSuchElementException("Student registration not found on this device."))
-        if (current.registrationStatus != "PENDING") {
-            return@withContext Result.failure(IllegalStateException("Only pending registrations can be decided."))
-        }
-
-        // The server RPC is authoritative. Never queue a local status change while offline.
-        val remote = remoteCloudDataSource.decideStudentRegistration(studentId, normalizedDecision, reason?.trim())
-        if (remote.isFailure) return@withContext Result.failure(
-            remote.exceptionOrNull() ?: IllegalStateException("The server did not confirm the decision.")
-        )
-        val confirmedStatus = remote.getOrThrow()
-        if (confirmedStatus !in setOf("APPROVED", "REJECTED")) {
-            return@withContext Result.failure(IllegalStateException("The server returned an unknown registration status."))
-        }
-        database.studentDao().updateRegistrationStatus(studentId, confirmedStatus, System.currentTimeMillis())
-        Result.success(Unit)
-    }
-
     override suspend fun deleteStudent(studentId: String): Result<Unit> = withContext(ioDispatcher) {
         val now = System.currentTimeMillis()
         try {
@@ -612,12 +573,6 @@ class RoomStudentRepository(
     ): Result<Card> = withContext(ioDispatcher) {
         val student = database.studentDao().getStudentById(studentId)
             ?: return@withContext Result.failure(NoSuchElementException("Student $studentId not found"))
-
-        if (student.registrationStatus != "APPROVED") {
-            return@withContext Result.failure(
-                SecurityException("Student registration must be approved before an active ID card can be issued.")
-            )
-        }
 
         val now = System.currentTimeMillis()
         if (!customIdentifier.isNullOrBlank()) {
@@ -772,12 +727,6 @@ class RoomStudentRepository(
                 IllegalStateException("Only an active or lost card can be replaced.")
             )
         }
-        if (student.registrationStatus != "APPROVED") {
-            return@withContext Result.failure(
-                SecurityException("Student registration must be approved before an active ID card can be issued.")
-            )
-        }
-
         val now = System.currentTimeMillis()
         val newCardIdentifier = CardCryptoManager.generateSecureRandomCardId()
         val signedPayload = try {
@@ -856,12 +805,6 @@ class RoomStudentRepository(
     override suspend fun reissueCardToSecureV2(studentId: String): Result<Card> = withContext(ioDispatcher) {
         val student = database.studentDao().getStudentById(studentId)
             ?: return@withContext Result.failure(NoSuchElementException("Student $studentId not found"))
-
-        if (student.registrationStatus != "APPROVED") {
-            return@withContext Result.failure(
-                SecurityException("Student registration must be approved before an active ID card can be issued.")
-            )
-        }
 
         val now = System.currentTimeMillis()
         val newCardIdentifier = CardCryptoManager.generateSecureRandomCardId()

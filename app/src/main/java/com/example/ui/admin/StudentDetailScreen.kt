@@ -493,25 +493,17 @@ fun StudentDetailScreen(
 
                                 Spacer(Modifier.height(12.dp))
 
-                                if (student.registrationStatus == "APPROVED") {
-                                    Button(
-                                        onClick = { showIssueNewCardDialog = true },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(50.dp)
-                                            .testTag("button_issue_new_card"),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        Icon(Icons.Default.AddCard, contentDescription = null)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Issue ID Card", fontWeight = FontWeight.Bold)
-                                    }
-                                } else {
-                                    Text(
-                                        "Card issuance is locked until an Administrator approves this registration.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error
-                                    )
+                                Button(
+                                    onClick = { showIssueNewCardDialog = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .testTag("button_issue_new_card"),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Default.AddCard, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Issue ID Card", fontWeight = FontWeight.Bold)
                                 }
                             }
 
