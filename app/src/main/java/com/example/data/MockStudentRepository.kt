@@ -201,11 +201,7 @@ class MockStudentRepository : StudentRepository {
 
                 // Gate policy is not approved/configured. This verifier confirms identity only;
                 // fee and boarding attributes must never authorize or deny gate movement.
-                val reason = if (student.registrationStatus != "APPROVED") {
-                    "Student identity and active card verified. Registration status is ${student.registrationStatus}; refer to Administration. No gate movement authorization was issued."
-                } else {
-                    "Student identity and active card verified. Gate policy is pending school approval. No movement authorization was issued."
-                }
+                val reason = "Student identity and active card verified. Gate policy is pending school approval. No movement authorization was issued."
                 StudentScanResult.Success(
                     student = student,
                     card = card,
@@ -332,30 +328,6 @@ class MockStudentRepository : StudentRepository {
         return if (found) Result.success(Unit) else Result.failure(Exception("Student not found"))
     }
 
-    override suspend fun decideStudentRegistration(
-        studentId: String,
-        decision: String,
-        reason: String?
-    ): Result<Unit> {
-        if (decision !in setOf("APPROVE", "REJECT")) {
-            return Result.failure(IllegalArgumentException("Choose APPROVE or REJECT."))
-        }
-        if (decision == "REJECT" && reason.orEmpty().trim().length < 10) {
-            return Result.failure(IllegalArgumentException("A rejection reason of at least 10 characters is required."))
-        }
-        var found = false
-        _students.update { list ->
-            list.map { student ->
-                if (student.id == studentId && student.registrationStatus == "PENDING") {
-                    found = true
-                    student.copy(registrationStatus = if (decision == "APPROVE") "APPROVED" else "REJECTED")
-                } else student
-            }
-        }
-        return if (found) Result.success(Unit)
-        else Result.failure(IllegalStateException("Only a pending registration can be decided."))
-    }
-
     override suspend fun deleteStudent(studentId: String): Result<Unit> {
         _students.update { list ->
             list.filterNot { it.id.equals(studentId.trim(), ignoreCase = true) }
@@ -384,9 +356,6 @@ class MockStudentRepository : StudentRepository {
         reason: String
     ): Result<Card> {
         val student = getStudentById(studentId) ?: return Result.failure(Exception("Student not found"))
-        if (student.registrationStatus != "APPROVED") {
-            return Result.failure(SecurityException("Student registration must be approved before an active ID card can be issued."))
-        }
         if (!customIdentifier.isNullOrBlank()) {
             return Result.failure(IllegalArgumentException("Custom card identifiers are disabled. Card IDs must be generated randomly."))
         }
