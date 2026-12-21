@@ -99,7 +99,7 @@ fun IssuerEnrollmentScreen(
                                     schoolId = BuildConfig.SCHOLINK_SCHOOL_ID,
                                     deviceLabel = Build.MODEL.take(120)
                                 )
-                                val result = coordinator.completeApprovedEnrollment(
+                                val result = coordinator.completeDirectEnrollment(
                                     requestId = requestId,
                                     deviceLabel = Build.MODEL.take(120)
                                 )
