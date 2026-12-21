@@ -425,8 +425,17 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261219090000_scholink_default_new_student_fee_outstanding.sql
 
+      - name: Prepare synthetic legacy registrations for workflow retirement
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-retirement-fixture.sql
 
-      - name: Verify student registration approval security boundaries
+      - name: Apply V1 direct student registration migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221133000_scholink_v1_direct_student_registration.sql
+
+      - name: Verify V1 direct student registration boundaries
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-approval.sql
