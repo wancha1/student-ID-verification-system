@@ -1510,7 +1510,7 @@ class MainViewModel(
         }
     }
 
-    // Issuer enrollment is leadership-only. Requesting approval does not enable signing.
+    // Issuer enrollment is leadership-only and completes directly after server proof-of-possession.
     fun setupAuthoritativeIssuerKey(preferStrongBox: Boolean = true) {
         val role = _currentUser.value?.role
         if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
@@ -1531,7 +1531,7 @@ class MainViewModel(
                     preferStrongBox = preferStrongBox
                 )
                 _userFeedbackMessage.value =
-                    "Issuer enrollment request submitted. Request ID: $requestId. A different leadership role must approve it before proof-of-possession."
+                    "Issuer enrollment request created. Complete device proof-of-possession to activate signing. Request ID: $requestId"
             } catch (error: Exception) {
                 _userFeedbackMessage.value =
                     "Issuer enrollment request failed: ${error.message ?: "Unknown error"}"
@@ -1540,7 +1540,11 @@ class MainViewModel(
     }
 
     fun completeDirectIssuerEnrollment(requestId: String, preferStrongBox: Boolean = true) {
-        if (!requireAdminOrHeadTeacherRole("Completing direct issuer enrollment")) return
+        val role = _currentUser.value?.role
+        if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
+            _userFeedbackMessage.value = "Only an Admin or Head Teacher may complete issuer enrollment."
+            return
+        }
         val context = appContext ?: run {
             _userFeedbackMessage.value = "Issuer enrollment requires an Android application context."
             return
