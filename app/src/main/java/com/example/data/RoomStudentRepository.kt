@@ -727,12 +727,6 @@ class RoomStudentRepository(
                 IllegalStateException("Only an active or lost card can be replaced.")
             )
         }
-        if (student.registrationStatus != "APPROVED") {
-            return@withContext Result.failure(
-                SecurityException("Student registration must be approved before an active ID card can be issued.")
-            )
-        }
-
         val now = System.currentTimeMillis()
         val newCardIdentifier = CardCryptoManager.generateSecureRandomCardId()
         val signedPayload = try {
