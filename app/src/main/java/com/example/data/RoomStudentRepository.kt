@@ -243,7 +243,7 @@ class RoomStudentRepository(
 
                 // Gate policy is not approved/configured. This verifier confirms identity only;
                 // fee and boarding attributes must never authorize or deny gate movement.
-                val reason = "Student identity and active card verified. Gate policy is pending school approval. No gate movement authorization was issued."
+                val reason = "Student identity and active card verified. Gate policy is pending school approval. No movement authorization was issued."
                 StudentScanResult.Success(
                     student = student,
                     card = card,
@@ -343,7 +343,7 @@ class RoomStudentRepository(
 
         // The card and student identity are valid. Gate policy remains pending regardless
         // of fee or boarding attributes; no movement authorization is issued.
-        val reason = "Student identity and active card found. Gate policy is pending school approval. No gate movement authorization was issued."
+        val reason = "Student identity and active card found. Gate policy is pending school approval. No movement authorization was issued."
         return StudentScanResult.Success(
             student = student,
             card = activeCard,
