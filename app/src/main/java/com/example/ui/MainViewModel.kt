@@ -836,26 +836,6 @@ class MainViewModel(
         }
     }
 
-    fun decideStudentRegistration(
-        studentId: String,
-        decision: String,
-        reason: String? = null
-    ) {
-        if (!requireAdminRole("Approving or rejecting student registrations")) return
-        viewModelScope.launch {
-            val result = repository.decideStudentRegistration(studentId, decision, reason)
-            _userFeedbackMessage.value = if (result.isSuccess) {
-                if (decision == "APPROVE") {
-                    "Student registration approved. Sync other devices to refresh their offline roster."
-                } else {
-                    "Student registration rejected. The student remains blocked from cards, gate admission and meals."
-                }
-            } else {
-                "Registration decision was not applied: ${result.exceptionOrNull()?.localizedMessage ?: "Server confirmation failed"}"
-            }
-        }
-    }
-
     fun registerNewStudent(student: Student, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
         val role = _currentUser.value?.role
         if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
@@ -863,7 +843,7 @@ class MainViewModel(
             return
         }
         val submittedStudent = student.copy(
-            registrationStatus = if (role == UserRole.ADMINISTRATOR) "APPROVED" else "PENDING"
+            registrationStatus = "APPROVED"
         )
         viewModelScope.launch {
             try {
@@ -896,21 +876,13 @@ class MainViewModel(
                     " A signed V2 ID card has been issued and is ready for print verification."
                 }
                 val msg = if (syncResult.isSuccess) {
-                    if (role == UserRole.HEAD_TEACHER_MANAGEMENT) {
-                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was submitted for Admin approval. Card issuance is locked until approval."
-                    } else {
-                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved and synchronized." + cardNotice
-                    }
+                    "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was registered and synchronized." + cardNotice
                 } else {
                     val detail = syncResult.exceptionOrNull()?.localizedMessage
                         ?.takeIf { it.isNotBlank() }
                     buildString {
-                        if (role == UserRole.HEAD_TEACHER_MANAGEMENT) {
-                            append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; submission to Admin is pending cloud synchronization. Card issuance is locked until approval.")
-                        } else {
-                            append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; cloud synchronization is pending.")
-                            append(cardNotice)
-                        }
+                        append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; cloud synchronization is pending.")
+                        append(cardNotice)
                         if (detail != null) append(" Details: ").append(detail)
                     }
                 }
