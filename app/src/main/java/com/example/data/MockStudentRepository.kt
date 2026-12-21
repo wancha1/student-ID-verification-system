@@ -306,7 +306,7 @@ class MockStudentRepository : StudentRepository {
             return Result.failure(Exception("Student with number '${student.studentNumber}' already exists"))
         }
         _students.update { list ->
-            listOf(student) + list
+            listOf(student.copy(registrationStatus = "APPROVED")) + list
         }
         // Keep the mock repository aligned with production: registration never
         // issues a credential. Cards are created only by an explicit Issue Card call.
@@ -319,7 +319,7 @@ class MockStudentRepository : StudentRepository {
             list.map { existing ->
                 if (existing.id.equals(student.id.trim(), ignoreCase = true)) {
                     found = true
-                    student
+                    student.copy(registrationStatus = "APPROVED")
                 } else {
                     existing
                 }
