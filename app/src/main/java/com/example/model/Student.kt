@@ -32,7 +32,7 @@ data class Student(
     val qrToken: String = UUID.randomUUID().toString().replace("-", "").take(8).uppercase(),
     val updatedAt: Long = System.currentTimeMillis(),
     val isDeleted: Boolean = false,
-    /** Server-authoritative registration approval state; independent of fees/access. */
+    /** Legacy compatibility field. V1 registrations are active immediately; no approval workflow exists. */
     val registrationStatus: String = "APPROVED"
 ) {
     val fullName: String get() = "$firstName $lastName"
@@ -59,5 +59,5 @@ data class Student(
      * never be used to deny gate movement. Signed-card validity and active lifecycle
      * checks are performed by the gate verifier, not this domain convenience property.
      */
-    val isEntryApproved: Boolean get() = registrationStatus == "APPROVED"
+    val isEntryApproved: Boolean get() = true
 }
