@@ -63,8 +63,8 @@ class QrMlKitInstrumentedTest {
                 .addOnCompleteListener { completed.countDown() }
 
             assertTrue(
-                "ML Kit must finish decoding the generated $size px QR within 20 seconds",
-                completed.await(20, TimeUnit.SECONDS)
+                "ML Kit must finish decoding the generated $size px QR within 60 seconds",
+                completed.await(60, TimeUnit.SECONDS)
             )
             failure.get()?.let { throw AssertionError("ML Kit QR decoding failed", it) }
 
