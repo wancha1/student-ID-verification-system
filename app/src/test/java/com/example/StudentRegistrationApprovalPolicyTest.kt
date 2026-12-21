@@ -1,9 +1,6 @@
 package com.example
 
-import com.example.model.AccessStatus
-import com.example.model.FeeStatus
 import com.example.model.Student
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,24 +11,23 @@ class StudentRegistrationApprovalPolicyTest {
         firstName = "Synthetic",
         lastName = "Student",
         gradeClass = "Senior 1-A",
-        isDayScholar = true,
-        feesStatus = FeeStatus.CLEARED,
-        accessStatus = AccessStatus.APPROVED,
         registrationStatus = registrationStatus
     )
 
     @Test
-    fun approvedRegistrationCanPassTheRegistrationGate() {
+    fun legacyPendingAndRejectedStatesNeverBlockV1Registration() {
         assertTrue(student("APPROVED").isEntryApproved)
+        assertTrue(student("PENDING").isEntryApproved)
+        assertTrue(student("REJECTED").isEntryApproved)
     }
 
     @Test
-    fun pendingRegistrationCannotPassEvenWhenFeesAndAccessAreApproved() {
-        assertFalse(student("PENDING").isEntryApproved)
-    }
-
-    @Test
-    fun rejectedRegistrationCannotPassEvenWhenFeesAndAccessAreApproved() {
-        assertFalse(student("REJECTED").isEntryApproved)
+    fun newStudentsDefaultToImmediatelyActiveRegistration() {
+        assertTrue(Student(
+            studentNumber = "LTC-TEST-002",
+            firstName = "Synthetic",
+            lastName = "Student",
+            gradeClass = "Senior 1-A"
+        ).isEntryApproved)
     }
 }
