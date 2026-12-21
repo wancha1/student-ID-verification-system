@@ -119,7 +119,7 @@ fun AdminDashboardScreen(
                 .padding(horizontal = 16.dp),
             contentPadding = PaddingValues(
                 top = 14.dp,
-                bottom = if (user.role == UserRole.ADMINISTRATOR) 96.dp else 24.dp
+                bottom = if (user.role in setOf(UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)) 96.dp else 24.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -174,8 +174,8 @@ fun AdminDashboardScreen(
                                     )
                                     Text(
                                         text = when (user.role) {
-                                            UserRole.ADMINISTRATOR -> "Student Registry"
-                                            else -> "Student Roster (Read-Only)"
+                                            UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT -> "Student Registry"
+                                            else -> "Student Roster"
                                         },
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
@@ -567,7 +567,7 @@ fun AdminDashboardScreen(
         }
 
         // Thumb-friendly primary creation action (Administrator only)
-        if (user.role == UserRole.ADMINISTRATOR) {
+        if (user.role == UserRole.ADMINISTRATOR || user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
             ExtendedFloatingActionButton(
                 onClick = { showAddStudentDialog = true },
                 icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
