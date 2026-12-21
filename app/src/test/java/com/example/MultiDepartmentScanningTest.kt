@@ -205,7 +205,7 @@ class MultiDepartmentScanningTest {
         assertFalse("A valid signature must not authorize movement while registration is pending", decision.isApproved)
         assertTrue(decision.isPolicyPending)
         assertFalse("Legacy registration status must not create a separate gate denial", decision.reason.contains("registration", ignoreCase = true))
-        assertTrue(decision.reason.contains("No gate movement authorization"))
+        assertTrue(decision.reason.contains("No movement authorization"))
     }
 
     @Test
