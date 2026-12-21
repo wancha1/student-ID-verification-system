@@ -31,6 +31,8 @@ $legacy_rows$;
 
 -- Head Teacher can register directly, including the protected private profile.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_authorized','true',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
 SELECT public.scholink_submit_head_teacher_registration(
   'ltc_school_01',
   jsonb_build_object(
@@ -90,6 +92,7 @@ $edit$;
 
 -- Admin can register directly. A client-supplied legacy PENDING value is overridden.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
 INSERT INTO public.students(id,school_id,student_number,name,grade_class,is_deleted,registration_status)
 VALUES ('v1-admin','ltc_school_01','SYN-V1-ADMIN','Synthetic V1 Admin','Senior 1-A',false,'PENDING');
 DO $admin$
@@ -102,6 +105,7 @@ $admin$;
 
 -- The retired state cannot be restored by an ordinary update.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
 UPDATE public.students SET registration_status='REJECTED' WHERE id='v1-headteacher';
 DO $immutable$
 BEGIN
