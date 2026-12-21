@@ -13,6 +13,20 @@ DECLARE
   v_actor uuid := auth.uid();
   v_role text;
 BEGIN
+  -- Migration runners may not have an auth.uid(). Permit only the database
+  -- migration owner to normalize legacy rows; API callers still require staff auth.
+  IF v_actor IS NULL AND session_user IN ('postgres', 'supabase_admin') THEN
+    NEW.registration_status := 'APPROVED';
+    IF TG_OP = 'UPDATE' THEN
+      NEW.created_by_user_id := OLD.created_by_user_id;
+      NEW.created_by_role := OLD.created_by_role;
+      NEW.registration_decided_by := OLD.registration_decided_by;
+      NEW.registration_decided_at := OLD.registration_decided_at;
+      NEW.registration_rejection_reason := OLD.registration_rejection_reason;
+    END IF;
+    RETURN NEW;
+  END IF;
+
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'Authenticated staff identity is required' USING ERRCODE = '28000';
   END IF;
