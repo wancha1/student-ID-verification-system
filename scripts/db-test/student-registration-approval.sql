@@ -103,6 +103,15 @@ BEGIN
 END
 $admin$;
 
+-- Preserve the shared synthetic student used by downstream meal-sync and
+-- rejection-receipt integration tests in this CI database job.
+INSERT INTO public.students(
+  id,school_id,student_number,name,first_name,last_name,grade_class,updated_at_ms,is_deleted
+) VALUES (
+  'reg-card-approved','ltc_school_01','SYN-REG-CARD-001',
+  'Synthetic Meal Test Student','Synthetic','Meal','Senior 1-A',125,false
+);
+
 -- The retired state cannot be restored by an ordinary update.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
 SELECT set_config('test.staff_role','HEAD_TEACHER',false);
