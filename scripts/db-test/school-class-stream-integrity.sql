@@ -1,6 +1,10 @@
 -- Synthetic-only checks for the normalized class and stream catalogue.
 -- Run after the school seed and the Scholink class/stream migration.
-DO $$
+-- This is a structural FK test, not an authenticated registration workflow test.
+-- Disable only the auth.uid()-dependent business trigger; PostgreSQL FK triggers remain active.
+ALTER TABLE public.students DISABLE TRIGGER enforce_student_registration_workflow;
+
+DO $
 DECLARE
   school_key text := 'ltc_school_01';
   s1_id uuid;
@@ -40,4 +44,6 @@ BEGIN
     IF SQLERRM = 'An A-Level stream was incorrectly accepted for O-Level' THEN RAISE; END IF;
   END;
 END;
-$$;
+$;
+
+ALTER TABLE public.students ENABLE TRIGGER enforce_student_registration_workflow;
