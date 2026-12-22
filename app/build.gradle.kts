@@ -30,6 +30,10 @@ android {
     versionName = System.getenv("VERSION_NAME") ?: "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    // The first ML Kit invocation cold-loads native/TFLite code on software
+    // emulators. Keep AndroidJUnitRunner from killing the process at its
+    // default per-test watchdog window before the explicit test timeout.
+    testInstrumentationRunnerArguments["timeout_msec"] = "300000"
     buildConfigField("String", "SCHOLINK_SCHOOL_ID", "\"$scholinkSchoolId\"")
   }
 
@@ -91,7 +95,7 @@ secrets {
 }
 
 // Some unused dependencies are commented out below instead of being removed.
-// This makes it easy to add them back in the future if needed.
+// Keeping them here makes it easier to restore them without changing build logic.
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.supabase.bom))
