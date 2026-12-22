@@ -4,7 +4,7 @@
 -- Disable only the auth.uid()-dependent business trigger; PostgreSQL FK triggers remain active.
 ALTER TABLE public.students DISABLE TRIGGER enforce_student_registration_workflow;
 
-DO $
+DO $$
 DECLARE
   school_key text := 'ltc_school_01';
   s1_id uuid;
