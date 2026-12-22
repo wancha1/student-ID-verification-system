@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -13,6 +14,6 @@ data class SchoolClassEntity(
     val schoolId: String,
     val name: String,
     val academicLevel: String,
-    val isActive: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val isActive: Boolean = true,
     val updatedAt: Long = System.currentTimeMillis()
 )
