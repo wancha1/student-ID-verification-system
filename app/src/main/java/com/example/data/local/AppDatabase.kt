@@ -287,6 +287,7 @@ abstract class AppDatabase : RoomDatabase() {
                 """.trimIndent())
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_guardian_notifications_timestamp` ON `guardian_notifications` (`timestamp`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_guardian_notifications_studentId` ON `guardian_notifications` (`studentId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_guardian_notifications_type` ON `guardian_notifications` (`type`)")
             }
         }
         fun getInstance(context: Context): AppDatabase {
@@ -308,7 +309,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java
             )
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
                 .allowMainThreadQueries()
                 .build()
         }
