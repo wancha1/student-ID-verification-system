@@ -111,7 +111,7 @@ set stream_id = ss.id
 from public.school_streams ss
 where st.school_id = ss.school_id
   and st.class_id = ss.class_id
-  and lower(trim(coalesce(nullif(st.stream, ''), substring(st.grade_class from '^S[1-6]-(.+)
+  and lower(trim(coalesce(nullif(st.stream, ''), substring(st.grade_class from '^S[1-6]-(.+)'), ''))) = lower(ss.name)
   and st.stream_id is null;
 
 alter table public.students
