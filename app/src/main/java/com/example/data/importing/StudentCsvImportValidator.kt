@@ -37,7 +37,9 @@ object StudentCsvImportValidator {
         streams: List<SchoolStreamEntity>,
         existingAdmissionNumbers: Set<String>
     ): StudentCsvImportPreview {
-        val records = parseCsv(csv)
+        val records = try { parseCsv(csv) } catch (error: IllegalArgumentException) {
+            return StudentCsvImportPreview(emptyList(), listOf(error.message ?: "The CSV file is malformed."))
+        }
         if (records.isEmpty()) return StudentCsvImportPreview(emptyList(), listOf("The file is empty."))
         val headers = records.first().map { normalizeHeader(it) }
         val missing = requiredHeaders - headers.toSet()
