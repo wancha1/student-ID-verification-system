@@ -35,6 +35,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -121,6 +124,19 @@ fun AdminDashboardScreen(
     val roleTheme = LocalRoleTheme.current
 
     var showAddStudentDialog by remember { mutableStateOf(false) }
+    var classFilterId by remember { mutableStateOf<String?>(null) }
+    var classFilterExpanded by remember { mutableStateOf(false) }
+    var sortExpanded by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableStateOf("NAME") }
+    val displayedStudents = filteredStudents
+        .filter { classFilterId == null || it.classId == classFilterId }
+        .let { roster ->
+            when (sortMode) {
+                "ADMISSION" -> roster.sortedBy { it.studentNumber.lowercase() }
+                "NEWEST" -> roster.sortedByDescending { it.updatedAt }
+                else -> roster.sortedWith(compareBy<Student> { it.lastName.lowercase() }.thenBy { it.firstName.lowercase() })
+            }
+        }
     var importPreview by remember { mutableStateOf<StudentCsvImportPreview?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -477,15 +493,40 @@ fun AdminDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Student Directory (${filteredStudents.size})",
+                        text = "Student Directory (${displayedStudents.size})",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = if (user.role == UserRole.ADMINISTRATOR) "Tap row to manage" else "Tap row to view",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = if (user.role == UserRole.ADMINISTRATOR) "Tap row to manage" else "Tap row to view",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box {
+                                OutlinedButton(onClick = { classFilterExpanded = true }) {
+                                    Text(classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name } ?: "All classes")
+                                }
+                                DropdownMenu(expanded = classFilterExpanded, onDismissRequest = { classFilterExpanded = false }) {
+                                    DropdownMenuItem(text = { Text("All classes") }, onClick = { classFilterId = null; classFilterExpanded = false })
+                                    schoolClasses.forEach { item ->
+                                        DropdownMenuItem(text = { Text(item.name) }, onClick = { classFilterId = item.id; classFilterExpanded = false })
+                                    }
+                                }
+                            }
+                            Box {
+                                OutlinedButton(onClick = { sortExpanded = true }) {
+                                    Text(when (sortMode) { "ADMISSION" -> "Admission no."; "NEWEST" -> "Newest"; else -> "Name" })
+                                }
+                                DropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
+                                    DropdownMenuItem(text = { Text("Name") }, onClick = { sortMode = "NAME"; sortExpanded = false })
+                                    DropdownMenuItem(text = { Text("Admission number") }, onClick = { sortMode = "ADMISSION"; sortExpanded = false })
+                                    DropdownMenuItem(text = { Text("Newest first") }, onClick = { sortMode = "NEWEST"; sortExpanded = false })
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -519,7 +560,7 @@ fun AdminDashboardScreen(
             }
 
             // 6. Student Directory Rows
-            if (filteredStudents.isEmpty()) {
+            if (displayedStudents.isEmpty()) {
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -565,7 +606,7 @@ fun AdminDashboardScreen(
                     }
                 }
             } else {
-                items(filteredStudents, key = { it.id }) { student ->
+                items(displayedStudents, key = { it.id }) { student ->
                     val isCleared = student.feesStatus == FeeStatus.CLEARED
                     Card(
                         onClick = { onSelectStudent(student.id) },
