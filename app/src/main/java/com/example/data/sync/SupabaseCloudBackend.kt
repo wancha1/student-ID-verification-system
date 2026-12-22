@@ -90,7 +90,7 @@ class SupabaseCloudBackend(
         activeRole()
         client.from("school_streams").select {
             filter { eq("school_id", schoolId) }
-            order("name")
+            order("name", Order.ASCENDING)
         }.decodeList<SchoolStreamRow>().map {
             SchoolStreamEntity(it.id, it.schoolId, it.classId, it.name, it.isActive, it.updatedAtMs)
         }
