@@ -271,6 +271,7 @@ fun StudentAccessApp(
             SupabaseStaffLoginScreen(
                 onAuthenticated = { role, name, hasFinance ->
                     showLogsScreen = false
+                    showStaffNotificationsScreen = false
                     showMealsScreen = false
                     showExamExceptionsScreen = false
                     showHeadStudentsScreen = false
