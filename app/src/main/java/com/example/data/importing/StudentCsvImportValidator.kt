@@ -83,7 +83,7 @@ object StudentCsvImportValidator {
         return StudentCsvImportPreview(rows, emptyList())
     }
 
-    private fun normalizeHeader(value: String): String = value.trim().lowercase()
+    private fun normalizeHeader(value: String): String = value.trim().removePrefix("\uFEFF").lowercase()
         .replace(' ', '_').replace('-', '_')
 
     /** RFC-4180-style quoted-field handling, including escaped double quotes and CRLF. */
