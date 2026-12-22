@@ -20,6 +20,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.storage.storage
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -79,7 +80,7 @@ class SupabaseCloudBackend(
         activeRole()
         client.from("school_classes").select {
             filter { eq("school_id", schoolId) }
-            order("name")
+            order("name", Order.ASCENDING)
         }.decodeList<SchoolClassRow>().map {
             SchoolClassEntity(it.id, it.schoolId, it.name, it.academicLevel, it.isActive, it.updatedAtMs)
         }
