@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.School
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SupervisorAccount
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -85,6 +88,7 @@ import com.example.ui.attendance.AttendanceMasterScreen
 import com.example.ui.exeat.ExeatPassScreen
 import com.example.ui.exams.ExamExceptionReviewScreen
 import com.example.ui.notifications.GuardianAlertsScreen
+import com.example.ui.notifications.StaffNotificationCentreScreen
 import com.example.ui.requirements.RequirementsMasterScreen
 import com.example.ui.components.MultiFormatExportDialog
 import com.example.ui.guard.GuardDashboardScreen
@@ -115,6 +119,7 @@ fun StudentAccessApp(
     val syncInfo by viewModel.syncInfo.collectAsStateWithLifecycle()
     val mealEligibility by viewModel.mealEligibility.collectAsStateWithLifecycle()
     val guardianNotifications by viewModel.guardianNotifications.collectAsStateWithLifecycle()
+    val staffNotifications by viewModel.staffNotifications.collectAsStateWithLifecycle()
     val exeatPasses by viewModel.exeatPasses.collectAsStateWithLifecycle()
     val attendanceRecords by viewModel.attendanceRecords.collectAsStateWithLifecycle()
     val examExceptions by viewModel.examExceptions.collectAsStateWithLifecycle()
@@ -141,6 +146,7 @@ fun StudentAccessApp(
 
     var showLogsScreen by remember { mutableStateOf(false) }
     var showGuardianAlertsScreen by remember { mutableStateOf(false) }
+    var showStaffNotificationsScreen by remember { mutableStateOf(false) }
     var showExeatScreen by remember { mutableStateOf(false) }
     var showAttendanceScreen by remember { mutableStateOf(false) }
     var showExamExceptionsScreen by remember { mutableStateOf(false) }
@@ -277,7 +283,7 @@ fun StudentAccessApp(
         } else {
             val roleTheme = LocalRoleTheme.current
             val roleColor = roleTheme.primaryColor
-            val isSubScreenOpen = isAnyScannerOpen || showLogsScreen || showGuardianAlertsScreen ||
+            val isSubScreenOpen = isAnyScannerOpen || showLogsScreen || showGuardianAlertsScreen || showStaffNotificationsScreen ||
                 showExeatScreen || showAttendanceScreen || showRequirementsScreen ||
                 showMealsScreen || showIssuerEnrollmentScreen || showExamExceptionsScreen || (selectedStudentDetail != null)
 
@@ -286,6 +292,7 @@ fun StudentAccessApp(
             BackHandler(enabled = showAllExportsDialog) { showAllExportsDialog = false }
             BackHandler(enabled = showLogsScreen) { showLogsScreen = false }
             BackHandler(enabled = showGuardianAlertsScreen) { showGuardianAlertsScreen = false }
+            BackHandler(enabled = showStaffNotificationsScreen) { showStaffNotificationsScreen = false }
             BackHandler(enabled = showExeatScreen) { showExeatScreen = false }
             BackHandler(enabled = showAttendanceScreen) { showAttendanceScreen = false }
             BackHandler(enabled = showExamExceptionsScreen) { showExamExceptionsScreen = false }
@@ -339,6 +346,26 @@ fun StudentAccessApp(
                                 }
                             },
                             actions = {
+                                IconButton(
+                                    onClick = { showStaffNotificationsScreen = true },
+                                    modifier = Modifier.testTag("button_staff_notifications")
+                                ) {
+                                    BadgedBox(
+                                        badge = {
+                                            val unreadCount = staffNotifications.count { !it.isRead }
+                                            if (unreadCount > 0) {
+                                                Badge { Text(if (unreadCount > 99) "99+" else unreadCount.toString()) }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Notifications,
+                                            contentDescription = "Staff notifications",
+                                            tint = Color.White
+                                        )
+                                    }
+                                }
+
                                 IconButton(
                                     onClick = { viewModel.lockSession() },
                                     modifier = Modifier.testTag("button_lock_session")
@@ -691,7 +718,15 @@ if (user.role == UserRole.ADMINISTRATOR) {
                         .padding(contentPadding)
                         .consumeWindowInsets(contentPadding)
                 ) {
-                    if (showLogsScreen) {
+                    if (showStaffNotificationsScreen) {
+                        StaffNotificationCentreScreen(
+                            notifications = staffNotifications,
+                            role = user.role,
+                            onBack = { showStaffNotificationsScreen = false },
+                            onMarkRead = { viewModel.markStaffNotificationRead(it) },
+                            onMarkAllRead = { viewModel.markAllStaffNotificationsRead() }
+                        )
+                    } else if (showLogsScreen) {
                         GateAccessLogsScreen(
                             scanLogs = scanLogs,
                             onBack = { showLogsScreen = false },
