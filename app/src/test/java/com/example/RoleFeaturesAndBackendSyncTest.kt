@@ -477,7 +477,8 @@ class RoleFeaturesAndBackendSyncTest {
         // Denied meal serving
         viewModel.verifyAndServeMeal(boardingQrPayload, context)
         Shadows.shadowOf(Looper.getMainLooper()).idle()
-        assertFalse("Invalid QR input must never authorize a meal",\n            viewModel.mealScanOutcome.value is MealVerificationResult.Success)
+        assertFalse("Invalid QR input must never authorize a meal",
+            viewModel.mealScanOutcome.value is MealVerificationResult.Success)
         assertTrue(database.mealRecordDao().observeAll().first().isEmpty())
     }
 
