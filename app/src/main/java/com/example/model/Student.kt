@@ -14,10 +14,6 @@ data class Student(
     val firstName: String,
     val lastName: String,
     val gradeClass: String,
-    /** Permanent server-issued class catalogue ID; null only for legacy/unassigned records. */
-    val classId: String? = null,
-    /** Permanent server-issued stream catalogue ID; null only for legacy/unassigned records. */
-    val streamId: String? = null,
     val isDayScholar: Boolean = true,
     val dayScholarType: DayScholarStatus = DayScholarStatus.DAY_SCHOLAR_BUS,
     val transportRoute: String = "Route 1 (Lira Main Town)",
@@ -37,7 +33,11 @@ data class Student(
     val updatedAt: Long = System.currentTimeMillis(),
     val isDeleted: Boolean = false,
     /** Server-authoritative registration approval state; independent of fees/access. */
-    val registrationStatus: String = "APPROVED"
+    val registrationStatus: String = "APPROVED",
+    /** Permanent server-issued class catalogue ID; null only for legacy/unassigned records. */
+    val classId: String? = null,
+    /** Permanent server-issued stream catalogue ID; null only for legacy/unassigned records. */
+    val streamId: String? = null
 ) {
     val fullName: String get() = "$firstName $lastName"
     val name: String get() = fullName
