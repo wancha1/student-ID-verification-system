@@ -41,6 +41,10 @@ interface StudentRepository {
     suspend fun refreshMealEligibility(): Result<List<MealEligibilityEntity>> = Result.success(emptyList())
     suspend fun setMealEligibility(studentIds: List<String>, mealType: String, eligible: Boolean, effectiveFrom: String, effectiveUntil: String? = null): Result<Unit> = Result.failure(UnsupportedOperationException("Meal eligibility is not supported by this repository."))
     suspend fun addStudent(student: Student): Result<Unit>
+    suspend fun addStudents(students: List<Student>): Result<Unit> = runCatching {
+        require(students.isNotEmpty()) { "No student records were supplied." }
+        students.forEach { addStudent(it).getOrThrow() }
+    }
     suspend fun updateStudent(student: Student): Result<Unit>
     suspend fun decideStudentRegistration(studentId: String, decision: String, reason: String? = null): Result<Unit>
     suspend fun deleteStudent(studentId: String): Result<Unit>
