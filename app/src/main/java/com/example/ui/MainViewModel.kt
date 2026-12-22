@@ -1690,7 +1690,7 @@ class MainViewModel(
             val syncMgr = repository.syncManagerInstance
 
             if (db != null && syncMgr != null) {
-                val result = QrUnifiedVerifier.verifyAndProcessScan(
+                var result = QrUnifiedVerifier.verifyAndProcessScan(
                     rawQrCode = rawCode,
                     department = _selectedDepartment.value,
                     currentUser = user,
@@ -1702,6 +1702,35 @@ class MainViewModel(
                     attendanceSubject = _selectedAttendanceSubject.value,
                     attendanceSessionName = _selectedAttendanceSession.value
                 )
+
+                // A scanner may stay signed in while Admin enrolls/rotates an issuer key.
+                // Refresh the authenticated school trust snapshot once for an unknown kid,
+                // then retry verification. Never accept a key from the QR itself.
+                val parsedCredential = QrCodeUtils.parseQrCode(rawCode)
+                if (
+                    result is DepartmentVerificationResult.InvalidCredential &&
+                    parsedCredential is QrParseResult.ValidV2Card &&
+                    !TrustedIssuerRegistry.isTrusted(parsedCredential.kid) &&
+                    context != null
+                ) {
+                    runCatching {
+                        IssuerEnrollmentCoordinator(context.applicationContext)
+                            .syncTrustedIssuerKeys(BuildConfig.SCHOLINK_SCHOOL_ID)
+                    }.onSuccess {
+                        result = QrUnifiedVerifier.verifyAndProcessScan(
+                            rawQrCode = rawCode,
+                            department = _selectedDepartment.value,
+                            currentUser = user,
+                            database = db,
+                            syncManager = syncMgr,
+                            gateDirection = _gateDirection.value,
+                            mealType = _activeMealType.value,
+                            examCode = "UNEB-UCE-2026",
+                            attendanceSubject = _selectedAttendanceSubject.value,
+                            attendanceSessionName = _selectedAttendanceSession.value
+                        )
+                    }
+                }
                 _departmentScanResult.value = result
 
                 // Also update legacy state flows for backward compatibility with existing screens
