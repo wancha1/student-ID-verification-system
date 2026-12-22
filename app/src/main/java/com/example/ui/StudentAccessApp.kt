@@ -568,7 +568,7 @@ if (user.role == UserRole.ADMINISTRATOR) {
                 },
                 bottomBar = {
                     if (!isAnyScannerOpen && selectedStudentDetail == null &&
-                        !showGuardianAlertsScreen && !showExeatScreen &&
+                        !showGuardianAlertsScreen && !showStaffNotificationsScreen && !showExeatScreen &&
                         !showAttendanceScreen && !showRequirementsScreen && !showExamExceptionsScreen && !showIssuerEnrollmentScreen) {
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,
