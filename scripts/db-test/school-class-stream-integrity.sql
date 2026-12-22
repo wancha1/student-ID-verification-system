@@ -3,6 +3,8 @@
 -- This is a structural FK test, not an authenticated registration workflow test.
 -- Disable only the auth.uid()-dependent business trigger; PostgreSQL FK triggers remain active.
 ALTER TABLE public.students DISABLE TRIGGER enforce_student_registration_workflow;
+-- This test validates class/stream foreign keys, not authenticated fee-status writes.
+ALTER TABLE public.students DISABLE TRIGGER zz_enforce_student_fee_status_permission;
 
 DO $$
 DECLARE
@@ -47,3 +49,4 @@ END;
 $$;
 
 ALTER TABLE public.students ENABLE TRIGGER enforce_student_registration_workflow;
+ALTER TABLE public.students ENABLE TRIGGER zz_enforce_student_fee_status_permission;
