@@ -523,7 +523,7 @@ class RoomStudentRepository(
                 database.pendingChangeDao().enqueueChanges(changes)
                 testFailureInterceptor?.invoke("addStudents_afterLocalWrites")
             }
-            syncManager.notifyLocalLogAdded()
+            // The caller performs one cloud sync for the complete batch.
             Result.success(Unit)
         } catch (error: Exception) {
             Result.failure(error)
