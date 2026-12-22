@@ -149,16 +149,8 @@ class MainViewModel(
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val schoolStreams: StateFlow<List<SchoolStreamEntity>> = (
-        repository.database?.schoolClassDao()?.let { dao ->
-            kotlinx.coroutines.flow.flow {
-                // The DAO exposes streams by class; combine the active class list into one catalogue.
-                schoolClasses.collect { classes ->
-                    val snapshots = classes.map { dao.observeStreams(BuildConfig.SCHOLINK_SCHOOL_ID, it.id) }
-                    if (snapshots.isEmpty()) emit(emptyList())
-                    else kotlinx.coroutines.flow.combine(snapshots) { values -> values.flatMap { it } }.collect { emit(it) }
-                }
-            }
-        } ?: flowOf(emptyList())
+        repository.database?.schoolClassDao()?.observeAllStreams(BuildConfig.SCHOLINK_SCHOOL_ID)
+            ?: flowOf(emptyList())
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Issued physical ID cards from Room repository (used for Batch CR80 Print Studio)
