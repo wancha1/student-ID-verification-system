@@ -5,6 +5,7 @@ import com.example.BuildConfig
 import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.local.CardEntity
+import com.example.data.local.GuardianNotificationEntity
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.PendingChangeEntity
 import com.example.data.local.ScanLogEntity
@@ -64,8 +65,8 @@ class RoomStudentRepository(
     val allCardsFlow: Flow<List<Card>> = database.cardDao().getAllCardsFlow()
         .map { entities -> entities.map { it.toDomain() } }
 
-    private val _guardianNotifications = kotlinx.coroutines.flow.MutableStateFlow<List<com.example.model.GuardianNotification>>(emptyList())
-    override val guardianNotificationsFlow: Flow<List<com.example.model.GuardianNotification>> = _guardianNotifications
+    override val guardianNotificationsFlow: Flow<List<com.example.model.GuardianNotification>> =
+        database.guardianNotificationDao().observeAll().map { rows -> rows.map { it.toDomain() } }
 
     private val _exeatPasses = kotlinx.coroutines.flow.MutableStateFlow<List<com.example.model.ExeatPass>>(emptyList())
     override val exeatPassesFlow: Flow<List<com.example.model.ExeatPass>> = _exeatPasses
@@ -1018,7 +1019,7 @@ class RoomStudentRepository(
             timestamp = System.currentTimeMillis(),
             isDelivered = false
         )
-        _guardianNotifications.value = listOf(notif) + _guardianNotifications.value
+        database.guardianNotificationDao().insert(GuardianNotificationEntity.fromDomain(notif))
         Result.success(Unit)
     }
 
@@ -1030,7 +1031,7 @@ class RoomStudentRepository(
     }
 
     override suspend fun sendGuardianNotification(notification: com.example.model.GuardianNotification): Result<Unit> = withContext(ioDispatcher) {
-        _guardianNotifications.value = listOf(notification) + _guardianNotifications.value
+        database.guardianNotificationDao().insert(GuardianNotificationEntity.fromDomain(notification))
         Result.success(Unit)
     }
 
@@ -1049,7 +1050,7 @@ class RoomStudentRepository(
         database.studentProfileDao().clearAllProfiles()
         database.cardDao().clearAllCards()
         database.scanLogDao().clearAllLogs()
-        _guardianNotifications.value = emptyList()
+        database.guardianNotificationDao().clearAll()
         _exeatPasses.value = emptyList()
 
         if (remoteCloudDataSource is InMemoryCloudBackend) {
