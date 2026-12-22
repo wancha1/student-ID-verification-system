@@ -61,6 +61,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.MealEligibilityEntity
+import com.example.data.local.SchoolClassEntity
+import com.example.data.local.SchoolStreamEntity
 import com.example.model.AuthUser
 import com.example.model.FeeStatus
 import com.example.model.ScanLog
@@ -98,7 +100,7 @@ fun AdminDashboardScreen(
     onQuickToggleFeeStatus: (studentId: String, currentStatus: FeeStatus) -> Unit,
     onAddStudent: (Student) -> Unit,
     onDecideStudentRegistration: (studentId: String, decision: String, reason: String?) -> Unit = { _, _, _ -> },
-    mealEligibility: List<MealEligibilityEntity> = emptyList(),
+    mealEligibility: List<MealEligibilityEntity> = emptyList(),\n    schoolClasses: List<SchoolClassEntity> = emptyList(),\n    schoolStreams: List<SchoolStreamEntity> = emptyList(),
     onRefreshMealEligibility: () -> Unit = {},
     onSetMealEligibility: (studentIds: List<String>, mealType: String, eligible: Boolean) -> Unit = { _, _, _ -> },
     syncInfo: SyncInfo? = null,
