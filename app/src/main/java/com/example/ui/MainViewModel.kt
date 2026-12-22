@@ -1808,8 +1808,8 @@ class MainViewModel(
                     is DepartmentVerificationResult.InvalidCredential -> {
                         _scanError.value = result.errorReason
                         if (_selectedDepartment.value == ScanDepartment.MEALS) {
-                            _mealScanOutcome.value = MealVerificationResult.StudentNotFound(
-                                rawCode = result.rawCode
+                            _mealScanOutcome.value = MealVerificationResult.VerificationProblem(
+                                message = result.errorReason
                             )
                         }
                         context?.let { FeedbackHelper.playInvalidSoundAndHaptic(it) }
