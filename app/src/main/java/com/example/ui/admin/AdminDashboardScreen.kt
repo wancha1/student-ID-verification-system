@@ -1,5 +1,7 @@
 package com.example.ui.admin
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,12 +56,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.importing.StudentCsvImportPreview
+import com.example.data.importing.StudentCsvImportValidator
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.SchoolClassEntity
 import com.example.data.local.SchoolStreamEntity
@@ -72,6 +77,7 @@ import com.example.model.SyncInfo
 import com.example.model.SyncStatus
 import com.example.model.UserRole
 import com.example.ui.FeeFilter
+import java.util.UUID
 import com.example.ui.components.StudentAvatar
 import com.example.ui.theme.ApprovedGreen
 import com.example.ui.theme.ApprovedGreenLight
@@ -105,6 +111,7 @@ fun AdminDashboardScreen(
     schoolStreams: List<SchoolStreamEntity> = emptyList(),
     onRefreshMealEligibility: () -> Unit = {},
     onSetMealEligibility: (studentIds: List<String>, mealType: String, eligible: Boolean) -> Unit = { _, _, _ -> },
+    onBulkAddStudents: (List<Student>) -> Unit = {},
     syncInfo: SyncInfo? = null,
     onTriggerSync: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -114,6 +121,27 @@ fun AdminDashboardScreen(
     val roleTheme = LocalRoleTheme.current
 
     var showAddStudentDialog by remember { mutableStateOf(false) }
+    var importPreview by remember { mutableStateOf<StudentCsvImportPreview?>(null) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val result = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("The selected file could not be opened.")
+            }
+            if (result.isFailure) {
+                importError = result.exceptionOrNull()?.localizedMessage ?: "Could not read the selected file."
+            } else {
+                val preview = StudentCsvImportValidator.preview(
+                    result.getOrThrow(), schoolClasses, schoolStreams,
+                    allStudents.map { it.studentNumber }.toSet()
+                )
+                importPreview = preview
+                importError = preview.fileErrors.firstOrNull()
+            }
+        }
+    }
     var showMealEligibilityDialog by remember { mutableStateOf(false) }
     var studentToReject by remember { mutableStateOf<Student?>(null) }
     var rejectionReason by remember { mutableStateOf("") }
@@ -638,20 +666,76 @@ fun AdminDashboardScreen(
 
         // Thumb-friendly primary creation action (Administrator only)
         if (user.role == UserRole.ADMINISTRATOR) {
-            ExtendedFloatingActionButton(
-                onClick = { showAddStudentDialog = true },
-                icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
-                text = { Text("Register Student", fontWeight = FontWeight.Bold) },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp)
-                    .testTag("fab_register_student")
-            )
+            Column(
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { csvPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) },
+                    modifier = Modifier.testTag("button_bulk_import_students")
+                ) { Text("Bulk Import CSV") }
+                ExtendedFloatingActionButton(
+                    onClick = { showAddStudentDialog = true },
+                    icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
+                    text = { Text("Register Student", fontWeight = FontWeight.Bold) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.testTag("fab_register_student")
+                )
+            }
         }
     }
 
+    if (importPreview != null) {
+        val preview = importPreview!!
+        AlertDialog(
+            onDismissRequest = { importPreview = null },
+            title = { Text("Review student import") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${preview.rows.size} rows found • ${preview.validRows.size} valid • ${preview.invalidRows.size} need correction")
+                    Text("Required columns: student_number, first_name, last_name, gender, class, stream", style = MaterialTheme.typography.bodySmall)
+                    preview.fileErrors.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+                    preview.invalidRows.take(8).forEach { row ->
+                        Text("Row ${row.lineNumber}: ${row.errors.joinToString(" ")}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (preview.invalidRows.size > 8) Text("And ${preview.invalidRows.size - 8} more rows need correction.", style = MaterialTheme.typography.bodySmall)
+                    if (preview.canImport) Text("All rows passed validation. Import will save them together; ID cards are not issued automatically.")
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = preview.canImport,
+                    onClick = {
+                        val students = preview.validRows.map { row ->
+                            Student(
+                                id = UUID.randomUUID().toString(),
+                                studentNumber = row.studentNumber,
+                                firstName = row.firstName,
+                                lastName = row.lastName,
+                                gradeClass = row.className + "-" + row.streamName,
+                                classId = row.classId,
+                                streamId = row.streamId,
+                                gender = row.gender
+                            )
+                        }
+                        onBulkAddStudents(students)
+                        importPreview = null
+                    }
+                ) { Text("Import ${preview.validRows.size} students") }
+            },
+            dismissButton = { TextButton(onClick = { importPreview = null }) { Text("Cancel") } }
+        )
+    }
+    if (importError != null) {
+        AlertDialog(
+            onDismissRequest = { importError = null },
+            title = { Text("Import file problem") },
+            text = { Text(importError!!) },
+            confirmButton = { TextButton(onClick = { importError = null }) { Text("Close") } }
+        )
+    }
     if (user.role == UserRole.ADMINISTRATOR && showMealEligibilityDialog) {
         MealEligibilityDialog(
             students = allStudents,
