@@ -43,6 +43,7 @@ BEGIN
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM = 'An A-Level stream was incorrectly accepted for O-Level' THEN RAISE; END IF;
   END;
-END;$;
+END;
+$;
 
 ALTER TABLE public.students ENABLE TRIGGER enforce_student_registration_workflow;
