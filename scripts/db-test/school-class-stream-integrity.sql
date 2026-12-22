@@ -30,10 +30,9 @@ BEGIN
   END IF;
   INSERT INTO public.students (school_id,id,student_number,name,first_name,last_name,access_status,grade_class,class_id,stream_id,updated_at_ms)
   VALUES (school_key,student_key,'CLASS-STREAM-TEST-001','Synthetic Student','Synthetic','Student','APPROVED','S1-A',s1_id,s1_stream,1);
-  DELETE FROM public.students WHERE school_id = school_key AND id = student_key;
   BEGIN
     INSERT INTO public.students (school_id,id,student_number,name,first_name,last_name,access_status,grade_class,class_id,stream_id,updated_at_ms)
-    VALUES (school_key,student_key,'CLASS-STREAM-TEST-002','Synthetic Student','Synthetic','Student','APPROVED','S1-A',s1_id,s2_stream,2);
+    VALUES (school_key,student_key || '-invalid','CLASS-STREAM-TEST-002','Synthetic Student','Synthetic','Student','APPROVED','S1-A',s1_id,s2_stream,2);
     RAISE EXCEPTION 'A stream from S2 was incorrectly accepted for S1';
   EXCEPTION WHEN foreign_key_violation THEN
     NULL;
