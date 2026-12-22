@@ -862,9 +862,9 @@ class MainViewModel(
             onComplete(false, "Access Denied: Admin or Head Teacher role required.")
             return
         }
-        val submittedStudent = student.copy(
-            registrationStatus = if (role == UserRole.ADMINISTRATOR) "APPROVED" else "PENDING"
-        )
+        // Student-registration approval was removed from V1. Admin and Head Teacher
+        // registrations follow the same active-record workflow.
+        val submittedStudent = student.copy(registrationStatus = "APPROVED")
         viewModelScope.launch {
             try {
                 val result = repository.addStudent(submittedStudent)
