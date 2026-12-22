@@ -452,7 +452,17 @@ class MainViewModel(
 
     fun syncInBackground() {
         viewModelScope.launch {
-            runCatching { repository.syncWithCloud() }
+            val attempt = runCatching { repository.syncWithCloud() }
+            val result = attempt.getOrNull()
+            if (result == null || result.isFailure) {
+                publishStaffNotification(
+                    category = "SYNC",
+                    title = "Initial synchronization needs attention",
+                    message = "This terminal could not complete its background synchronization. Records remain stored locally and will need another sync attempt.",
+                    severity = StaffNotificationSeverity.WARNING,
+                    recipientRoles = setOfNotNull(_currentUser.value?.role, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                )
+            }
         }
     }
 
@@ -1818,6 +1828,45 @@ class MainViewModel(
                     }
                 }
                 _departmentScanResult.value = result
+
+                val notificationRecipients = when (_selectedDepartment.value) {
+                    ScanDepartment.GATE -> setOf(UserRole.GATE_STAFF, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                    ScanDepartment.MEALS -> setOf(UserRole.MEAL_SERVING_STAFF, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                    else -> setOf(UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                }
+                when (result) {
+                    is DepartmentVerificationResult.InvalidCredential -> publishStaffNotification(
+                        category = "SCANNER_SECURITY",
+                        title = "Student ID could not be verified",
+                        message = "A scanned ID failed security verification in the ${_selectedDepartment.value.title} area. Do not proceed on the basis of this scan; ask the student to contact Administration.",
+                        severity = StaffNotificationSeverity.CRITICAL,
+                        recipientRoles = notificationRecipients
+                    )
+                    is DepartmentVerificationResult.StudentNotFound -> publishStaffNotification(
+                        category = "SCANNER_ROSTER",
+                        title = "Student card not found on this terminal",
+                        message = "A verified card could not be matched to the local student roster in the ${_selectedDepartment.value.title} area. Refresh the roster and check with Administration.",
+                        severity = StaffNotificationSeverity.WARNING,
+                        recipientRoles = notificationRecipients
+                    )
+                    is DepartmentVerificationResult.CardInactive -> publishStaffNotification(
+                        category = "SCANNER_SECURITY",
+                        title = "Inactive student card presented",
+                        message = "An inactive or replaced card was presented in the ${_selectedDepartment.value.title} area. Review the card record before taking further action.",
+                        severity = StaffNotificationSeverity.WARNING,
+                        recipientRoles = notificationRecipients
+                    )
+                    is DepartmentVerificationResult.DuplicateAction -> if (_selectedDepartment.value == ScanDepartment.MEALS) {
+                        publishStaffNotification(
+                            category = "MEAL_SERVICE",
+                            title = "Duplicate meal scan blocked",
+                            message = "A second serving attempt was blocked by the school's meal policy. No duplicate serving was recorded.",
+                            severity = StaffNotificationSeverity.WARNING,
+                            recipientRoles = notificationRecipients
+                        )
+                    }
+                    else -> Unit
+                }
 
                 // Also update legacy state flows for backward compatibility with existing screens
                 when (result) {
