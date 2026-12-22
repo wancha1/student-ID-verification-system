@@ -587,7 +587,12 @@ fun StudentFormDialog(
                         return@Button
                     }
 
-                    if (classes.isEmpty() || selectedClass == null || selectedStream == null) {\n                        errorMessage = "Class and stream information is unavailable. Sync the school class list and select both before saving."\n                        return@Button\n                    }\n\n                    val colorSeed = initialStudent?.avatarColorSeed ?: listOf(
+                    if (classes.isEmpty() || selectedClass == null || selectedStream == null) {
+                        errorMessage = "Class and stream information is unavailable. Sync the school class list and select both before saving."
+                        return@Button
+                    }
+
+                    val colorSeed = initialStudent?.avatarColorSeed ?: listOf(
                         0xFF1D4ED8, 0xFF059669, 0xFF7C3AED, 0xFF0891B2, 0xFF4F46E5, 0xFFDB2777
                     ).random()
 
@@ -598,7 +603,9 @@ fun StudentFormDialog(
                         studentNumber = studentNumber.trim().uppercase(),
                         firstName = firstName.trim(),
                         lastName = lastName.trim(),
-                        gradeClass = selectedClass.name + "-" + selectedStream.name,\n                        classId = selectedClass.id,\n                        streamId = selectedStream.id,
+                        gradeClass = selectedClass.name + "-" + selectedStream.name,
+                        classId = selectedClass.id,
+                        streamId = selectedStream.id,
                         isDayScholar = resolvedIsDayScholar,
                         dayScholarType = dayScholarType,
                         transportRoute = transportRoute.trim().ifBlank {
