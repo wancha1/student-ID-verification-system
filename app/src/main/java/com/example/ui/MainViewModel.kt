@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.StudentRepository
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.MealResolutionAuditEntity
+import com.example.data.local.SchoolClassEntity
+import com.example.data.local.SchoolStreamEntity
 import com.example.data.auth.SupabaseClientFactory
 import com.example.data.auth.SupabaseStaffAuthenticator
 import com.example.model.AuthUser
@@ -139,6 +141,25 @@ class MainViewModel(
     // Students list from repository
     val allStudents: StateFlow<List<Student>> = repository.studentsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Server-issued school catalogue IDs are cached in Room for offline registration.
+    val schoolClasses: StateFlow<List<SchoolClassEntity>> = (
+        repository.database?.schoolClassDao()?.observeClasses(BuildConfig.SCHOLINK_SCHOOL_ID)
+            ?: flowOf(emptyList())
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val schoolStreams: StateFlow<List<SchoolStreamEntity>> = (
+        repository.database?.schoolClassDao()?.let { dao ->
+            kotlinx.coroutines.flow.flow {
+                // The DAO exposes streams by class; combine the active class list into one catalogue.
+                schoolClasses.collect { classes ->
+                    val snapshots = classes.map { dao.observeStreams(BuildConfig.SCHOLINK_SCHOOL_ID, it.id) }
+                    if (snapshots.isEmpty()) emit(emptyList())
+                    else kotlinx.coroutines.flow.combine(snapshots) { values -> values.flatMap { it } }.collect { emit(it) }
+                }
+            }
+        } ?: flowOf(emptyList())
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Issued physical ID cards from Room repository (used for Batch CR80 Print Studio)
     val allCards: StateFlow<List<Card>> = (
