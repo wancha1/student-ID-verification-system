@@ -707,7 +707,9 @@ fun AdminDashboardScreen(
             onSave = { newStudent ->
                 onAddStudent(newStudent)
                 showAddStudentDialog = false
-            }
+            },
+            classes = schoolClasses,
+            streams = schoolStreams
         )
     }
 }
