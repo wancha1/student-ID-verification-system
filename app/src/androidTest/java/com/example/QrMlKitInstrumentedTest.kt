@@ -2,18 +2,16 @@ package com.example
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.util.QrCodeGenerator
+import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Exercises the same ML Kit QR decoder used by the CameraX scanner against
@@ -53,22 +51,17 @@ class QrMlKitInstrumentedTest {
                 .build()
         )
         try {
-            val completed = CountDownLatch(1)
-            val decoded = AtomicReference<List<Barcode>?>(null)
-            val failure = AtomicReference<Exception?>(null)
-
-            scanner.process(InputImage.fromBitmap(bitmap!!, 0))
-                .addOnSuccessListener { decoded.set(it) }
-                .addOnFailureListener { failure.set(it) }
-                .addOnCompleteListener { completed.countDown() }
-
-            assertTrue(
-                "ML Kit must finish decoding the generated $size px QR within 60 seconds",
-                completed.await(60, TimeUnit.SECONDS)
+            // ML Kit's first invocation initializes its bundled TFLite/barhopper
+            // runtime. On cold, software-emulated CI devices this can exceed a
+            // minute even when the QR is valid. Await the Task itself so scanner
+            // cleanup cannot race the asynchronous decode callback.
+            val barcodes = Tasks.await(
+                scanner.process(InputImage.fromBitmap(bitmap!!, 0)),
+                180,
+                TimeUnit.SECONDS
             )
-            failure.get()?.let { throw AssertionError("ML Kit QR decoding failed", it) }
 
-            val qr = decoded.get().orEmpty().firstOrNull {
+            val qr = barcodes.firstOrNull {
                 it.format == Barcode.FORMAT_QR_CODE
             }
             assertNotNull("ML Kit must detect a QR barcode at $size px", qr)
