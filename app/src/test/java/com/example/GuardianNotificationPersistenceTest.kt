@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.RoomStudentRepository
 import com.example.data.local.AppDatabase
@@ -15,26 +16,35 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class GuardianNotificationPersistenceTest {
-    private lateinit var database: AppDatabase
+    private lateinit var context: Context
+    private lateinit var databaseName: String
+    private var database: AppDatabase? = null
 
     @Before
     fun setUp() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        database = AppDatabase.createInMemory(context)
+        context = ApplicationProvider.getApplicationContext()
+        databaseName = "guardian-notifications-${UUID.randomUUID()}.db"
+        database = openDatabase()
     }
 
     @After
     fun tearDown() {
-        database.close()
+        database?.close()
+        context.deleteDatabase(databaseName)
     }
 
+    private fun openDatabase(): AppDatabase =
+        Room.databaseBuilder(context, AppDatabase::class.java, databaseName).build()
+
     @Test
-    fun guardianAlertRemainsAvailableAfterRepositoryRecreation() = runBlocking {
-        val firstRepository = RoomStudentRepository(database)
+    fun guardianAlertSurvivesDatabaseCloseAndReopen() = runBlocking {
+        val firstDatabase = database!!
+        val firstRepository = RoomStudentRepository(firstDatabase)
         val alert = GuardianNotification(
             studentId = "student-001",
             studentNumber = "LTC-2026-0001",
@@ -46,11 +56,19 @@ class GuardianNotificationPersistenceTest {
         )
 
         assertEquals(true, firstRepository.sendGuardianNotification(alert).isSuccess)
+        assertEquals(1, firstRepository.guardianNotificationsFlow.first().size)
 
-        val recreatedRepository = RoomStudentRepository(database)
-        val persisted = recreatedRepository.guardianNotificationsFlow.first()
+        firstDatabase.close()
+        database = null
+
+        val reopenedDatabase = openDatabase()
+        database = reopenedDatabase
+        val reopenedRepository = RoomStudentRepository(reopenedDatabase)
+        val persisted = reopenedRepository.guardianNotificationsFlow.first()
+
         assertEquals(1, persisted.size)
         assertEquals(alert.id, persisted.first().id)
+        assertEquals(alert.studentId, persisted.first().studentId)
         assertEquals(false, persisted.first().isDelivered)
     }
 }
