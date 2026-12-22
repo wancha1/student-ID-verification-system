@@ -13,7 +13,7 @@ data class Student(
     val studentNumber: String,
     val firstName: String,
     val lastName: String,
-    val gradeClass: String,
+    val gradeClass: String,\n    /** Permanent server-issued class catalogue ID; null only for legacy/unassigned records. */\n    val classId: String? = null,\n    /** Permanent server-issued stream catalogue ID; null only for legacy/unassigned records. */\n    val streamId: String? = null,
     val isDayScholar: Boolean = true,
     val dayScholarType: DayScholarStatus = DayScholarStatus.DAY_SCHOLAR_BUS,
     val transportRoute: String = "Route 1 (Lira Main Town)",
