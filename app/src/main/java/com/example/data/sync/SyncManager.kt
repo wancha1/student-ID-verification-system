@@ -233,6 +233,21 @@ class SyncManager(
                     }
                 }
 
+                // Refresh the school catalogue before roster records so registration can use
+                // server-issued permanent IDs while offline.
+                val classCatalogueResult = remoteCloudDataSource.fetchSchoolClasses()
+                if (classCatalogueResult.isFailure) {
+                    throw classCatalogueResult.exceptionOrNull() ?: IllegalStateException("Failed to fetch school classes")
+                }
+                val streamCatalogueResult = remoteCloudDataSource.fetchSchoolStreams()
+                if (streamCatalogueResult.isFailure) {
+                    throw streamCatalogueResult.exceptionOrNull() ?: IllegalStateException("Failed to fetch school streams")
+                }
+                val classCatalogue = classCatalogueResult.getOrThrow()
+                val streamCatalogue = streamCatalogueResult.getOrThrow()
+                if (classCatalogue.isNotEmpty()) database.schoolClassDao().upsertClasses(classCatalogue)
+                if (streamCatalogue.isNotEmpty()) database.schoolClassDao().upsertStreams(streamCatalogue)
+
                 // 5. Fetch modified student records from cloud (since last sync time)
                 val fetchStudentsResult = remoteCloudDataSource.fetchStudentsUpdatedSince((lastSuccessfulSyncTime - 5000).coerceAtLeast(-1L))
                 if (fetchStudentsResult.isFailure) {
