@@ -303,6 +303,7 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_school_streams_local_classId_isActive ON school_streams_local (classId, isActive)")
                 db.execSQL("ALTER TABLE students ADD COLUMN classId TEXT")
                 db.execSQL("ALTER TABLE students ADD COLUMN streamId TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_students_classId_streamId ON students (classId, streamId)")
             }
         }
 
