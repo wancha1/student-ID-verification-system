@@ -19,7 +19,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AttendanceRecordEntity::class,
         ExamExceptionEntity::class,
         MealEligibilityEntity::class,
-        MealResolutionAuditEntity::class,\n        SchoolClassEntity::class,\n        SchoolStreamEntity::class\n    ],\n    version = 17,
+        MealResolutionAuditEntity::class,
+        SchoolClassEntity::class,
+        SchoolStreamEntity::class
+    ],
+    version = 17,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,7 +38,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun attendanceRecordDao(): AttendanceRecordDao
     abstract fun examExceptionDao(): ExamExceptionDao
     abstract fun mealEligibilityDao(): MealEligibilityDao
-    abstract fun mealResolutionAuditDao(): MealResolutionAuditDao\n    abstract fun schoolClassDao(): SchoolClassDao
+    abstract fun mealResolutionAuditDao(): MealResolutionAuditDao
+    abstract fun schoolClassDao(): SchoolClassDao
 
     companion object {
         @Volatile
@@ -300,7 +305,8 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE students ADD COLUMN streamId TEXT")
             }
         }
-\n        fun getInstance(context: Context): AppDatabase {
+
+        fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
