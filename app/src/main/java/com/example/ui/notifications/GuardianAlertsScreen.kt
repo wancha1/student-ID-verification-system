@@ -100,6 +100,7 @@ fun GuardianAlertsScreen(
     val filteredNotifications = remember(notifications, selectedFilter) {
         when (selectedFilter) {
             "ARRIVAL" -> notifications.filter { it.type == NotificationType.ARRIVAL }
+            "DEPARTURE" -> notifications.filter { it.type == NotificationType.DEPARTURE }
             "DENIED" -> notifications.filter { it.type == NotificationType.DENIED_ACCESS }
             "EXEAT" -> notifications.filter { it.type == NotificationType.EXEAT_PASS_ISSUED }
             else -> notifications
@@ -198,6 +199,13 @@ fun GuardianAlertsScreen(
                     label = { Text("Arrivals") },
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.testTag("chip_alert_arrival")
+                )
+                FilterChip(
+                    selected = selectedFilter == "DEPARTURE",
+                    onClick = { selectedFilter = "DEPARTURE" },
+                    label = { Text("Departures") },
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.testTag("chip_alert_departure")
                 )
                 FilterChip(
                     selected = selectedFilter == "DENIED",
@@ -540,6 +548,13 @@ fun GuardianAlertItemCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     maxLines = 2
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (notification.isDelivered) "Delivery confirmed" else "Prepared only — not sent or delivered",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (notification.isDelivered) ApprovedGreen else MaterialTheme.colorScheme.error
                 )
             }
         }
