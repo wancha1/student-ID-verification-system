@@ -78,7 +78,7 @@ class SupabaseCloudBackend(
     override suspend fun fetchSchoolClasses(): Result<List<SchoolClassEntity>> = runCatching {
         activeRole()
         client.from("school_classes").select {
-            filter { eq("school_id", schoolId); eq("is_active", true) }
+            filter { eq("school_id", schoolId) }
             order("name")
         }.decodeList<SchoolClassRow>().map {
             SchoolClassEntity(it.id, it.schoolId, it.name, it.academicLevel, it.isActive, it.updatedAtMs)
@@ -88,7 +88,7 @@ class SupabaseCloudBackend(
     override suspend fun fetchSchoolStreams(): Result<List<SchoolStreamEntity>> = runCatching {
         activeRole()
         client.from("school_streams").select {
-            filter { eq("school_id", schoolId); eq("is_active", true) }
+            filter { eq("school_id", schoolId) }
             order("name")
         }.decodeList<SchoolStreamRow>().map {
             SchoolStreamEntity(it.id, it.schoolId, it.classId, it.name, it.isActive, it.updatedAtMs)
