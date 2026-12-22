@@ -46,7 +46,9 @@ object StudentCsvImportValidator {
         if (missing.isNotEmpty()) return StudentCsvImportPreview(emptyList(), listOf("Missing required columns: ${missing.sorted().joinToString(", ")}"))
         val headerIndex = headers.withIndex().associate { it.value to it.index }
         val classByName = classes.associateBy { it.name.trim().uppercase() }
-        val seenNumbers = mutableSetOf<String>()
+        val numberCounts = records.drop(1).mapNotNull { record ->
+            record.getOrNull(headerIndex["student_number"] ?: -1)?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+        }.groupingBy { it }.eachCount()
         val existing = existingAdmissionNumbers.map { it.trim().uppercase() }.toSet()
         val rows = records.drop(1).mapIndexed { index, record ->
             fun value(header: String): String = record.getOrNull(headerIndex[header] ?: -1)?.trim().orEmpty()
@@ -69,7 +71,7 @@ object StudentCsvImportValidator {
             val errors = buildList {
                 if (number.isBlank()) add("Student number is required.")
                 else if (number in existing) add("Student number already exists.")
-                else if (!seenNumbers.add(number)) add("Student number is duplicated in this file.")
+                if (numberCounts[number] != null && numberCounts.getValue(number) > 1) add("Student number is duplicated in this file.")
                 if (first.isBlank()) add("First name is required.")
                 if (last.isBlank()) add("Last name is required.")
                 if (gender.isBlank()) add("Gender must be Male, Female or Other.")
