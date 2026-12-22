@@ -5,6 +5,8 @@ import com.example.BuildConfig
 import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.local.CardEntity
+import com.example.data.local.GuardianNotificationEntity
+import com.example.data.local.StaffNotificationEntity
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.PendingChangeEntity
 import com.example.data.local.ScanLogEntity
@@ -22,6 +24,9 @@ import com.example.model.DayScholarStatus
 import com.example.model.FeeStatus
 import com.example.model.GateVerificationDecision
 import com.example.model.ScanLog
+import com.example.model.GuardianNotification
+import com.example.model.StaffNotification
+import com.example.model.UserRole
 import com.example.model.Student
 import com.example.model.StudentScanResult
 import com.example.model.SyncInfo
@@ -64,8 +69,23 @@ class RoomStudentRepository(
     val allCardsFlow: Flow<List<Card>> = database.cardDao().getAllCardsFlow()
         .map { entities -> entities.map { it.toDomain() } }
 
-    private val _guardianNotifications = kotlinx.coroutines.flow.MutableStateFlow<List<com.example.model.GuardianNotification>>(emptyList())
-    override val guardianNotificationsFlow: Flow<List<com.example.model.GuardianNotification>> = _guardianNotifications
+    override val guardianNotificationsFlow: Flow<List<GuardianNotification>> =
+        database.guardianNotificationDao().observeAll().map { rows -> rows.map { it.toDomain() } }
+
+    override fun observeStaffNotifications(role: UserRole): Flow<List<StaffNotification>> =
+        database.staffNotificationDao().observeForRole(role.name).map { rows -> rows.map { it.toDomain() } }
+
+    override suspend fun saveStaffNotification(notification: StaffNotification): Result<Unit> = withContext(ioDispatcher) {
+        runCatching { database.staffNotificationDao().insert(StaffNotificationEntity.fromDomain(notification)) }
+    }
+
+    override suspend fun markStaffNotificationRead(id: String, role: UserRole): Result<Unit> = withContext(ioDispatcher) {
+        runCatching { database.staffNotificationDao().markRead(id, role.name) }
+    }
+
+    override suspend fun markAllStaffNotificationsRead(role: UserRole): Result<Unit> = withContext(ioDispatcher) {
+        runCatching { database.staffNotificationDao().markAllRead(role.name) }
+    }
 
     private val _exeatPasses = kotlinx.coroutines.flow.MutableStateFlow<List<com.example.model.ExeatPass>>(emptyList())
     override val exeatPassesFlow: Flow<List<com.example.model.ExeatPass>> = _exeatPasses
@@ -1018,7 +1038,7 @@ class RoomStudentRepository(
             timestamp = System.currentTimeMillis(),
             isDelivered = false
         )
-        _guardianNotifications.value = listOf(notif) + _guardianNotifications.value
+        database.guardianNotificationDao().insert(GuardianNotificationEntity.fromDomain(notif))
         Result.success(Unit)
     }
 
@@ -1030,7 +1050,7 @@ class RoomStudentRepository(
     }
 
     override suspend fun sendGuardianNotification(notification: com.example.model.GuardianNotification): Result<Unit> = withContext(ioDispatcher) {
-        _guardianNotifications.value = listOf(notification) + _guardianNotifications.value
+        database.guardianNotificationDao().insert(GuardianNotificationEntity.fromDomain(notification))
         Result.success(Unit)
     }
 
@@ -1049,7 +1069,7 @@ class RoomStudentRepository(
         database.studentProfileDao().clearAllProfiles()
         database.cardDao().clearAllCards()
         database.scanLogDao().clearAllLogs()
-        _guardianNotifications.value = emptyList()
+        database.guardianNotificationDao().clearAll()
         _exeatPasses.value = emptyList()
 
         if (remoteCloudDataSource is InMemoryCloudBackend) {
