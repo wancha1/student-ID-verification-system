@@ -19,7 +19,8 @@ import com.example.model.Student
         Index(value = ["studentNumber"], unique = true),
         Index(value = ["accessStatus"]),
         Index(value = ["name"]),
-        Index(value = ["isDeleted"])
+        Index(value = ["isDeleted"]),
+        Index(value = ["classId", "streamId"])
     ]
 )
 data class StudentEntity(
