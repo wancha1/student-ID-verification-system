@@ -9,7 +9,7 @@ import com.example.model.NotificationType
 
 @Entity(
     tableName = "guardian_notifications",
-    indices = [Index(value = ["timestamp"]), Index(value = ["studentId"])]
+    indices = [Index(value = ["timestamp"]), Index(value = ["studentId"]), Index(value = ["type"])]
 )
 data class GuardianNotificationEntity(
     @PrimaryKey val id: String,
