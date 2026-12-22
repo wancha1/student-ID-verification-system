@@ -939,6 +939,46 @@ class MainViewModel(
         }
     }
 
+    /** Admin-only atomic bulk registration. Card issuance remains a separate explicit action. */
+    fun registerStudentsBulk(students: List<Student>, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
+        if (_currentUser.value?.role != UserRole.ADMINISTRATOR) {
+            onComplete(false, "Only an Administrator can bulk-register students.")
+            return
+        }
+        if (students.isEmpty()) {
+            onComplete(false, "The import contains no valid student records.")
+            return
+        }
+        val numbers = students.map { it.studentNumber.trim().uppercase() }
+        if (numbers.any { it.isBlank() } || numbers.size != numbers.toSet().size) {
+            onComplete(false, "The import contains missing or duplicate admission numbers. Correct the file and preview it again.")
+            return
+        }
+        if (students.any { it.classId.isNullOrBlank() || it.streamId.isNullOrBlank() }) {
+            onComplete(false, "Every imported student must have a valid class and stream selection.")
+            return
+        }
+        viewModelScope.launch {
+            val saved = repository.addStudents(students.map { it.copy(registrationStatus = "APPROVED") })
+            if (saved.isFailure) {
+                val message = saved.exceptionOrNull()?.localizedMessage ?: "The student batch could not be saved."
+                _userFeedbackMessage.value = "No students were imported: $message"
+                onComplete(false, message)
+                return@launch
+            }
+            val sync = try { repository.syncWithCloud() } catch (error: Exception) { Result.failure(error) }
+            if (sync.isSuccess) {
+                val message = "${students.size} students were registered and synchronized. ID cards were not issued; issue cards separately after reviewing the roster."
+                _userFeedbackMessage.value = message
+                onComplete(true, message)
+            } else {
+                val message = "${students.size} students were saved on this device. Cloud synchronization is pending; sync again before using another terminal."
+                _userFeedbackMessage.value = message
+                onComplete(true, message)
+            }
+        }
+    }
+
     fun updateStudentDetails(student: Student, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
         val role = _currentUser.value?.role
         if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
