@@ -403,6 +403,9 @@ class MainViewModel(
         SecurityManager.saveActiveSession(context, user)
         dismissScanResult()
         _userFeedbackMessage.value = null
+        // PIN-based duty sessions must hydrate the shared student/card roster just like
+        // restored Supabase sessions. Scanners remain local-first after this background sync.
+        syncInBackground()
         return true
     }
 
@@ -1690,7 +1693,7 @@ class MainViewModel(
             val syncMgr = repository.syncManagerInstance
 
             if (db != null && syncMgr != null) {
-                val result = QrUnifiedVerifier.verifyAndProcessScan(
+                var result = QrUnifiedVerifier.verifyAndProcessScan(
                     rawQrCode = rawCode,
                     department = _selectedDepartment.value,
                     currentUser = user,
@@ -1702,6 +1705,29 @@ class MainViewModel(
                     attendanceSubject = _selectedAttendanceSubject.value,
                     attendanceSessionName = _selectedAttendanceSession.value
                 )
+
+                // A valid V2 credential can reach this device before its local card snapshot.
+                // On a genuine not-found result, refresh once and retry; never weaken signature,
+                // card-status, student-status, approval, or department-policy checks.
+                if (result is DepartmentVerificationResult.StudentNotFound &&
+                    syncMgr.syncInfo.value.isOnline
+                ) {
+                    val rosterRefresh = syncMgr.syncNow()
+                    if (rosterRefresh.isSuccess) {
+                        result = QrUnifiedVerifier.verifyAndProcessScan(
+                            rawQrCode = rawCode,
+                            department = _selectedDepartment.value,
+                            currentUser = user,
+                            database = db,
+                            syncManager = syncMgr,
+                            gateDirection = _gateDirection.value,
+                            mealType = _activeMealType.value,
+                            examCode = "UNEB-UCE-2026",
+                            attendanceSubject = _selectedAttendanceSubject.value,
+                            attendanceSessionName = _selectedAttendanceSession.value
+                        )
+                    }
+                }
                 _departmentScanResult.value = result
 
                 // Also update legacy state flows for backward compatibility with existing screens
