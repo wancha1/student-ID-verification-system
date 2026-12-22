@@ -13,6 +13,8 @@ const required = [
   "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "TEST_SCHOOL_ID",
   "TEST_ADMIN_EMAIL", "TEST_ADMIN_PASSWORD",
   "TEST_HEAD_TEACHER_EMAIL", "TEST_HEAD_TEACHER_PASSWORD",
+  "TEST_GATE_OFFICER_EMAIL", "TEST_GATE_OFFICER_PASSWORD",
+  "TEST_MEAL_STAFF_EMAIL", "TEST_MEAL_STAFF_PASSWORD",
 ];
 for (const name of required) {
   if (!process.env[name]) throw new Error("Missing required staging secret: " + name);
@@ -70,8 +72,14 @@ async function rpc(name, token, args) {
   return data;
 }
 
-const admin = await signIn(process.env.TEST_ADMIN_EMAIL, process.env.TEST_ADMIN_PASSWORD);
-const head = await signIn(process.env.TEST_HEAD_TEACHER_EMAIL, process.env.TEST_HEAD_TEACHER_PASSWORD);
+const roleSessions = [
+  ["ADMIN", await signIn(process.env.TEST_ADMIN_EMAIL, process.env.TEST_ADMIN_PASSWORD)],
+  ["HEAD_TEACHER", await signIn(process.env.TEST_HEAD_TEACHER_EMAIL, process.env.TEST_HEAD_TEACHER_PASSWORD)],
+  ["GATE_OFFICER", await signIn(process.env.TEST_GATE_OFFICER_EMAIL, process.env.TEST_GATE_OFFICER_PASSWORD)],
+  ["MEAL_STAFF", await signIn(process.env.TEST_MEAL_STAFF_EMAIL, process.env.TEST_MEAL_STAFF_PASSWORD)],
+];
+const admin = roleSessions[0][1];
+const head = roleSessions[1][1];
 
 const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
 const spki = publicKey.export({ type: "spki", format: "der" });
@@ -137,15 +145,15 @@ const issuerKeyUrl = "/rest/v1/trusted_issuers?school_id=eq." + encodeURICompone
 let cleanupAttempted = false;
 async function revokeTemporaryIssuerKey() {
   if (cleanupAttempted) return;
-  cleanupAttempted = true;
   const result = await request(issuerKeyUrl, admin.token, "PATCH", { is_revoked: true });
   if (!result.response.ok) {
     throw new Error("Staging issuer key cleanup failed (" + result.response.status + "): " + String(result.text).slice(0, 300));
   }
-  if (Array.isArray(result.data) && result.data.length > 0 &&
-      (result.data.length !== 1 || result.data[0].is_revoked !== true)) {
-    throw new Error("Staging issuer key cleanup did not confirm revocation.");
+  if (!Array.isArray(result.data) || result.data.length !== 1 ||
+      result.data[0].key_id !== keyId || result.data[0].is_revoked !== true) {
+    throw new Error("Staging issuer key cleanup did not confirm exactly one revoked key.");
   }
+  cleanupAttempted = true;
 }
 
 try {
@@ -173,11 +181,28 @@ if (replay.response.status !== 409) {
 const issuerQuery = "/rest/v1/trusted_issuers?select=school_id,key_id,public_key_base64,is_revoked"
   + "&school_id=eq." + encodeURIComponent(schoolId)
   + "&key_id=eq." + encodeURIComponent(keyId);
-const issuerResult = await request(issuerQuery, admin.token);
-if (!issuerResult.response.ok || !Array.isArray(issuerResult.data) ||
-    issuerResult.data.length !== 1 || issuerResult.data[0].is_revoked !== false) {
-  throw new Error("Trusted issuer was not visible as one active school-scoped key.");
+
+async function assertIssuerVisibleToEveryRole(expectedRevoked) {
+  for (const [role, session] of roleSessions) {
+    const result = await request(issuerQuery, session.token);
+    if (!result.response.ok || !Array.isArray(result.data) ||
+        result.data.length !== 1 ||
+        result.data[0].school_id !== schoolId ||
+        result.data[0].key_id !== keyId ||
+        result.data[0].public_key_base64 !== publicKeyBase64 ||
+        result.data[0].is_revoked !== expectedRevoked) {
+      throw new Error(
+        role + " could not retrieve the exact school-scoped issuer trust record " +
+        "(expected is_revoked=" + expectedRevoked + ", HTTP " + result.response.status + ")."
+      );
+    }
+  }
 }
+
+// This is the exact authenticated REST query used by Android verifier terminals
+// when an unknown issuer key is encountered. All four V1 roles must be able to
+// refresh the trust snapshot, not merely Admin and Head Teacher.
+await assertIssuerVisibleToEveryRole(false);
 
 // Issue a real protocol-shaped V2 card and verify it with the enrolled public key.
 const cardId = "CRD-" + randomBytes(16).toString("hex").toUpperCase();
@@ -201,8 +226,14 @@ if (!verify("sha256", Buffer.from(parsedCanonical, "utf8"), parsedPublicKey, Buf
   throw new Error("Generated V2 card signature failed verifier-side verification.");
 }
 
-// Successful completion also confirms that cleanup revoked the temporary key.
-console.log("Issuer E2E PASS: dual-role approval, bound challenge, ECDSA proof, atomic registration, replay rejection, V2 card signature verification, and key revocation.");
+// Confirm that a server revocation is visible to every verifier role as a tombstone.
+// This mirrors the trust snapshot consumed by the Android QR verifier after refresh.
+await revokeTemporaryIssuerKey();
+await assertIssuerVisibleToEveryRole(true);
+
+// Successful completion confirms all four staff roles can refresh the active
+// issuer key and then observe its revocation; the signed V2 QR vector verifies.
+console.log("Issuer E2E PASS: dual-role approval, four-role trust-key visibility, bound challenge, ECDSA proof, atomic registration, replay rejection, V2 card signature verification, and four-role revocation visibility.");
 console.log("Staging request ID: " + requestId + "; key ID: " + keyId + "; QR card ID: " + cardId);
 } finally {
   // Revoke by deterministic key ID even if a later assertion fails. If proof

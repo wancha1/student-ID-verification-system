@@ -165,6 +165,16 @@ jobs:
           disable-animations: false
           # Run the smoke script as one command; multiline control flow is split by the action.
           script: bash scripts/android-device-smoke.sh
+      - name: Upload Android instrumentation test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-reports
+          path: |
+            app/build/reports/androidTests/connected/debug/
+            app/build/outputs/androidTest-results/connected/debug/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Require at least one instrumentation test result
         run: |
           python3 - <<'PY'

@@ -5,6 +5,8 @@ import com.example.data.local.MealEligibilityEntity
 import com.example.model.ExeatPass
 import com.example.model.FeeStatus
 import com.example.model.GuardianNotification
+import com.example.model.StaffNotification
+import com.example.model.UserRole
 import com.example.model.ScanLog
 import com.example.model.Student
 import com.example.model.StudentScanResult
@@ -22,6 +24,10 @@ interface StudentRepository {
     val scanLogsFlow: Flow<List<ScanLog>>
     val syncInfoFlow: Flow<SyncInfo>
     val guardianNotificationsFlow: Flow<List<GuardianNotification>>
+    fun observeStaffNotifications(role: UserRole): Flow<List<StaffNotification>> = flowOf(emptyList())
+    suspend fun saveStaffNotification(notification: StaffNotification): Result<Unit> = Result.failure(UnsupportedOperationException("Staff notifications are not supported by this repository."))
+    suspend fun markStaffNotificationRead(id: String, role: UserRole): Result<Unit> = Result.failure(UnsupportedOperationException("Staff notifications are not supported by this repository."))
+    suspend fun markAllStaffNotificationsRead(role: UserRole): Result<Unit> = Result.failure(UnsupportedOperationException("Staff notifications are not supported by this repository."))
     val exeatPassesFlow: Flow<List<ExeatPass>>
     val mealEligibilityFlow: Flow<List<MealEligibilityEntity>> get() = flowOf(emptyList())
 
