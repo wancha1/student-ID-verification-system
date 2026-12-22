@@ -103,7 +103,7 @@ update public.students st
 set class_id = c.id
 from public.school_classes c
 where st.school_id = c.school_id
-  and upper(trim(coalesce(nullif(st.grade_class, ''), st.class_name, ''))) = c.name
+  and upper(trim(coalesce(nullif(st.class_name, ''), substring(st.grade_class from '^(S[1-6])'), nullif(st.grade_class, ''), ''))) = c.name
   and st.class_id is null;
 
 update public.students st
@@ -111,7 +111,64 @@ set stream_id = ss.id
 from public.school_streams ss
 where st.school_id = ss.school_id
   and st.class_id = ss.class_id
-  and lower(trim(coalesce(st.stream, ''))) = lower(ss.name)
+  and lower(trim(coalesce(nullif(st.stream, ''), substring(st.grade_class from '^S[1-6]-(.+)
+  and st.stream_id is null;
+
+alter table public.students
+  add constraint students_class_reference_fk
+    foreign key (school_id, class_id)
+    references public.school_classes(school_id, id) on delete restrict,
+  add constraint students_stream_reference_fk
+    foreign key (school_id, class_id, stream_id)
+    references public.school_streams(school_id, class_id, id) on delete restrict,
+  add constraint students_class_stream_pair_check
+    check (stream_id is null or class_id is not null);
+
+create index students_school_class_stream_idx
+  on public.students(school_id, class_id, stream_id)
+  where is_deleted = false;
+
+alter table public.school_classes enable row level security;
+alter table public.school_streams enable row level security;
+
+create policy "active staff can read school classes"
+on public.school_classes for select to authenticated
+using (private.is_active_staff(school_id, null));
+
+create policy "admins can create school classes"
+on public.school_classes for insert to authenticated
+with check (private.is_active_staff(school_id, array['ADMIN']));
+
+create policy "admins can update school classes"
+on public.school_classes for update to authenticated
+using (private.is_active_staff(school_id, array['ADMIN']))
+with check (private.is_active_staff(school_id, array['ADMIN']));
+
+create policy "active staff can read school streams"
+on public.school_streams for select to authenticated
+using (private.is_active_staff(school_id, null));
+
+create policy "admins can create school streams"
+on public.school_streams for insert to authenticated
+with check (private.is_active_staff(school_id, array['ADMIN']));
+
+create policy "admins can update school streams"
+on public.school_streams for update to authenticated
+using (private.is_active_staff(school_id, array['ADMIN']))
+with check (private.is_active_staff(school_id, array['ADMIN']));
+
+revoke all on public.school_classes, public.school_streams from anon, public;
+grant select, insert, update on public.school_classes, public.school_streams to authenticated;
+
+comment on table public.school_classes is
+  'School-scoped normalized class catalogue. IDs are permanent UUIDs.';
+comment on table public.school_streams is
+  'School-scoped streams belonging to exactly one class. Stream names are constrained by academic level.';
+comment on column public.students.class_id is
+  'Normalized permanent reference to school_classes.id; legacy text class fields remain during migration.';
+comment on column public.students.stream_id is
+  'Normalized permanent reference to school_streams.id; must belong to the referenced class.';
+), ''))) = lower(ss.name)
   and st.stream_id is null;
 
 alter table public.students
