@@ -862,9 +862,9 @@ class MainViewModel(
             onComplete(false, "Access Denied: Admin or Head Teacher role required.")
             return
         }
-        val submittedStudent = student.copy(
-            registrationStatus = if (role == UserRole.ADMINISTRATOR) "APPROVED" else "PENDING"
-        )
+        // Student-registration approval was removed from V1. Admin and Head Teacher
+        // registrations follow the same active-record workflow.
+        val submittedStudent = student.copy(registrationStatus = "APPROVED")
         viewModelScope.launch {
             try {
                 val result = repository.addStudent(submittedStudent)
@@ -1690,7 +1690,7 @@ class MainViewModel(
             val syncMgr = repository.syncManagerInstance
 
             if (db != null && syncMgr != null) {
-                val result = QrUnifiedVerifier.verifyAndProcessScan(
+                var result = QrUnifiedVerifier.verifyAndProcessScan(
                     rawQrCode = rawCode,
                     department = _selectedDepartment.value,
                     currentUser = user,
@@ -1702,6 +1702,35 @@ class MainViewModel(
                     attendanceSubject = _selectedAttendanceSubject.value,
                     attendanceSessionName = _selectedAttendanceSession.value
                 )
+
+                // A scanner may stay signed in while Admin enrolls/rotates an issuer key.
+                // Refresh the authenticated school trust snapshot once for an unknown kid,
+                // then retry verification. Never accept a key from the QR itself.
+                val parsedCredential = QrCodeUtils.parseQrCode(rawCode)
+                if (
+                    result is DepartmentVerificationResult.InvalidCredential &&
+                    parsedCredential is QrParseResult.ValidV2Card &&
+                    !TrustedIssuerRegistry.isTrusted(parsedCredential.kid) &&
+                    context != null
+                ) {
+                    runCatching {
+                        IssuerEnrollmentCoordinator(context.applicationContext)
+                            .syncTrustedIssuerKeys(BuildConfig.SCHOLINK_SCHOOL_ID)
+                    }.onSuccess {
+                        result = QrUnifiedVerifier.verifyAndProcessScan(
+                            rawQrCode = rawCode,
+                            department = _selectedDepartment.value,
+                            currentUser = user,
+                            database = db,
+                            syncManager = syncMgr,
+                            gateDirection = _gateDirection.value,
+                            mealType = _activeMealType.value,
+                            examCode = "UNEB-UCE-2026",
+                            attendanceSubject = _selectedAttendanceSubject.value,
+                            attendanceSessionName = _selectedAttendanceSession.value
+                        )
+                    }
+                }
                 _departmentScanResult.value = result
 
                 // Also update legacy state flows for backward compatibility with existing screens
@@ -1808,8 +1837,8 @@ class MainViewModel(
                     is DepartmentVerificationResult.InvalidCredential -> {
                         _scanError.value = result.errorReason
                         if (_selectedDepartment.value == ScanDepartment.MEALS) {
-                            _mealScanOutcome.value = MealVerificationResult.StudentNotFound(
-                                rawCode = result.rawCode
+                            _mealScanOutcome.value = MealVerificationResult.VerificationProblem(
+                                message = result.errorReason
                             )
                         }
                         context?.let { FeedbackHelper.playInvalidSoundAndHaptic(it) }

@@ -878,6 +878,36 @@ private fun MealOutcomeDialog(
             )
         }
 
+        is MealVerificationResult.VerificationProblem -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.Error,
+                        contentDescription = "ID verification problem",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(48.dp)
+                    )
+                },
+                title = {
+                    Text(
+                        text = "ID Could Not Be Verified",
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                },
+                text = { Text(outcome.message) },
+                confirmButton = {
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text("Dismiss")
+                    }
+                }
+            )
+        }
+
         is MealVerificationResult.StudentNotFound -> {
             AlertDialog(
                 onDismissRequest = onDismiss,
