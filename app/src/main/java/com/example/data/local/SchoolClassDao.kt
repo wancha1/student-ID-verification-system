@@ -11,6 +11,9 @@ interface SchoolClassDao {
     @Query("SELECT * FROM school_classes_local WHERE schoolId = :schoolId AND isActive = 1 ORDER BY name")
     fun observeClasses(schoolId: String): Flow<List<SchoolClassEntity>>
 
+    @Query("SELECT * FROM school_streams_local WHERE schoolId = :schoolId AND isActive = 1 ORDER BY classId, name")
+    fun observeAllStreams(schoolId: String): Flow<List<SchoolStreamEntity>>
+
     @Query("SELECT * FROM school_streams_local WHERE schoolId = :schoolId AND classId = :classId AND isActive = 1 ORDER BY name")
     fun observeStreams(schoolId: String, classId: String): Flow<List<SchoolStreamEntity>>
 
