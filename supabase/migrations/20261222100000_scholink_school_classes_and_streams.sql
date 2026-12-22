@@ -122,7 +122,7 @@ alter table public.students
     foreign key (school_id, class_id, stream_id)
     references public.school_streams(school_id, class_id, id) on delete restrict,
   add constraint students_class_stream_pair_check
-    check ((class_id is null and stream_id is null) or (class_id is not null and stream_id is not null));
+    check (stream_id is null or class_id is not null);
 
 create index students_school_class_stream_idx
   on public.students(school_id, class_id, stream_id)
