@@ -18,6 +18,8 @@ import com.example.model.ExeatPass
 import com.example.model.FeeStatus
 import com.example.model.GateVerificationDecision
 import com.example.model.GuardianNotification
+import com.example.model.StaffNotification
+import com.example.model.StaffNotificationSeverity
 import com.example.model.NotificationType
 import com.example.model.ScanDepartment
 import com.example.model.GateDirection
@@ -152,6 +154,48 @@ class MainViewModel(
     // Guardian SMS / Notification dispatch history
     val guardianNotifications: StateFlow<List<GuardianNotification>> = repository.guardianNotificationsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Staff notifications are persisted locally and queried only for the authenticated role.
+    val staffNotifications: StateFlow<List<StaffNotification>> = currentUser
+        .flatMapLatest { user ->
+            if (user == null) flowOf(emptyList()) else repository.observeStaffNotifications(user.role)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun publishStaffNotification(
+        category: String,
+        title: String,
+        message: String,
+        severity: StaffNotificationSeverity,
+        recipientRoles: Set<UserRole>
+    ) {
+        if (recipientRoles.isEmpty()) return
+        val eventId = UUID.randomUUID().toString()
+        viewModelScope.launch {
+            recipientRoles.forEach { role ->
+                val notification = StaffNotification(
+                    id = "$eventId-${role.name}",
+                    eventId = eventId,
+                    recipientRole = role,
+                    category = category,
+                    title = title,
+                    message = message,
+                    severity = severity
+                )
+                repository.saveStaffNotification(notification)
+            }
+        }
+    }
+
+    fun markStaffNotificationRead(notificationId: String) {
+        val role = _currentUser.value?.role ?: return
+        viewModelScope.launch { repository.markStaffNotificationRead(notificationId, role) }
+    }
+
+    fun markAllStaffNotificationsRead() {
+        val role = _currentUser.value?.role ?: return
+        viewModelScope.launch { repository.markAllStaffNotificationsRead(role) }
+    }
 
     // Student Exeat and Gate passes
     val exeatPasses: StateFlow<List<ExeatPass>> = repository.exeatPassesFlow
@@ -487,6 +531,31 @@ class MainViewModel(
             }
             _activeScanResult.value = scanResult
 
+            when (scanResult) {
+                is StudentScanResult.InvalidQr -> publishStaffNotification(
+                    category = "SCANNER_SECURITY",
+                    title = "Student ID could not be verified",
+                    message = "A QR code failed verification at the gate. Do not allow movement based on this scan; follow the school's verification procedure.",
+                    severity = StaffNotificationSeverity.CRITICAL,
+                    recipientRoles = setOf(UserRole.GATE_STAFF, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                )
+                is StudentScanResult.StudentNotFound -> publishStaffNotification(
+                    category = "SCANNER_ROSTER",
+                    title = "Student card not found on this terminal",
+                    message = "A scanned card did not match the local student and card records. Refresh the roster and verify the card with Administration.",
+                    severity = StaffNotificationSeverity.WARNING,
+                    recipientRoles = setOf(UserRole.GATE_STAFF, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                )
+                is StudentScanResult.CardInactive -> publishStaffNotification(
+                    category = "SCANNER_SECURITY",
+                    title = "Inactive student card presented",
+                    message = "An inactive or replaced student card was presented at the gate. Review the card record before taking further action.",
+                    severity = StaffNotificationSeverity.WARNING,
+                    recipientRoles = setOf(UserRole.GATE_STAFF, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                )
+                is StudentScanResult.Success -> Unit
+            }
+
             val guard = _currentUser.value?.name ?: "Security Guard"
 
             when (scanResult) {
@@ -706,8 +775,25 @@ class MainViewModel(
             if (result.isSuccess) {
                 val summary = result.getOrThrow()
                 _userFeedbackMessage.value = "Synced with central server! ${summary.logsUploaded} logs uploaded, ${summary.studentsUpdated} records updated."
+                if (summary.logsUploaded > 0 || summary.studentsUpdated > 0) {
+                    publishStaffNotification(
+                        category = "SYNC",
+                        title = "School data synchronized",
+                        message = "${summary.logsUploaded} event(s) uploaded and ${summary.studentsUpdated} student record(s) updated.",
+                        severity = StaffNotificationSeverity.INFO,
+                        recipientRoles = setOfNotNull(_currentUser.value?.role, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                    )
+                }
             } else {
-                _userFeedbackMessage.value = "Sync failed: ${result.exceptionOrNull()?.message ?: "Check connection"}"
+                val detail = result.exceptionOrNull()?.localizedMessage ?: "Check the internet connection and try again."
+                _userFeedbackMessage.value = "Sync failed: $detail"
+                publishStaffNotification(
+                    category = "SYNC",
+                    title = "Synchronization needs attention",
+                    message = "This terminal could not synchronize with the school server. Pending records remain saved on this device. $detail",
+                    severity = StaffNotificationSeverity.WARNING,
+                    recipientRoles = setOfNotNull(_currentUser.value?.role, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                )
             }
         }
     }
