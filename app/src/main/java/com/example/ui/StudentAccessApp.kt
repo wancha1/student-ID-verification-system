@@ -900,6 +900,9 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         onAddStudent = { newStudent ->
                                             viewModel.registerNewStudent(newStudent)
                                         },
+                                        onBulkAddStudents = { students ->
+                                            viewModel.registerStudentsBulk(students)
+                                        },
                                         onDecideStudentRegistration = { studentId, decision, reason ->
                                             viewModel.decideStudentRegistration(studentId, decision, reason)
                                         },
