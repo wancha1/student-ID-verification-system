@@ -145,15 +145,15 @@ const issuerKeyUrl = "/rest/v1/trusted_issuers?school_id=eq." + encodeURICompone
 let cleanupAttempted = false;
 async function revokeTemporaryIssuerKey() {
   if (cleanupAttempted) return;
-  cleanupAttempted = true;
   const result = await request(issuerKeyUrl, admin.token, "PATCH", { is_revoked: true });
   if (!result.response.ok) {
     throw new Error("Staging issuer key cleanup failed (" + result.response.status + "): " + String(result.text).slice(0, 300));
   }
-  if (Array.isArray(result.data) && result.data.length > 0 &&
-      (result.data.length !== 1 || result.data[0].is_revoked !== true)) {
-    throw new Error("Staging issuer key cleanup did not confirm revocation.");
+  if (!Array.isArray(result.data) || result.data.length !== 1 ||
+      result.data[0].key_id !== keyId || result.data[0].is_revoked !== true) {
+    throw new Error("Staging issuer key cleanup did not confirm exactly one revoked key.");
   }
+  cleanupAttempted = true;
 }
 
 try {
