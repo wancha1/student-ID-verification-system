@@ -507,7 +507,8 @@ class RoleFeaturesAndBackendSyncTest {
 
         viewModel.verifyAndServeMeal("LTC-2026-8101", context)
         waitUntil { viewModel.mealScanOutcome.value != null }
-        assertTrue(viewModel.mealScanOutcome.value is MealVerificationResult.StudentNotFound)
+        assertTrue("Malformed QR must show a verification problem, not a missing-student result",
+            viewModel.mealScanOutcome.value is MealVerificationResult.VerificationProblem)
         assertTrue("No unapproved meal serving may be persisted",
             database.mealRecordDao().observeAll().first().isEmpty())
     }
