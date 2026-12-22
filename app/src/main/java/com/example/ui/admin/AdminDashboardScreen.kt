@@ -144,9 +144,9 @@ fun AdminDashboardScreen(
         if (uri != null) {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
-                    writer.write("student_number,first_name,last_name,gender,class,stream\\n")
-                    writer.write("LTC-2026-0001,John,Okello,Male,S1,A\\n")
-                    writer.write("LTC-2026-0002,Mary,Auma,Female,S5,Arts\\n")
+                    writer.write("student_number,first_name,last_name,gender,class,stream\n")
+                    writer.write("LTC-2026-0001,John,Okello,Male,S1,A\n")
+                    writer.write("LTC-2026-0002,Mary,Auma,Female,S5,Arts\n")
                 } ?: error("Could not create the template file.")
             }.onFailure { importError = it.localizedMessage ?: "Could not create the template file." }
         }
