@@ -140,6 +140,17 @@ fun AdminDashboardScreen(
     var importPreview by remember { mutableStateOf<StudentCsvImportPreview?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val templateSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
+                    writer.write("student_number,first_name,last_name,gender,class,stream\\n")
+                    writer.write("LTC-2026-0001,John,Okello,Male,S1,A\\n")
+                    writer.write("LTC-2026-0002,Mary,Auma,Female,S5,Arts\\n")
+                } ?: error("Could not create the template file.")
+            }.onFailure { importError = it.localizedMessage ?: "Could not create the template file." }
+        }
+    }
     val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val result = runCatching {
@@ -712,6 +723,10 @@ fun AdminDashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.End
             ) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { templateSaver.launch("scholink_student_import_template.csv") },
+                    modifier = Modifier.testTag("button_download_student_csv_template")
+                ) { Text("Download CSV Template") }
                 androidx.compose.material3.OutlinedButton(
                     onClick = { csvPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) },
                     modifier = Modifier.testTag("button_bulk_import_students")
