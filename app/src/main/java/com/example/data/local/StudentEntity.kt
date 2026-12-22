@@ -34,8 +34,6 @@ data class StudentEntity(
     @ColumnInfo(defaultValue = "APPROVED")
     val accessStatus: String,
     val gradeClass: String,
-    val classId: String? = null,
-    val streamId: String? = null,
     val isDayScholar: Boolean,
     val dayScholarType: String,
     val transportRoute: String,
@@ -54,7 +52,9 @@ data class StudentEntity(
     val updatedAt: Long,
     val isDeleted: Boolean = false,
     @ColumnInfo(defaultValue = "APPROVED")
-    val registrationStatus: String = "APPROVED"
+    val registrationStatus: String = "APPROVED",
+    val classId: String? = null,
+    val streamId: String? = null
 ) {
     fun toDomain(): Student {
         val parsedFeeStatus = try {
