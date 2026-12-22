@@ -320,6 +320,28 @@ class SupabaseCloudBackend(
             throw SecurityException("Only an Admin or Head Teacher can submit or edit student records.")
         }
 
+        if (role == "ADMIN") {
+            // Admin CSV imports and normal edits are sent as bounded bulk upserts.
+            // Head Teacher submissions keep their per-student approval RPC below.
+            val studentRows = students.map { student ->
+                StudentRow.from(student, schoolId, uploadPhotoIfLocal(student))
+            }
+            val privateRows = students.map { student ->
+                StudentPrivateRow(
+                    schoolId = schoolId,
+                    studentId = student.id,
+                    guardianName = student.guardianName.takeIf { it.isNotBlank() },
+                    guardianPhone = student.guardianPhone.takeIf { it.isNotBlank() },
+                    emergencyContact = student.emergencyContact.takeIf { it.isNotBlank() },
+                    notes = student.notes.takeIf { it.isNotBlank() },
+                    updatedAtMs = student.updatedAt
+                )
+            }
+            client.from("students").upsert(studentRows) { onConflict = "school_id,id" }
+            client.from("student_private").upsert(privateRows) { onConflict = "school_id,student_id" }
+            return@runCatching
+        }
+
         for (student in students) {
             val privateRow = StudentPrivateRow(
                 schoolId = schoolId,
