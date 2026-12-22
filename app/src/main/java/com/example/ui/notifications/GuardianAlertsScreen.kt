@@ -171,7 +171,7 @@ fun GuardianAlertsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "WhatsApp handoff: review the prepared message in WhatsApp and tap Send. LTC cannot confirm delivery from this screen.",
+                    text = "Messages are saved here first. WhatsApp opens with a prepared message; you must tap Send. This app cannot confirm delivery, so alerts stay marked Not sent / unconfirmed.",
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold
@@ -310,7 +310,7 @@ fun GuardianAlertsScreen(
                                     )
                                 }
                                 Text(
-                                    text = if (notif.isDelivered) "DELIVERY CONFIRMED" else "NOT CONFIRMED",
+                                    text = if (notif.isDelivered) "DELIVERY CONFIRMED" else "NOT SENT / UNCONFIRMED",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 9.5.sp,
                                     color = if (notif.isDelivered) ApprovedGreen else MaterialTheme.colorScheme.error
@@ -333,7 +333,7 @@ fun GuardianAlertsScreen(
                         text = if (notif.isDelivered) {
                             "Delivery confirmed for ${notif.guardianName}."
                         } else {
-                            "This record does not confirm that a message was sent or delivered. Check WhatsApp directly."
+                            "Saved in this app. The message has not been sent or delivery has not been confirmed. Open WhatsApp and check its status."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
