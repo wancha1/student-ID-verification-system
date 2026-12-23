@@ -118,6 +118,8 @@ fun StudentAccessApp(
     val scanLogs by viewModel.scanLogs.collectAsStateWithLifecycle()
     val syncInfo by viewModel.syncInfo.collectAsStateWithLifecycle()
     val mealEligibility by viewModel.mealEligibility.collectAsStateWithLifecycle()
+    val schoolClasses by viewModel.schoolClasses.collectAsStateWithLifecycle()
+    val schoolStreams by viewModel.schoolStreams.collectAsStateWithLifecycle()
     val guardianNotifications by viewModel.guardianNotifications.collectAsStateWithLifecycle()
     val staffNotifications by viewModel.staffNotifications.collectAsStateWithLifecycle()
     val exeatPasses by viewModel.exeatPasses.collectAsStateWithLifecycle()
@@ -934,10 +936,15 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         onAddStudent = { newStudent ->
                                             viewModel.registerNewStudent(newStudent)
                                         },
+                                        onBulkAddStudents = { students ->
+                                            viewModel.registerStudentsBulk(students)
+                                        },
                                         onDecideStudentRegistration = { studentId, decision, reason ->
                                             viewModel.decideStudentRegistration(studentId, decision, reason)
                                         },
                                         mealEligibility = mealEligibility,
+                                        schoolClasses = schoolClasses,
+                                        schoolStreams = schoolStreams,
                                         onRefreshMealEligibility = { viewModel.refreshMealEligibility() },
                                         onSetMealEligibility = { studentIds, mealType, eligible ->
                                             viewModel.setMealEligibility(studentIds, mealType, eligible)

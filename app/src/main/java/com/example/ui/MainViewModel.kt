@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.StudentRepository
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.MealResolutionAuditEntity
+import com.example.data.local.SchoolClassEntity
+import com.example.data.local.SchoolStreamEntity
 import com.example.data.auth.SupabaseClientFactory
 import com.example.data.auth.SupabaseStaffAuthenticator
 import com.example.model.AuthUser
@@ -141,6 +143,17 @@ class MainViewModel(
     // Students list from repository
     val allStudents: StateFlow<List<Student>> = repository.studentsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Server-issued school catalogue IDs are cached in Room for offline registration.
+    val schoolClasses: StateFlow<List<SchoolClassEntity>> = (
+        repository.database?.schoolClassDao()?.observeClasses(BuildConfig.SCHOLINK_SCHOOL_ID)
+            ?: flowOf(emptyList())
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val schoolStreams: StateFlow<List<SchoolStreamEntity>> = (
+        repository.database?.schoolClassDao()?.observeAllStreams(BuildConfig.SCHOLINK_SCHOOL_ID)
+            ?: flowOf(emptyList())
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Issued physical ID cards from Room repository (used for Batch CR80 Print Studio)
     val allCards: StateFlow<List<Card>> = (
@@ -1032,6 +1045,46 @@ class MainViewModel(
                 val msg = "Student registration failed safely: ${error.localizedMessage ?: error.javaClass.simpleName}. No success was reported."
                 _userFeedbackMessage.value = msg
                 onComplete(false, msg)
+            }
+        }
+    }
+
+    /** Admin-only atomic bulk registration. Card issuance remains a separate explicit action. */
+    fun registerStudentsBulk(students: List<Student>, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
+        if (_currentUser.value?.role != UserRole.ADMINISTRATOR) {
+            onComplete(false, "Only an Administrator can bulk-register students.")
+            return
+        }
+        if (students.isEmpty()) {
+            onComplete(false, "The import contains no valid student records.")
+            return
+        }
+        val numbers = students.map { it.studentNumber.trim().uppercase() }
+        if (numbers.any { it.isBlank() } || numbers.size != numbers.toSet().size) {
+            onComplete(false, "The import contains missing or duplicate admission numbers. Correct the file and preview it again.")
+            return
+        }
+        if (students.any { it.classId.isNullOrBlank() || it.streamId.isNullOrBlank() }) {
+            onComplete(false, "Every imported student must have a valid class and stream selection.")
+            return
+        }
+        viewModelScope.launch {
+            val saved = repository.addStudents(students.map { it.copy(registrationStatus = "APPROVED") })
+            if (saved.isFailure) {
+                val message = saved.exceptionOrNull()?.localizedMessage ?: "The student batch could not be saved."
+                _userFeedbackMessage.value = "No students were imported: $message"
+                onComplete(false, message)
+                return@launch
+            }
+            val sync = try { repository.syncWithCloud() } catch (error: Exception) { Result.failure(error) }
+            if (sync.isSuccess) {
+                val message = "${students.size} students were registered and synchronized. ID cards were not issued; issue cards separately after reviewing the roster."
+                _userFeedbackMessage.value = message
+                onComplete(true, message)
+            } else {
+                val message = "${students.size} students were saved on this device. Cloud synchronization is pending; sync again before using another terminal."
+                _userFeedbackMessage.value = message
+                onComplete(true, message)
             }
         }
     }
