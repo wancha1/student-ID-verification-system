@@ -111,18 +111,6 @@ BEGIN
     RAISE EXCEPTION 'Head Teacher directly inserted a student row';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-  BEGIN
-    PERFORM public.scholink_submit_head_teacher_registration(
-      'ltc_school_01',
-      jsonb_build_object(
-        'school_id','ltc_school_01','id','reg-admin-owned','student_number','SYN-ADMIN-OWNED',
-        'name','Synthetic Admin-Owned','grade_class','S1-A',
-        'class_id',(SELECT id FROM public.school_classes WHERE school_id='ltc_school_01' AND name='S1'),
-        'stream_id',(SELECT id FROM public.school_streams WHERE school_id='ltc_school_01' AND class_id=(SELECT id FROM public.school_classes WHERE school_id='ltc_school_01' AND name='S1') AND name='A')
-      ),
-      jsonb_build_object('guardian_name','Not Allowed')
-    );
-  END;
 END
 $head_teacher_write_boundary$;
 
@@ -170,6 +158,40 @@ BEGIN
   END IF;
 END
 $admin_registration$;
+
+-- Head Teacher cannot overwrite a student created by Admin.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+DO $ownership_boundary$
+DECLARE
+  v_class_id uuid;
+  v_stream_id uuid;
+BEGIN
+  SELECT class_id, stream_id INTO v_class_id, v_stream_id
+  FROM public.students WHERE school_id='ltc_school_01' AND id='reg-direct-admin';
+  BEGIN
+    PERFORM public.scholink_submit_head_teacher_registration(
+      'ltc_school_01',
+      jsonb_build_object(
+        'school_id','ltc_school_01','id','reg-direct-admin','student_number','SYN-DIRECT-ADMIN',
+        'name','Tampered by Head Teacher','grade_class','S1-A',
+        'class_id',v_class_id,'stream_id',v_stream_id
+      ),
+      jsonb_build_object('guardian_name','Tampered Guardian')
+    );
+    RAISE EXCEPTION 'Head Teacher updated an Admin-owned student';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM='Head Teacher updated an Admin-owned student' THEN RAISE; END IF;
+  END;
+  IF (SELECT name FROM public.students WHERE school_id='ltc_school_01' AND id='reg-direct-admin') <> 'Synthetic Admin Student' THEN
+    RAISE EXCEPTION 'Admin-owned student was changed by Head Teacher';
+  END IF;
+END
+$ownership_boundary$;
+
+-- Return to Admin for operational writes on the synthetic approved student.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+SELECT set_config('test.staff_role','ADMIN',false);
 
 -- Approved V1 registrations pass the database card, gate and meal guards.
 INSERT INTO public.cards(school_id,id,student_id,status)
