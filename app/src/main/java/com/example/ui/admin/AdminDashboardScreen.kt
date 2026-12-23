@@ -61,6 +61,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.MealEligibilityEntity
+import com.example.data.local.SchoolClassEntity
+import com.example.data.local.SchoolStreamEntity
 import com.example.model.AuthUser
 import com.example.model.FeeStatus
 import com.example.model.ScanLog
@@ -103,6 +105,8 @@ fun AdminDashboardScreen(
     onSetMealEligibility: (studentIds: List<String>, mealType: String, eligible: Boolean) -> Unit = { _, _, _ -> },
     syncInfo: SyncInfo? = null,
     onTriggerSync: () -> Unit = {},
+    schoolClasses: List<SchoolClassEntity> = emptyList(),
+    schoolStreams: List<SchoolStreamEntity> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val totalStudents = allStudents.size
@@ -703,7 +707,9 @@ fun AdminDashboardScreen(
             onSave = { newStudent ->
                 onAddStudent(newStudent)
                 showAddStudentDialog = false
-            }
+            },
+            classes = schoolClasses,
+            streams = schoolStreams
         )
     }
 }
