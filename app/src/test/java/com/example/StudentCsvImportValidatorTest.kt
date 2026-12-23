@@ -48,7 +48,7 @@ class StudentCsvImportValidatorTest {
 
     @Test
     fun validatesOneThousandStudentRowsAndResolvesEveryPermanentClassAndStreamId() {
-        val rows = (1..1_000).joinToString("\\n") { index ->
+        val rows = (1..1_000).joinToString("\n") { index ->
             val (className, streamName) = when (index % 6) {
                 0 -> "S1" to "A"
                 1 -> "S2" to "B"
@@ -77,7 +77,7 @@ class StudentCsvImportValidatorTest {
                 SchoolStreamEntity("stream-${schoolClass.name.lowercase()}-$index", "school-1", schoolClass.id, name)
             }
         }
-        val csv = "student_number,first_name,last_name,gender,class,stream\\n$rows"
+        val csv = "student_number,first_name,last_name,gender,class,stream\n$rows"
 
         val preview = StudentCsvImportValidator.preview(csv, allClasses, allStreams, emptySet())
 
