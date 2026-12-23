@@ -21,7 +21,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MealEligibilityEntity::class,
         MealResolutionAuditEntity::class,
         GuardianNotificationEntity::class,
-        StaffNotificationEntity::class
+        StaffNotificationEntity::class,
+        SchoolClassEntity::class,
+        SchoolStreamEntity::class
     ],
     version = 17,
     exportSchema = false
@@ -41,6 +43,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun mealResolutionAuditDao(): MealResolutionAuditDao
     abstract fun guardianNotificationDao(): GuardianNotificationDao
     abstract fun staffNotificationDao(): StaffNotificationDao
+    abstract fun schoolClassDao(): SchoolClassDao
 
     companion object {
         @Volatile
@@ -276,7 +279,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
 
-        /** Persists guardian alert history and role-scoped staff notifications without discarding v16 data. */
+        /** Combines notifications and normalized class/stream references in one non-destructive v16→v17 migration. */
         val MIGRATION_16_17 = object : Migration(16, 17) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
@@ -303,6 +306,35 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_staff_notifications_recipientRole_createdAt` ON `staff_notifications` (`recipientRole`, `createdAt`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_staff_notifications_recipientRole_isRead` ON `staff_notifications` (`recipientRole`, `isRead`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_staff_notifications_eventId` ON `staff_notifications` (`eventId`)")
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `school_classes_local` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `schoolId` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `academicLevel` TEXT NOT NULL,
+                        `isActive` INTEGER NOT NULL DEFAULT 1,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_school_classes_local_schoolId_name` ON `school_classes_local` (`schoolId`, `name`)")
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `school_streams_local` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `schoolId` TEXT NOT NULL,
+                        `classId` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `isActive` INTEGER NOT NULL DEFAULT 1,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_school_streams_local_schoolId_classId_name` ON `school_streams_local` (`schoolId`, `classId`, `name`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_school_streams_local_classId_isActive` ON `school_streams_local` (`classId`, `isActive`)")
+
+                db.execSQL("ALTER TABLE `students` ADD COLUMN `classId` TEXT")
+                db.execSQL("ALTER TABLE `students` ADD COLUMN `streamId` TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_students_classId_streamId` ON `students` (`classId`, `streamId`)")
             }
         }
 

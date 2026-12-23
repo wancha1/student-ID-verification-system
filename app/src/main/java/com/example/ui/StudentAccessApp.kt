@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,12 +63,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -118,6 +123,8 @@ fun StudentAccessApp(
     val scanLogs by viewModel.scanLogs.collectAsStateWithLifecycle()
     val syncInfo by viewModel.syncInfo.collectAsStateWithLifecycle()
     val mealEligibility by viewModel.mealEligibility.collectAsStateWithLifecycle()
+    val schoolClasses by viewModel.schoolClasses.collectAsStateWithLifecycle()
+    val schoolStreams by viewModel.schoolStreams.collectAsStateWithLifecycle()
     val guardianNotifications by viewModel.guardianNotifications.collectAsStateWithLifecycle()
     val staffNotifications by viewModel.staffNotifications.collectAsStateWithLifecycle()
     val exeatPasses by viewModel.exeatPasses.collectAsStateWithLifecycle()
@@ -306,7 +313,6 @@ fun StudentAccessApp(
             BackHandler(enabled = isMealScannerOpen) { viewModel.closeMealScanner() }
 
             Scaffold(
-                snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
                     if (!isSubScreenOpen) {
                         TopAppBar(
@@ -858,6 +864,8 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         scanLogs = scanLogs,
                                         syncInfo = syncInfo,
                                         onTriggerSync = { viewModel.triggerCloudSync() },
+                                        schoolClasses = schoolClasses,
+                                        schoolStreams = schoolStreams,
                                         searchQuery = searchQuery,
                                         feeFilter = feeFilter,
                                         onSearchChange = { viewModel.setSearchQuery(it) },
@@ -866,7 +874,9 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                             viewModel.selectStudentForDetail(studentId)
                                         },
                                         onQuickToggleFeeStatus = { _, _ -> },
-                                        onAddStudent = { }
+                                        onAddStudent = { newStudent ->
+                                            viewModel.registerNewStudent(newStudent)
+                                        }
                                     )
                                 } else {
                                     HeadTeacherDashboardScreen(
@@ -920,6 +930,8 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         scanLogs = scanLogs,
                                         syncInfo = syncInfo,
                                         onTriggerSync = { viewModel.triggerCloudSync() },
+                                        schoolClasses = schoolClasses,
+                                        schoolStreams = schoolStreams,
                                         searchQuery = searchQuery,
                                         feeFilter = feeFilter,
                                         onSearchChange = { viewModel.setSearchQuery(it) },
@@ -934,8 +946,8 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         onAddStudent = { newStudent ->
                                             viewModel.registerNewStudent(newStudent)
                                         },
-                                        onDecideStudentRegistration = { studentId, decision, reason ->
-                                            viewModel.decideStudentRegistration(studentId, decision, reason)
+                                        onBulkAddStudents = { students ->
+                                            viewModel.registerStudentsBulk(students)
                                         },
                                         mealEligibility = mealEligibility,
                                         onRefreshMealEligibility = { viewModel.refreshMealEligibility() },
@@ -1010,6 +1022,31 @@ if (user.role == UserRole.ADMINISTRATOR) {
                             }
                         )
                     }
+
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .zIndex(10f)
+                            .pointerInput(snackbarHostState) {
+                                var horizontalTravel = 0f
+                                detectHorizontalDragGestures(
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        horizontalTravel += dragAmount
+                                        change.consume()
+                                    },
+                                    onDragEnd = {
+                                        if (abs(horizontalTravel) >= 72f) {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                        }
+                                        horizontalTravel = 0f
+                                    },
+                                    onDragCancel = { horizontalTravel = 0f }
+                                )
+                            }
+                    )
 
                     if (showSignOutConfirm) {
                         AlertDialog(

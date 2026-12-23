@@ -96,13 +96,13 @@ Also check the package identity and version:
 aapt dump badging .\app-release.apk
 ```
 
-Confirm the APK package is `com.aistudio.studentaccess.xpkz`, record the signing certificate SHA-256 fingerprint, and compare it with the owner's recorded fingerprint.
+Confirm the APK package is `com.scholink.app`, record the signing certificate SHA-256 fingerprint, and compare it with the owner's recorded fingerprint.
 
 ## 7. Update compatibility warning
 
 Android only accepts an in-place app update when the new APK is signed with the same signing identity as the installed APK (or a valid signing-key rotation lineage). Earlier debug or CI-only APKs may have a different certificate. If so, the first production install will require uninstalling the old test build; that removes its local app data unless it has been backed up/exported. Test this before school rollout.
 
-Do not change the Android `applicationId` after the first production release. Changing it creates a different Android app identity and prevents ordinary in-place updates.
+The production Android `applicationId` is `com.scholink.app`. It was selected before the first production release. The earlier test identity `com.aistudio.studentaccess.xpkz` is a different Android app: installing this package does not inherit its Room database or preferences. Back up any test data needed before removing the old test APK. Do not change `applicationId` after the first production release.
 
 ## 8. Release controls
 

@@ -8,6 +8,8 @@ import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
+import com.example.data.local.SchoolClassEntity
+import com.example.data.local.SchoolStreamEntity
 import com.example.model.FeeStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -62,6 +64,8 @@ data class MealRecordSyncOutcome(
 )
 
 interface RemoteCloudDataSource {
+    suspend fun fetchSchoolClasses(): Result<List<SchoolClassEntity>> = Result.success(emptyList())
+    suspend fun fetchSchoolStreams(): Result<List<SchoolStreamEntity>> = Result.success(emptyList())
     suspend fun fetchStudentsUpdatedSince(timestamp: Long): Result<List<StudentEntity>>
     suspend fun fetchCardsUpdatedSince(timestamp: Long): Result<List<CardEntity>>
     suspend fun fetchGateLogsUpdatedSince(timestamp: Long): Result<List<ScanLogEntity>> = Result.success(emptyList())
@@ -70,7 +74,6 @@ interface RemoteCloudDataSource {
     suspend fun fetchAllRemoteAttendanceRecords(): Result<List<AttendanceRecordEntity>>
     suspend fun fetchAllRemoteExamExceptions(): Result<List<ExamExceptionEntity>>
     suspend fun pushStudentChanges(students: List<StudentEntity>): Result<Unit>
-    suspend fun decideStudentRegistration(studentId: String, decision: String, reason: String?): Result<String>
     suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit>
     suspend fun pushGateLogs(logs: List<ScanLogEntity>): Result<Unit>
     suspend fun pushMealRecords(meals: List<MealRecordEntity>): Result<List<MealRecordSyncOutcome>>
@@ -160,21 +163,6 @@ class InMemoryCloudBackend : RemoteCloudDataSource {
             }
         }
         Result.success(Unit)
-    }
-
-    override suspend fun decideStudentRegistration(studentId: String, decision: String, reason: String?): Result<String> = mutex.withLock {
-        if (decision !in setOf("APPROVE", "REJECT")) return@withLock Result.failure(IllegalArgumentException("Unknown registration decision."))
-        if (decision == "REJECT" && reason.orEmpty().trim().length < 10) {
-            return@withLock Result.failure(IllegalArgumentException("A rejection reason of at least 10 characters is required."))
-        }
-        val student = remoteStudentsMap[studentId]
-            ?: return@withLock Result.failure(NoSuchElementException("Student registration not found in the remote roster."))
-        if (student.registrationStatus != "PENDING") {
-            return@withLock Result.failure(IllegalStateException("Only pending registrations can be decided."))
-        }
-        val status = if (decision == "APPROVE") "APPROVED" else "REJECTED"
-        remoteStudentsMap[studentId] = student.copy(registrationStatus = status, updatedAt = System.currentTimeMillis())
-        Result.success(status)
     }
 
     override suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit> = mutex.withLock {

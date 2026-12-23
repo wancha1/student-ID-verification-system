@@ -4,6 +4,8 @@
 set -euo pipefail
 
 serial="${ANDROID_SERIAL:-emulator-5554}"
+diagnostics_dir="app/build/diagnostics"
+mkdir -p "$diagnostics_dir"
 ready_attempts="${ANDROID_SMOKE_READY_ATTEMPTS:-36}"
 ready_interval="${ANDROID_SMOKE_READY_INTERVAL_SECONDS:-5}"
 
@@ -29,6 +31,7 @@ for attempt in $(seq 1 "$ready_attempts"); do
 done
 
 diagnose_emulator() {
+  {
   echo "ADB device inventory:"
   adb devices -l || true
   echo "ADB state:"
@@ -41,6 +44,7 @@ diagnose_emulator() {
   adb -s "$serial" shell service list || true
   echo "Recent emulator log:"
   adb -s "$serial" logcat -d -t 1000 || true
+  } | tee "$diagnostics_dir/emulator.log"
 }
 
 if [[ "$consecutive_ready" -lt 6 ]]; then

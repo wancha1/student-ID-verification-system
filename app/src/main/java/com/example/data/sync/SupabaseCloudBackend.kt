@@ -12,12 +12,15 @@ import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
+import com.example.data.local.SchoolClassEntity
+import com.example.data.local.SchoolStreamEntity
 import com.example.model.FeeStatus
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.storage.storage
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -71,6 +74,26 @@ class SupabaseCloudBackend(
     private suspend fun hasFinanceAccess(): Boolean {
         val membership = activeMembership()
         return membership.role == "ADMIN" && membership.hasFinanceAccess
+    }
+
+    override suspend fun fetchSchoolClasses(): Result<List<SchoolClassEntity>> = runCatching {
+        activeRole()
+        client.from("school_classes").select {
+            filter { eq("school_id", schoolId) }
+            order("name", Order.ASCENDING)
+        }.decodeList<SchoolClassRow>().map {
+            SchoolClassEntity(it.id, it.schoolId, it.name, it.academicLevel, it.isActive, it.updatedAtMs)
+        }
+    }
+
+    override suspend fun fetchSchoolStreams(): Result<List<SchoolStreamEntity>> = runCatching {
+        activeRole()
+        client.from("school_streams").select {
+            filter { eq("school_id", schoolId) }
+            order("name", Order.ASCENDING)
+        }.decodeList<SchoolStreamRow>().map {
+            SchoolStreamEntity(it.id, it.schoolId, it.classId, it.name, it.isActive, it.updatedAtMs)
+        }
     }
 
     override suspend fun fetchStudentsUpdatedSince(timestamp: Long): Result<List<StudentEntity>> = runCatching {
@@ -135,6 +158,8 @@ class SupabaseCloudBackend(
                 lastName = row.lastName.orEmpty(),
                 photoUrl = downloadPhotoToCache(row.photoPath, row.id),
                 accessStatus = row.accessStatus,
+                classId = row.classId,
+                streamId = row.streamId,
                 gradeClass = listOfNotNull(
                     row.className?.takeIf { it.isNotBlank() },
                     row.stream?.takeIf { it.isNotBlank() }
@@ -155,7 +180,7 @@ class SupabaseCloudBackend(
                 qrToken = row.qrToken.orEmpty(),
                 updatedAt = row.updatedAtMs,
                 isDeleted = row.isDeleted,
-                registrationStatus = row.registrationStatus
+                registrationStatus = "APPROVED"
             )
         }
     }
@@ -297,6 +322,30 @@ class SupabaseCloudBackend(
             throw SecurityException("Only an Admin or Head Teacher can submit or edit student records.")
         }
 
+        if (role == "ADMIN") {
+            val studentRows = students.map { student ->
+                StudentRow.from(student, schoolId, uploadPhotoIfLocal(student))
+            }
+            val privateRows = students.map { student ->
+                StudentPrivateRow(
+                    schoolId = schoolId,
+                    studentId = student.id,
+                    guardianName = student.guardianName.takeIf { it.isNotBlank() },
+                    guardianPhone = student.guardianPhone.takeIf { it.isNotBlank() },
+                    emergencyContact = student.emergencyContact.takeIf { it.isNotBlank() },
+                    notes = student.notes.takeIf { it.isNotBlank() },
+                    updatedAtMs = student.updatedAt
+                )
+            }
+            studentRows.chunked(100).forEach { batch ->
+                client.from("students").upsert(batch) { onConflict = "school_id,id" }
+            }
+            privateRows.chunked(100).forEach { batch ->
+                client.from("student_private").upsert(batch) { onConflict = "school_id,student_id" }
+            }
+            return@runCatching
+        }
+
         for (student in students) {
             val privateRow = StudentPrivateRow(
                 schoolId = schoolId,
@@ -353,31 +402,6 @@ class SupabaseCloudBackend(
                 }
             }
         }
-    }
-
-    override suspend fun decideStudentRegistration(
-        studentId: String,
-        decision: String,
-        reason: String?
-    ): Result<String> = runCatching {
-        if (activeRole() != "ADMIN") {
-            throw SecurityException("Only an Admin can approve or reject student registrations.")
-        }
-        if (decision !in setOf("APPROVE", "REJECT")) {
-            throw IllegalArgumentException("Choose APPROVE or REJECT.")
-        }
-        if (decision == "REJECT" && reason.orEmpty().trim().length < 10) {
-            throw IllegalArgumentException("A rejection reason of at least 10 characters is required.")
-        }
-        client.postgrest.rpc(
-            "scholink_decide_student_registration",
-            buildJsonObject {
-                put("p_school_id", schoolId)
-                put("p_student_id", studentId)
-                put("p_decision", decision)
-                put("p_reason", reason?.trim()?.takeIf { decision == "REJECT" }?.let(::JsonPrimitive) ?: JsonNull)
-            }
-        ).decodeAs<String>()
     }
 
     override suspend fun pushCardChanges(cards: List<CardEntity>): Result<Unit> = runCatching {
@@ -692,6 +716,30 @@ class SupabaseCloudBackend(
     )
 
     @Serializable
+    private data class SchoolClassRow(
+        val id: String,
+        @SerialName("school_id") val schoolId: String,
+        val name: String,
+        @SerialName("academic_level") val academicLevel: String,
+        @SerialName("is_active") val isActive: Boolean,
+        @SerialName("updated_at") val updatedAt: String? = null
+    ) {
+        val updatedAtMs: Long get() = updatedAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
+    }
+
+    @Serializable
+    private data class SchoolStreamRow(
+        val id: String,
+        @SerialName("school_id") val schoolId: String,
+        @SerialName("class_id") val classId: String,
+        val name: String,
+        @SerialName("is_active") val isActive: Boolean,
+        @SerialName("updated_at") val updatedAt: String? = null
+    ) {
+        val updatedAtMs: Long get() = updatedAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
+    }
+
+    @Serializable
     private data class StudentRow(
         @SerialName("school_id") val schoolId: String,
         val id: String,
@@ -703,6 +751,8 @@ class SupabaseCloudBackend(
         @SerialName("access_status") val accessStatus: String = "APPROVED",
         @SerialName("fee_status") val feeStatus: String = "OUTSTANDING",
         @SerialName("grade_class") val gradeClass: String = "",
+        @SerialName("class_id") val classId: String? = null,
+        @SerialName("stream_id") val streamId: String? = null,
         @SerialName("class_name") val className: String? = null,
         val stream: String? = null,
         @SerialName("is_day_scholar") val isDayScholar: Boolean = false,
@@ -728,11 +778,12 @@ class SupabaseCloudBackend(
                     accessStatus = s.accessStatus, feeStatus = s.feesStatus, gradeClass = s.gradeClass,
                     className = classParts.firstOrNull()?.trim(),
                     stream = classParts.getOrNull(1)?.trim(),
+                    classId = s.classId, streamId = s.streamId,
                     isDayScholar = s.isDayScholar, dayScholarType = s.dayScholarType,
                 transportRoute = s.transportRoute, gender = s.gender,
                 avatarColorSeed = s.avatarColorSeed, homeroomTeacher = s.homeroomTeacher,
                 academicYear = s.academicYear, qrToken = s.qrToken, updatedAtMs = s.updatedAt,
-                    isDeleted = s.isDeleted, registrationStatus = s.registrationStatus
+                    isDeleted = s.isDeleted, registrationStatus = "APPROVED"
                 )
             }
         }

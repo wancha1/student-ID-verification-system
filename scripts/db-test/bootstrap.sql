@@ -70,6 +70,8 @@ CREATE TABLE public.students (
   student_number text NOT NULL,
   name text NOT NULL DEFAULT '',
   grade_class text NOT NULL DEFAULT '',
+  class_name text,
+  stream text,
   is_deleted boolean NOT NULL DEFAULT false
 );
 ALTER TABLE public.students ENABLE ROW LEVEL SECURITY;

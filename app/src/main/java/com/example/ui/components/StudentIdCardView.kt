@@ -194,7 +194,10 @@ fun PrintableStudentIdCard(
                         ) {
                             StudentAvatar(
                                 student = student,
-                                size = 80.dp
+                                size = 80.dp,
+                                width = 78.dp,
+                                height = 98.dp,
+                                shape = RoundedCornerShape(8.dp)
                             )
                         }
 

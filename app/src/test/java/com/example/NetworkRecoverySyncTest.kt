@@ -7,6 +7,7 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.MealRecordEntity
 import com.example.data.local.StudentEntity
 import com.example.data.sync.InMemoryCloudBackend
+import com.example.data.sync.RemoteCloudDataSource
 import com.example.model.AccessStatus
 import com.example.model.DayScholarStatus
 import com.example.model.FeeStatus
@@ -158,6 +159,63 @@ class NetworkRecoverySyncTest {
                 repository.syncInfoFlow.first().errorMessage.orEmpty()
                     .contains("Only completed meal servings can be synchronized")
             )
+        } finally {
+            database.close()
+        }
+    }
+
+    private class RecordingBatchBackend(
+        private val delegate: InMemoryCloudBackend,
+        private var failuresRemaining: Int
+    ) : RemoteCloudDataSource by delegate {
+        val batchSizes = mutableListOf<Int>()
+
+        override suspend fun pushStudentChanges(students: List<StudentEntity>): Result<Unit> {
+            batchSizes += students.size
+            if (failuresRemaining > 0) {
+                failuresRemaining--
+                return Result.failure(IllegalStateException("Synthetic temporary batch failure"))
+            }
+            return delegate.pushStudentChanges(students)
+        }
+    }
+
+    @Test
+    fun retriesOneThousandStudentBatchesAfterTemporaryCloudFailures() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = AppDatabase.createInMemory(context)
+        try {
+            val backend = RecordingBatchBackend(InMemoryCloudBackend(), failuresRemaining = 10)
+            val repository = RoomStudentRepository(database, backend)
+            repository.initialize()
+            repository.setNetworkOnline(false)
+
+            val students = (1..1_000).map { index ->
+                Student(
+                    id = "sync-bulk-student-$index",
+                    studentNumber = "LTC-SYNC-${index.toString().padStart(4, '0')}",
+                    firstName = "Student$index",
+                    lastName = "Synthetic$index",
+                    gradeClass = "S1-A",
+                    classId = "class-s1",
+                    streamId = "stream-s1-a"
+                )
+            }
+            val saved = repository.addStudents(students)
+            assertTrue("The synthetic batch must save locally: ${saved.exceptionOrNull()}", saved.isSuccess)
+
+            repository.setNetworkOnline(true)
+            repository.syncWithCloud()
+
+            assertEquals("1,000 students must be dispatched in ten bounded batches", List(10) { 100 }, backend.batchSizes)
+            assertEquals("Failed cloud batches must remain queued for retry", 1_000, repository.pendingCountFlow.first())
+            assertTrue(backend.fetchAllRemoteStudents().getOrThrow().isEmpty())
+
+            val retry = repository.syncWithCloud()
+            assertTrue("The retry cycle must complete: ${retry.exceptionOrNull()?.message}", retry.isSuccess)
+            assertEquals(List(20) { 100 }, backend.batchSizes)
+            assertEquals(0, repository.pendingCountFlow.first())
+            assertEquals(1_000, backend.fetchAllRemoteStudents().getOrThrow().size)
         } finally {
             database.close()
         }

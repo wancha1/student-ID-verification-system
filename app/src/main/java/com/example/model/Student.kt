@@ -33,7 +33,11 @@ data class Student(
     val updatedAt: Long = System.currentTimeMillis(),
     val isDeleted: Boolean = false,
     /** Server-authoritative registration approval state; independent of fees/access. */
-    val registrationStatus: String = "APPROVED"
+    val registrationStatus: String = "APPROVED",
+    /** Permanent server-issued class catalogue ID; null only for legacy/unassigned records. */
+    val classId: String? = null,
+    /** Permanent server-issued stream catalogue ID; null only for legacy/unassigned records. */
+    val streamId: String? = null
 ) {
     val fullName: String get() = "$firstName $lastName"
     val name: String get() = fullName
@@ -54,10 +58,9 @@ data class Student(
     val qrPayload: String get() = uniqueQrCode
 
     /**
-     * Legacy entry-approval indicator. Registration approval is the only student
-     * attribute represented here. Fees and boarding/day-scholar classification must
-     * never be used to deny gate movement. Signed-card validity and active lifecycle
-     * checks are performed by the gate verifier, not this domain convenience property.
+     * Legacy compatibility indicator. V1 has no student-registration approval workflow.
+     * Fees and boarding/day-scholar classification must never be used to deny gate movement.
+     * Signed-card validity and active lifecycle checks remain the gate verifier's responsibility.
      */
-    val isEntryApproved: Boolean get() = registrationStatus == "APPROVED"
+    val isEntryApproved: Boolean get() = true
 }

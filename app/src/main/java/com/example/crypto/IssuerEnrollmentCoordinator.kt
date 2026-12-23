@@ -31,8 +31,7 @@ class IssuerEnrollmentCoordinator(context: Context) {
         preferStrongBox: Boolean = true
     ): String {
         require(schoolId.isNotBlank()) { "School ID is required." }
-        // Generate the device key before the approval request so leadership approves
-        // this exact public key; a different key cannot be substituted afterward.
+        // Generate the device key before direct enrollment and bind the request to this exact public key.
         if (!KeystoreIssuerManager.hasIssuerKey()) {
             KeystoreIssuerManager.generateIssuerKey(preferStrongBox = preferStrongBox)
         }
@@ -52,26 +51,7 @@ class IssuerEnrollmentCoordinator(context: Context) {
         return raw
     }
 
-    suspend fun decideEnrollmentRequest(requestId: String, decision: String, reason: String? = null) {
-        require(decision == "APPROVE" || decision == "REJECT") { "Decision must be APPROVE or REJECT." }
-        post(
-            "/rest/v1/rpc/scholink_decide_issuer_enrollment",
-            JSONObject()
-                .put("p_request_id", requestId)
-                .put("p_decision", decision)
-                .put("p_reason", reason)
-        )
-    }
-
-    suspend fun emergencyApproveEnrollmentRequest(requestId: String, reason: String) {
-        require(reason.trim().length >= 20) { "Emergency approval requires a reason of at least 20 characters." }
-        post(
-            "/rest/v1/rpc/scholink_emergency_approve_issuer_enrollment",
-            JSONObject().put("p_request_id", requestId).put("p_reason", reason.trim())
-        )
-    }
-
-    suspend fun completeApprovedEnrollment(
+    suspend fun completeDirectEnrollment(
         requestId: String,
         deviceLabel: String = "Scholink Authoritative Issuer",
         preferStrongBox: Boolean = true
@@ -79,12 +59,12 @@ class IssuerEnrollmentCoordinator(context: Context) {
         require(requestId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid issuer request ID." }
         if (!KeystoreIssuerManager.hasIssuerKey()) {
             throw IllegalStateException(
-                "This device no longer has the key associated with the approved request. " +
+                "This device no longer has the key associated with the enrollment request. " +
                     "Submit a new enrollment request from this device."
             )
         }
         val signer = KeystoreIssuerManager.getSigner()
-            ?: throw IllegalStateException("The approved issuer key is unavailable in Android Keystore.")
+            ?: throw IllegalStateException("The issuer key is unavailable in Android Keystore.")
         val publicKeyBase64 = CardCryptoUtils.encodePublicKeyToBase64(signer.publicKey)
 
         val challengeResponse = post(
@@ -106,7 +86,7 @@ class IssuerEnrollmentCoordinator(context: Context) {
             "The challenge belongs to a different enrollment request."
         }
         require(deviceFingerprint == deviceFingerprintSha256()) {
-            "This approved request belongs to a different device."
+            "This enrollment request belongs to a different device."
         }
         require(publicKeyFingerprint == sha256Hex(Base64.decode(publicKeyBase64, Base64.DEFAULT))) {
             "The challenge is not bound to this device's public key."
