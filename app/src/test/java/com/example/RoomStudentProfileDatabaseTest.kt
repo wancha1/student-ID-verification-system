@@ -110,7 +110,7 @@ class RoomStudentProfileDatabaseTest {
     }
 
     @Test
-    fun entryApprovalIgnoresFeesAndBoardingButRequiresAdminRegistrationApproval() {
+    fun legacyRegistrationStateDoesNotAffectV1EntryIdentityStatus() {
         val approvedUnpaidBoarder = Student(
             studentNumber = "LTC-2026-GATE-001",
             firstName = "A",
@@ -124,8 +124,8 @@ class RoomStudentProfileDatabaseTest {
         )
         assertTrue(approvedUnpaidBoarder.isEntryApproved)
 
-        val pendingRegistration = approvedUnpaidBoarder.copy(registrationStatus = "PENDING")
-        assertFalse(pendingRegistration.isEntryApproved)
+        val legacyPendingRegistration = approvedUnpaidBoarder.copy(registrationStatus = "PENDING")
+        assertTrue(legacyPendingRegistration.isEntryApproved)
     }
 
     @Test
@@ -344,7 +344,7 @@ class RoomStudentProfileDatabaseTest {
     }
 
     @Test
-    fun unapprovedRegistrationCannotReceiveCard() = runBlocking {
+    fun legacyPendingRegistrationCanReceiveCardInV1() = runBlocking {
         TestCardCryptoHelper.configureTestKeyPair(TestCardCryptoHelper.generateKeyPair())
         val repository = RoomStudentRepository(database)
         val student = Student(
@@ -358,8 +358,8 @@ class RoomStudentProfileDatabaseTest {
 
         assertTrue(repository.addStudent(student).isSuccess)
         val result = repository.issueCard(student.id)
-        assertTrue("Pending registrations must be blocked from issuance", result.isFailure)
-        assertTrue(repository.getCardsForStudent(student.id).isEmpty())
+        assertTrue("Registration approval is not part of V1 card issuance", result.isSuccess)
+        assertEquals(1, repository.getCardsForStudent(student.id).size)
     }
 
 
@@ -398,6 +398,61 @@ class RoomStudentProfileDatabaseTest {
         val restored = database.studentDao().getStudentById(student.id)?.toDomain()
         assertEquals(classRow.id, restored?.classId)
         assertEquals(streamRow.id, restored?.streamId)
+    }
+
+    @Test
+    fun bulkRegistrationPersistsOneThousandStudentsAndOutboxEntriesInOneBatch() = runBlocking {
+        val repository = RoomStudentRepository(database)
+        repository.setNetworkOnline(false)
+        val students = (1..1_000).map { index ->
+            Student(
+                id = "bulk-student-$index",
+                studentNumber = "LTC-BULK-${index.toString().padStart(4, '0')}",
+                firstName = "Student$index",
+                lastName = "Synthetic$index",
+                gradeClass = "S1-A",
+                classId = "class-s1",
+                streamId = "stream-s1-a"
+            )
+        }
+
+        val result = repository.addStudents(students)
+
+        assertTrue("The 1,000-student local batch should save: ${result.exceptionOrNull()}", result.isSuccess)
+        assertEquals(1_000, database.studentDao().getTotalStudentCount())
+        assertEquals(1_000, database.pendingChangeDao().getPendingChanges().count {
+            it.entityType == com.example.data.local.SyncEntityType.STUDENT
+        })
+        assertNotNull(database.studentProfileDao().getProfileById("bulk-student-1000"))
+    }
+
+    @Test
+    fun bulkRegistrationRollsBackStudentsProfilesAndOutboxWhenLocalTransactionFails() = runBlocking {
+        val repository = RoomStudentRepository(database)
+        repository.setNetworkOnline(false)
+        repository.testFailureInterceptor = { operation ->
+            if (operation == "addStudents_afterLocalWrites") error("Synthetic transaction failure")
+        }
+        val students = (1..5).map { index ->
+            Student(
+                id = "rollback-student-$index",
+                studentNumber = "LTC-ROLLBACK-$index",
+                firstName = "Rollback",
+                lastName = "Student$index",
+                gradeClass = "S1-A",
+                classId = "class-s1",
+                streamId = "stream-s1-a"
+            )
+        }
+
+        val result = repository.addStudents(students)
+
+        assertTrue(result.isFailure)
+        assertEquals(0, database.studentDao().getTotalStudentCount())
+        assertTrue(database.pendingChangeDao().getPendingChanges().none {
+            it.entityType == com.example.data.local.SyncEntityType.STUDENT
+        })
+        assertEquals(0, database.studentDao().getActiveCount())
     }
 
 }
