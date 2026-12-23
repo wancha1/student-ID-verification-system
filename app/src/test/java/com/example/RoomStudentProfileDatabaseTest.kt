@@ -363,4 +363,59 @@ class RoomStudentProfileDatabaseTest {
     }
 
 
+
+    @Test
+    fun bulkRegistrationPersistsOneThousandStudentsAndOutboxEntriesInOneBatch() = runBlocking {
+        val repository = RoomStudentRepository(database)
+        repository.setNetworkOnline(false)
+        val students = (1..1_000).map { index ->
+            Student(
+                id = "bulk-student-$index",
+                studentNumber = "LTC-BULK-${index.toString().padStart(4, '0')}",
+                firstName = "Student$index",
+                lastName = "Synthetic$index",
+                gradeClass = "S1-A",
+                classId = "class-s1",
+                streamId = "stream-s1-a"
+            )
+        }
+
+        val result = repository.addStudents(students)
+
+        assertTrue("The 1,000-student local batch should save: ${result.exceptionOrNull()}", result.isSuccess)
+        assertEquals(1_000, database.studentDao().getTotalStudentCount())
+        assertEquals(1_000, database.pendingChangeDao().getPendingChanges().count {
+            it.entityType == com.example.data.local.SyncEntityType.STUDENT
+        })
+        assertNotNull(database.studentProfileDao().getProfileById("bulk-student-1000"))
+    }
+
+    @Test
+    fun bulkRegistrationRollsBackStudentsProfilesAndOutboxWhenLocalTransactionFails() = runBlocking {
+        val repository = RoomStudentRepository(database)
+        repository.setNetworkOnline(false)
+        repository.testFailureInterceptor = { operation ->
+            if (operation == "addStudents_afterLocalWrites") error("Synthetic transaction failure")
+        }
+        val students = (1..5).map { index ->
+            Student(
+                id = "rollback-student-$index",
+                studentNumber = "LTC-ROLLBACK-$index",
+                firstName = "Rollback",
+                lastName = "Student$index",
+                gradeClass = "S1-A",
+                classId = "class-s1",
+                streamId = "stream-s1-a"
+            )
+        }
+
+        val result = repository.addStudents(students)
+
+        assertTrue(result.isFailure)
+        assertEquals(0, database.studentDao().getTotalStudentCount())
+        assertTrue(database.pendingChangeDao().getPendingChanges().none {
+            it.entityType == com.example.data.local.SyncEntityType.STUDENT
+        })
+        assertEquals(0, database.studentDao().getActiveCount())
+    }
 }

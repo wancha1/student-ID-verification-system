@@ -25,7 +25,7 @@ jobs:
   android:
     name: Android compile and unit tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
@@ -159,11 +159,23 @@ jobs:
           target: google_apis
           arch: x86_64
           emulator-boot-timeout: 900
-          ram-size: 3072M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 2
-          disable-animations: false
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 4
+          disable-animations: true
           # Run the smoke script as one command; multiline control flow is split by the action.
           script: bash scripts/android-device-smoke.sh
+      - name: Upload Android instrumentation reports and emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-diagnostics
+          path: |
+            app/build/outputs/androidTest-results/connected/debug/
+            app/build/reports/androidTests/connected/debug/
+            app/build/diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Require at least one instrumentation test result
         run: |
           python3 - <<'PY'
@@ -425,6 +437,16 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261219090000_scholink_default_new_student_fee_outstanding.sql
 
+
+      - name: Apply normalized school class and stream migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261222100000_scholink_school_classes_and_streams.sql
+
+      - name: Verify school class and stream integrity
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/school-class-stream-integrity.sql
 
       - name: Verify student registration approval security boundaries
         env:

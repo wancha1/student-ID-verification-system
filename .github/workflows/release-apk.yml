@@ -237,7 +237,7 @@ jobs:
             exit 1
           fi
           echo "APK certificate fingerprint matches the protected expected value."
-          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -F "package: name='com.aistudio.studentaccess.xpkz'"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -F "package: name='com.scholink.app'"
           sha256sum "$APK"
 
       - name: Upload signed production APK

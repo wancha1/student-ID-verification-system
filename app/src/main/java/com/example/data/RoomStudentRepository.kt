@@ -501,6 +501,35 @@ class RoomStudentRepository(
         }
     }
 
+    override suspend fun addStudents(students: List<Student>): Result<Unit> = withContext(ioDispatcher) {
+        if (students.isEmpty()) return@withContext Result.failure(IllegalArgumentException("No student records were supplied."))
+        val now = System.currentTimeMillis()
+        val timestamped = students.map { it.copy(updatedAt = now) }
+        val entities = timestamped.map { StudentEntity.fromDomain(it) }
+        val changes = timestamped.map { student ->
+            PendingChangeEntity(
+                changeId = UUID.randomUUID().toString(),
+                entityType = SyncEntityType.STUDENT,
+                recordId = student.id,
+                operationType = SyncOperationType.CREATE,
+                createdAt = now
+            )
+        }
+        try {
+            database.withTransaction {
+                // ABORT semantics protect existing admission numbers; any collision rolls back the entire batch.
+                entities.forEach { database.studentDao().insertStudent(it) }
+                database.studentProfileDao().insertOrUpdateProfiles(timestamped.map { StudentProfileEntity.fromStudent(it) })
+                database.pendingChangeDao().enqueueChanges(changes)
+                testFailureInterceptor?.invoke("addStudents_afterLocalWrites")
+            }
+            // The caller performs one cloud sync for the complete batch.
+            Result.success(Unit)
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
     override suspend fun updateStudent(student: Student): Result<Unit> = withContext(ioDispatcher) {
         val now = System.currentTimeMillis()
         val studentWithTimestamp = student.copy(updatedAt = now)

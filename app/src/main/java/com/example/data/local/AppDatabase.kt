@@ -19,9 +19,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AttendanceRecordEntity::class,
         ExamExceptionEntity::class,
         MealEligibilityEntity::class,
-        MealResolutionAuditEntity::class
+        MealResolutionAuditEntity::class,
+        SchoolClassEntity::class,
+        SchoolStreamEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -37,6 +39,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun examExceptionDao(): ExamExceptionDao
     abstract fun mealEligibilityDao(): MealEligibilityDao
     abstract fun mealResolutionAuditDao(): MealResolutionAuditDao
+    abstract fun schoolClassDao(): SchoolClassDao
 
     companion object {
         @Volatile
@@ -271,6 +274,39 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+
+        /** Adds the offline class/stream catalogue and nullable normalized student references. */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS school_classes_local (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        schoolId TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        academicLevel TEXT NOT NULL,
+                        isActive INTEGER NOT NULL DEFAULT 1,
+                        updatedAt INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_school_classes_local_schoolId_name ON school_classes_local (schoolId, name)")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS school_streams_local (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        schoolId TEXT NOT NULL,
+                        classId TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        isActive INTEGER NOT NULL DEFAULT 1,
+                        updatedAt INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_school_streams_local_schoolId_classId_name ON school_streams_local (schoolId, classId, name)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_school_streams_local_classId_isActive ON school_streams_local (classId, isActive)")
+                db.execSQL("ALTER TABLE students ADD COLUMN classId TEXT")
+                db.execSQL("ALTER TABLE students ADD COLUMN streamId TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_students_classId_streamId ON students (classId, streamId)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -278,7 +314,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "oakridge_student_access.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
                     .build()
                 INSTANCE = instance
                 instance
@@ -290,7 +326,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java
             )
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
                 .allowMainThreadQueries()
                 .build()
         }

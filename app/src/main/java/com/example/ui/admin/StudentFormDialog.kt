@@ -37,6 +37,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import androidx.compose.material3.FilterChip
+import com.example.data.local.SchoolClassEntity
+import com.example.data.local.SchoolStreamEntity
 import com.example.model.AccessStatus
 import com.example.model.DayScholarStatus
 import com.example.model.FeeStatus
@@ -79,7 +83,9 @@ import java.util.UUID
 fun StudentFormDialog(
     initialStudent: Student? = null,
     onDismiss: () -> Unit,
-    onSave: (Student) -> Unit
+    onSave: (Student) -> Unit,
+    classes: List<SchoolClassEntity> = emptyList(),
+    streams: List<SchoolStreamEntity> = emptyList()
 ) {
     val context = LocalContext.current
     val isEditing = initialStudent != null
@@ -88,7 +94,13 @@ fun StudentFormDialog(
     var firstName by remember { mutableStateOf(initialStudent?.firstName ?: "") }
     var lastName by remember { mutableStateOf(initialStudent?.lastName ?: "") }
     var studentNumber by remember { mutableStateOf(initialStudent?.studentNumber ?: "") }
-    var gradeClass by remember { mutableStateOf(initialStudent?.gradeClass ?: "") }
+    var selectedClassId by remember { mutableStateOf(initialStudent?.classId) }
+    var selectedStreamId by remember { mutableStateOf(initialStudent?.streamId) }
+    var classMenuExpanded by remember { mutableStateOf(false) }
+    var streamMenuExpanded by remember { mutableStateOf(false) }
+    val selectedClass = classes.firstOrNull { it.id == selectedClassId }
+    val availableStreams = streams.filter { it.classId == selectedClassId }
+    val selectedStream = availableStreams.firstOrNull { it.id == selectedStreamId }
     var dayScholarType by remember {
         mutableStateOf(
             initialStudent?.dayScholarType ?: if (initialStudent?.isDayScholar == false) {
@@ -391,16 +403,35 @@ fun StudentFormDialog(
                             .weight(1f)
                     )
 
-                    OutlinedTextField(
-                        value = gradeClass,
-                        onValueChange = { gradeClass = it },
-                        label = { Text("Grade / Class") },
-                        placeholder = { Text("Senior 3-A") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .testTag("input_form_grade_class")
-                            .weight(1f)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Box {
+                            OutlinedButton(onClick = { classMenuExpanded = true }, modifier = Modifier.fillMaxWidth().testTag("input_form_grade_class")) {
+                                Text(selectedClass?.name ?: "Select class")
+                            }
+                            DropdownMenu(expanded = classMenuExpanded, onDismissRequest = { classMenuExpanded = false }) {
+                                classes.forEach { option ->
+                                    DropdownMenuItem(text = { Text(option.name) }, onClick = {
+                                        selectedClassId = option.id
+                                        selectedStreamId = null
+                                        classMenuExpanded = false
+                                    })
+                                }
+                            }
+                        }
+                        Box {
+                            OutlinedButton(onClick = { streamMenuExpanded = true }, enabled = selectedClassId != null && availableStreams.isNotEmpty(), modifier = Modifier.fillMaxWidth().testTag("input_form_stream")) {
+                                Text(selectedStream?.name ?: "Select stream")
+                            }
+                            DropdownMenu(expanded = streamMenuExpanded, onDismissRequest = { streamMenuExpanded = false }) {
+                                availableStreams.forEach { option ->
+                                    DropdownMenuItem(text = { Text(option.name) }, onClick = {
+                                        selectedStreamId = option.id
+                                        streamMenuExpanded = false
+                                    })
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // First & Last Name
@@ -556,6 +587,11 @@ fun StudentFormDialog(
                         return@Button
                     }
 
+                    if (classes.isEmpty() || selectedClass == null || selectedStream == null) {
+                        errorMessage = "Class and stream information is unavailable. Sync the school class list and select both before saving."
+                        return@Button
+                    }
+
                     val colorSeed = initialStudent?.avatarColorSeed ?: listOf(
                         0xFF1D4ED8, 0xFF059669, 0xFF7C3AED, 0xFF0891B2, 0xFF4F46E5, 0xFFDB2777
                     ).random()
@@ -567,7 +603,9 @@ fun StudentFormDialog(
                         studentNumber = studentNumber.trim().uppercase(),
                         firstName = firstName.trim(),
                         lastName = lastName.trim(),
-                        gradeClass = gradeClass.trim().ifBlank { "Unassigned" },
+                        gradeClass = selectedClass.name + "-" + selectedStream.name,
+                        classId = selectedClass.id,
+                        streamId = selectedStream.id,
                         isDayScholar = resolvedIsDayScholar,
                         dayScholarType = dayScholarType,
                         transportRoute = transportRoute.trim().ifBlank {
