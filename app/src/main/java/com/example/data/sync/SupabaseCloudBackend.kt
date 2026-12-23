@@ -12,12 +12,15 @@ import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
+import com.example.data.local.SchoolClassEntity
+import com.example.data.local.SchoolStreamEntity
 import com.example.model.FeeStatus
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.storage.storage
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -73,6 +76,25 @@ class SupabaseCloudBackend(
         return membership.role == "ADMIN" && membership.hasFinanceAccess
     }
 
+    override suspend fun fetchSchoolClasses(): Result<List<SchoolClassEntity>> = runCatching {
+        activeRole()
+        client.from("school_classes").select {
+            filter { eq("school_id", schoolId) }
+            order("name", Order.ASCENDING)
+        }.decodeList<SchoolClassRow>().map {
+            SchoolClassEntity(it.id, it.schoolId, it.name, it.academicLevel, it.isActive, it.updatedAtMs)
+        }
+    }
+
+    override suspend fun fetchSchoolStreams(): Result<List<SchoolStreamEntity>> = runCatching {
+        activeRole()
+        client.from("school_streams").select {
+            filter { eq("school_id", schoolId) }
+            order("name", Order.ASCENDING)
+        }.decodeList<SchoolStreamRow>().map {
+            SchoolStreamEntity(it.id, it.schoolId, it.classId, it.name, it.isActive, it.updatedAtMs)
+        }
+    }
     override suspend fun fetchStudentsUpdatedSince(timestamp: Long): Result<List<StudentEntity>> = runCatching {
         val role = activeRole()
         // Supabase/PostgREST applies a row cap. Page explicitly so a school
@@ -135,6 +157,8 @@ class SupabaseCloudBackend(
                 lastName = row.lastName.orEmpty(),
                 photoUrl = downloadPhotoToCache(row.photoPath, row.id),
                 accessStatus = row.accessStatus,
+                classId = row.classId,
+                streamId = row.streamId,
                 gradeClass = listOfNotNull(
                     row.className?.takeIf { it.isNotBlank() },
                     row.stream?.takeIf { it.isNotBlank() }
@@ -295,6 +319,28 @@ class SupabaseCloudBackend(
         val role = activeRole()
         if (role !in setOf("ADMIN", "HEAD_TEACHER")) {
             throw SecurityException("Only an Admin or Head Teacher can submit or edit student records.")
+        }
+
+        if (role == "ADMIN") {
+            // Admin CSV imports and normal edits are sent as bounded bulk upserts.
+            // Head Teacher submissions keep their per-student approval RPC below.
+            val studentRows = students.map { student ->
+                StudentRow.from(student, schoolId, uploadPhotoIfLocal(student))
+            }
+            val privateRows = students.map { student ->
+                StudentPrivateRow(
+                    schoolId = schoolId,
+                    studentId = student.id,
+                    guardianName = student.guardianName.takeIf { it.isNotBlank() },
+                    guardianPhone = student.guardianPhone.takeIf { it.isNotBlank() },
+                    emergencyContact = student.emergencyContact.takeIf { it.isNotBlank() },
+                    notes = student.notes.takeIf { it.isNotBlank() },
+                    updatedAtMs = student.updatedAt
+                )
+            }
+            client.from("students").upsert(studentRows) { onConflict = "school_id,id" }
+            client.from("student_private").upsert(privateRows) { onConflict = "school_id,student_id" }
+            return@runCatching
         }
 
         for (student in students) {
@@ -692,6 +738,29 @@ class SupabaseCloudBackend(
     )
 
     @Serializable
+    private data class SchoolClassRow(
+        val id: String,
+        @SerialName("school_id") val schoolId: String,
+        val name: String,
+        @SerialName("academic_level") val academicLevel: String,
+        @SerialName("is_active") val isActive: Boolean,
+        @SerialName("updated_at") val updatedAt: String? = null
+    ) {
+        val updatedAtMs: Long get() = updatedAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
+    }
+
+    @Serializable
+    private data class SchoolStreamRow(
+        val id: String,
+        @SerialName("school_id") val schoolId: String,
+        @SerialName("class_id") val classId: String,
+        val name: String,
+        @SerialName("is_active") val isActive: Boolean,
+        @SerialName("updated_at") val updatedAt: String? = null
+    ) {
+        val updatedAtMs: Long get() = updatedAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
+    }
+    @Serializable
     private data class StudentRow(
         @SerialName("school_id") val schoolId: String,
         val id: String,
@@ -703,6 +772,8 @@ class SupabaseCloudBackend(
         @SerialName("access_status") val accessStatus: String = "APPROVED",
         @SerialName("fee_status") val feeStatus: String = "OUTSTANDING",
         @SerialName("grade_class") val gradeClass: String = "",
+        @SerialName("class_id") val classId: String? = null,
+        @SerialName("stream_id") val streamId: String? = null,
         @SerialName("class_name") val className: String? = null,
         val stream: String? = null,
         @SerialName("is_day_scholar") val isDayScholar: Boolean = false,
@@ -728,6 +799,7 @@ class SupabaseCloudBackend(
                     accessStatus = s.accessStatus, feeStatus = s.feesStatus, gradeClass = s.gradeClass,
                     className = classParts.firstOrNull()?.trim(),
                     stream = classParts.getOrNull(1)?.trim(),
+                    classId = s.classId, streamId = s.streamId,
                     isDayScholar = s.isDayScholar, dayScholarType = s.dayScholarType,
                 transportRoute = s.transportRoute, gender = s.gender,
                 avatarColorSeed = s.avatarColorSeed, homeroomTeacher = s.homeroomTeacher,
