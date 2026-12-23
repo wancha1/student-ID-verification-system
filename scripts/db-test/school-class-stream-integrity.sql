@@ -49,3 +49,38 @@ $$;
 
 ALTER TABLE public.students ENABLE TRIGGER enforce_student_registration_workflow;
 ALTER TABLE public.students ENABLE TRIGGER zz_enforce_student_fee_status_permission;
+
+-- The direct Head Teacher RPC must persist the normalized IDs, not only legacy text labels.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.staff_authorized','true',false);
+SELECT set_config('test.staff_role','HEAD_TEACHER',false);
+DO $headteacher_class_stream$
+DECLARE
+  v_class uuid;
+  v_stream uuid;
+BEGIN
+  SELECT id INTO v_class FROM public.school_classes
+  WHERE school_id='ltc_school_01' AND name='S1';
+  SELECT id INTO v_stream FROM public.school_streams
+  WHERE school_id='ltc_school_01' AND class_id=v_class AND name='A';
+  PERFORM public.scholink_submit_head_teacher_registration(
+    'ltc_school_01',
+    jsonb_build_object(
+      'school_id','ltc_school_01','id','headteacher-class-stream-test',
+      'student_number','SYN-CLASS-STREAM-HT','name','Synthetic Head Teacher Student',
+      'first_name','Synthetic','last_name','Student','grade_class','S1-A',
+      'class_id',v_class,'stream_id',v_stream,'updated_at_ms',2,'is_deleted',false
+    ),
+    jsonb_build_object(
+      'school_id','ltc_school_01','student_id','headteacher-class-stream-test',
+      'guardian_name','Synthetic Guardian','updated_at_ms',2
+    )
+  );
+  IF NOT EXISTS (
+    SELECT 1 FROM public.students
+    WHERE id='headteacher-class-stream-test' AND class_id=v_class AND stream_id=v_stream
+  ) THEN
+    RAISE EXCEPTION 'Head Teacher registration did not persist normalized class and stream IDs';
+  END IF;
+END
+$headteacher_class_stream$;
