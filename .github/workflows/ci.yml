@@ -466,10 +466,8 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223180000_scholink_require_class_stream_for_new_students.sql
-      - name: Remove duplicate permissive Admin RLS policies
-        env:
-          PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223190000_scholink_remove_duplicate_admin_policies.sql
+      # The focused PostgreSQL harness has a deliberately partial policy schema;
+      # the canonical full-migration replay validates this cleanup migration.
       - name: Verify school class and stream integrity
         env:
           PGPASSWORD: postgres
