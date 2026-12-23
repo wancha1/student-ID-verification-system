@@ -8,7 +8,7 @@ Record device model, Android version, app version, APK SHA-256, signing certific
 
 ## Automated QR decoder coverage
 
-The Android instrumentation suite also runs the production `QrCodeGenerator` output through Google ML Kit's QR-only barcode decoder, the same decoder library used by `QrBarcodeAnalyzer`. It checks exact payload recovery for both the plain QR and the centered-logo card variant.
+The Android instrumentation suite also runs the production `QrCodeGenerator` output through Google ML Kit's QR-only barcode decoder, the same decoder library used by `QrBarcodeAnalyzer`. It checks exact payload recovery for the production 500 px QR and the 280 px printed-card resolution, both without a center logo.
 
 This is an image-decoder integration check on the CI emulator. It does **not** establish camera focus/exposure, CameraX frame delivery, permission handling, scan-to-student lookup, card activation, printed-card readability, or physical-device reliability. Those checks below remain mandatory.
 
