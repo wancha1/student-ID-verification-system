@@ -60,7 +60,7 @@ object StudentXlsxImportReader {
                     require(totalBytes <= MAX_UNCOMPRESSED_BYTES) {
                         "The Excel file is too large to safely import (maximum 25 MB uncompressed)."
                     }
-                    entries[entry.name.replace('\\\\', '/')] = bytes
+                    entries[entry.name.replace('\\', '/')] = bytes
                 }
                 zip.closeEntry()
             }
@@ -129,7 +129,7 @@ object StudentXlsxImportReader {
             if (maxColumn >= 0) {
                 output.append((0..maxColumn).joinToString(",") { column ->
                     escapeCsv(values[column].orEmpty())
-                }).append('\\n')
+                }).append('\n')
             }
         }
         return output.toString()
@@ -157,7 +157,7 @@ object StudentXlsxImportReader {
     }
 
     private fun escapeCsv(value: String): String =
-        if (value.any { it == ',' || it == '"' || it == '\\n' || it == '\\r' }) {
+        if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
             "\"" + value.replace("\"", "\"\"") + "\""
         } else value
 }
