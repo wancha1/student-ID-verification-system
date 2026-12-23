@@ -79,7 +79,6 @@ const roleSessions = [
   ["MEAL_STAFF", await signIn(process.env.TEST_MEAL_STAFF_EMAIL, process.env.TEST_MEAL_STAFF_PASSWORD)],
 ];
 const admin = roleSessions[0][1];
-const head = roleSessions[1][1];
 
 const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
 const spki = publicKey.export({ type: "spki", format: "der" });
@@ -89,6 +88,20 @@ const deviceFingerprint = createHash("sha256")
   .update("SCHOLINK-STAGING-ISSUER-E2E|" + randomUUID())
   .digest("hex");
 
+// Gate and Meals roles must not be able to create issuer-enrollment requests.
+for (const [role, session] of roleSessions) {
+  if (role !== "GATE_OFFICER" && role !== "MEAL_STAFF") continue;
+  const denied = await request("/rest/v1/rpc/scholink_request_issuer_enrollment", session.token, "POST", {
+    p_school_id: schoolId,
+    p_device_fingerprint_sha256: deviceFingerprint,
+    p_device_label: "CI unauthorized issuer request probe",
+    p_public_key_base64: publicKeyBase64,
+  });
+  if (denied.response.status !== 403) {
+    throw new Error(role + " must be denied issuer enrollment (expected HTTP 403, got " + denied.response.status + ").");
+  }
+}
+
 const requestId = await rpc("scholink_request_issuer_enrollment", admin.token, {
   p_school_id: schoolId,
   p_device_fingerprint_sha256: deviceFingerprint,
@@ -96,12 +109,6 @@ const requestId = await rpc("scholink_request_issuer_enrollment", admin.token, {
   p_public_key_base64: publicKeyBase64,
 });
 if (typeof requestId !== "string") throw new Error("Request RPC did not return a request UUID.");
-
-await rpc("scholink_decide_issuer_enrollment", head.token, {
-  p_request_id: requestId,
-  p_decision: "APPROVE",
-  p_reason: "Automated staging proof-of-possession test",
-});
 
 const challengeRows = await rpc("scholink_issue_issuer_enrollment_challenge", admin.token, {
   p_request_id: requestId,
@@ -112,7 +119,7 @@ if (!challenge?.challenge_id || !challenge?.nonce_base64) {
   throw new Error("Challenge RPC did not return the expected challenge payload.");
 }
 if (challenge.public_key_fingerprint_sha256 !== fingerprint) {
-  throw new Error("Challenge public-key fingerprint does not match the approved key.");
+  throw new Error("Challenge public-key fingerprint does not match the requested key.");
 }
 
 const expiresAtEpoch = Math.floor(Date.parse(challenge.expires_at) / 1000);
@@ -233,7 +240,7 @@ await assertIssuerVisibleToEveryRole(true);
 
 // Successful completion confirms all four staff roles can refresh the active
 // issuer key and then observe its revocation; the signed V2 QR vector verifies.
-console.log("Issuer E2E PASS: dual-role approval, four-role trust-key visibility, bound challenge, ECDSA proof, atomic registration, replay rejection, V2 card signature verification, and four-role revocation visibility.");
+console.log("Issuer E2E PASS: V1 direct enrollment, four-role trust-key visibility, bound challenge, ECDSA proof, atomic registration, replay rejection, V2 card signature verification, and four-role revocation visibility.");
 console.log("Staging request ID: " + requestId + "; key ID: " + keyId + "; QR card ID: " + cardId);
 } finally {
   // Revoke by deterministic key ID even if a later assertion fails. If proof
