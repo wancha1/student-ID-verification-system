@@ -1,4 +1,4 @@
-name: Issuer approval membership guards
+name: V1 direct issuer enrollment guards
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   issuer-approval-guards:
-    name: Reject revoked requester, approver, and inactive school
+    name: Require active membership for direct issuer enrollment
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -33,7 +33,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes postgresql-client
-      - name: Verify issuer approval membership guards
+      - name: Verify direct issuer enrollment and proof prerequisites
         env:
           PGPASSWORD: postgres
         run: |
