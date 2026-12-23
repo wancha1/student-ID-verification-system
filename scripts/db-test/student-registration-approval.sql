@@ -52,6 +52,9 @@ BEGIN
   IF (SELECT registration_status FROM public.students WHERE school_id='ltc_school_01' AND id='reg-direct-ht') <> 'APPROVED' THEN
     RAISE EXCEPTION 'Head Teacher registration was not immediately approved';
   END IF;
+  IF (SELECT fee_status FROM public.students WHERE school_id='ltc_school_01' AND id='reg-direct-ht') <> 'OUTSTANDING' THEN
+    RAISE EXCEPTION 'Head Teacher direct registration did not retain the normal OUTSTANDING fee default';
+  END IF;
   IF (SELECT created_by_role FROM public.students WHERE school_id='ltc_school_01' AND id='reg-direct-ht') <> 'HEAD_TEACHER' THEN
     RAISE EXCEPTION 'Head Teacher creator attribution was not recorded';
   END IF;
