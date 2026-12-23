@@ -19,6 +19,7 @@ class RoomV16ToV17MigrationTest {
     @Test
     fun migrationPreservesExistingStudentsAndCreatesNotificationAndClassTables() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase("scholink-v16-to-v17-test.db")
         val helper = FrameworkSQLiteOpenHelperFactory().create(
             SupportSQLiteOpenHelper.Configuration.builder(context)
                 .name("scholink-v16-to-v17-test.db")
@@ -60,6 +61,7 @@ class RoomV16ToV17MigrationTest {
             }
         } finally {
             helper.close()
+            context.deleteDatabase("scholink-v16-to-v17-test.db")
         }
     }
 }
