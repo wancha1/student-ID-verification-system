@@ -41,7 +41,18 @@ BEGIN
      OR v_student.name IS NULL OR length(btrim(v_student.name)) = 0 THEN
     RAISE EXCEPTION 'Student ID, student number and name are required';
   END IF;
-  IF v_student.class_id IS NULL OR v_student.stream_id IS NULL THEN
+  IF (v_student.class_id IS NULL OR v_student.stream_id IS NULL)
+     AND NOT EXISTS (
+       SELECT 1
+       FROM public.students existing
+       WHERE existing.school_id = p_school_id
+         AND existing.id = v_student.id
+         AND existing.created_by_user_id = v_actor
+         AND existing.created_by_role = 'HEAD_TEACHER'
+         AND existing.is_deleted = false
+         AND existing.class_id IS NOT NULL
+         AND existing.stream_id IS NOT NULL
+     ) THEN
     RAISE EXCEPTION 'A valid class and stream are required for new student registration';
   END IF;
 
