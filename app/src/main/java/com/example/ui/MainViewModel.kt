@@ -544,6 +544,23 @@ class MainViewModel(
         viewModelScope.launch {
             _isScannerOpen.value = false
             var verifiedResult = repository.verifyStudentByQr(rawCode)
+            // Gate's legacy scanner path must refresh the authenticated issuer trust
+            // snapshot just like the unified Meals path when it sees an unknown V2 kid.
+            val parsedCredential = QrCodeUtils.parseQrCode(rawCode)
+            if (
+                verifiedResult is StudentScanResult.InvalidQr &&
+                parsedCredential is QrParseResult.ValidV2Card &&
+                !TrustedIssuerRegistry.isTrusted(parsedCredential.kid) &&
+                context != null
+            ) {
+                val trustRefresh = runCatching {
+                    IssuerEnrollmentCoordinator(context.applicationContext)
+                        .syncTrustedIssuerKeys(BuildConfig.SCHOLINK_SCHOOL_ID)
+                }
+                if (trustRefresh.isSuccess) {
+                    verifiedResult = repository.verifyStudentByQr(rawCode)
+                }
+            }
             // A valid card may reach a terminal before its local roster/card snapshot.
             // Refresh once online, then repeat the same fail-closed verifier.
             if (verifiedResult is StudentScanResult.StudentNotFound && syncInfo.value.isOnline) {
