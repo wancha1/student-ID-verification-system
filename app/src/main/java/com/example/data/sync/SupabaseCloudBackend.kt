@@ -12,12 +12,15 @@ import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
+import com.example.data.local.SchoolClassEntity
+import com.example.data.local.SchoolStreamEntity
 import com.example.model.FeeStatus
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.storage.storage
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -71,6 +74,26 @@ class SupabaseCloudBackend(
     private suspend fun hasFinanceAccess(): Boolean {
         val membership = activeMembership()
         return membership.role == "ADMIN" && membership.hasFinanceAccess
+    }
+
+    override suspend fun fetchSchoolClasses(): Result<List<SchoolClassEntity>> = runCatching {
+        activeRole()
+        client.from("school_classes").select {
+            filter { eq("school_id", schoolId) }
+            order("name", Order.ASCENDING)
+        }.decodeList<SchoolClassRow>().map {
+            SchoolClassEntity(it.id, it.schoolId, it.name, it.academicLevel, it.isActive, it.updatedAtMs)
+        }
+    }
+
+    override suspend fun fetchSchoolStreams(): Result<List<SchoolStreamEntity>> = runCatching {
+        activeRole()
+        client.from("school_streams").select {
+            filter { eq("school_id", schoolId) }
+            order("name", Order.ASCENDING)
+        }.decodeList<SchoolStreamRow>().map {
+            SchoolStreamEntity(it.id, it.schoolId, it.classId, it.name, it.isActive, it.updatedAtMs)
+        }
     }
 
     override suspend fun fetchStudentsUpdatedSince(timestamp: Long): Result<List<StudentEntity>> = runCatching {
@@ -690,6 +713,30 @@ class SupabaseCloudBackend(
         @SerialName("resolved_snapshot") val resolvedSnapshot: kotlinx.serialization.json.JsonObject? = null,
         @SerialName("rejection_receipt_id") val rejectionReceiptId: String? = null
     )
+
+    @Serializable
+    private data class SchoolClassRow(
+        val id: String,
+        @SerialName("school_id") val schoolId: String,
+        val name: String,
+        @SerialName("academic_level") val academicLevel: String,
+        @SerialName("is_active") val isActive: Boolean,
+        @SerialName("updated_at") val updatedAt: String? = null
+    ) {
+        val updatedAtMs: Long get() = updatedAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
+    }
+
+    @Serializable
+    private data class SchoolStreamRow(
+        val id: String,
+        @SerialName("school_id") val schoolId: String,
+        @SerialName("class_id") val classId: String,
+        val name: String,
+        @SerialName("is_active") val isActive: Boolean,
+        @SerialName("updated_at") val updatedAt: String? = null
+    ) {
+        val updatedAtMs: Long get() = updatedAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
+    }
 
     @Serializable
     private data class StudentRow(
