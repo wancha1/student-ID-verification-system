@@ -870,7 +870,9 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                             viewModel.selectStudentForDetail(studentId)
                                         },
                                         onQuickToggleFeeStatus = { _, _ -> },
-                                        onAddStudent = { }
+                                        onAddStudent = { newStudent ->
+                                            viewModel.registerNewStudent(newStudent)
+                                        }
                                     )
                                 } else {
                                     HeadTeacherDashboardScreen(
