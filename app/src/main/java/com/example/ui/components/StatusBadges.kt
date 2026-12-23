@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -297,7 +299,10 @@ fun DayScholarBadge(
 fun StudentAvatar(
     student: Student,
     size: Dp = 64.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    width: Dp = size,
+    height: Dp = size,
+    shape: Shape = CircleShape
 ) {
     val initials = "${student.firstName.firstOrNull() ?: ""}${student.lastName.firstOrNull() ?: ""}".uppercase()
     val bgColor = Color(student.avatarColorSeed)
@@ -305,18 +310,18 @@ fun StudentAvatar(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(size)
-            .clip(CircleShape)
+            .size(width = width, height = height)
+            .clip(shape)
             .background(bgColor)
-            .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+            .border(1.5.dp, Color.White.copy(alpha = 0.85f), shape)
     ) {
         if (!student.photoUrl.isNullOrBlank()) {
             AsyncImage(
                 model = student.photoUrl,
                 contentDescription = "Passport photo for ${student.fullName}",
                 modifier = Modifier
-                    .size(size)
-                    .clip(CircleShape),
+                    .fillMaxSize()
+                    .clip(shape),
                 contentScale = ContentScale.Crop
             )
         } else {
@@ -324,7 +329,7 @@ fun StudentAvatar(
                 text = initials.ifBlank { "ST" },
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
-                fontSize = (size.value * 0.36).sp
+                fontSize = (minOf(width.value, height.value) * 0.36).sp
             )
         }
     }
