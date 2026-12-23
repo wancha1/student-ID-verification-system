@@ -112,7 +112,7 @@ jobs:
           KEYSTORE_PATH="$GITHUB_WORKSPACE/release-ci.keystore" \
             STORE_PASSWORD="$STORE_PASSWORD" \
             KEY_PASSWORD="$STORE_PASSWORD" \
-            gradle --no-daemon --no-build-cache -Pscholink.schoolId=staging_school_01 assembleDebug assembleRelease
+            gradle --no-daemon --no-build-cache -Pscholink.schoolId=staging_school_01 "-Pscholink.schoolName=Scholink Staging School" assembleDebug assembleRelease
       - name: Verify compiled APK backend and tenant
         shell: bash
         run: |
