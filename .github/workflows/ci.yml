@@ -16,7 +16,7 @@ on:
 concurrency:
   # Keep push and pull_request runs separate; newer commits supersede stale runs
   # of the same event so the latest release candidate is never queued behind old work.
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}-release-v2
   cancel-in-progress: true
 
 permissions:
