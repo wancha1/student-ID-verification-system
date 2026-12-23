@@ -62,7 +62,8 @@ CREATE POLICY "administrators can update issuer public keys"
   USING (private.is_active_staff(school_id, ARRAY['ADMIN']::text[]))
   WITH CHECK (private.is_active_staff(school_id, ARRAY['ADMIN']::text[]));
 CREATE POLICY "active staff can read issuer public keys"
-  ON public.trusted_issuers FOR SELECT TO authenticated USING (true);
+  ON public.trusted_issuers FOR SELECT TO authenticated
+  USING (private.is_active_staff(school_id, NULL::text[]));
 
 CREATE TABLE public.students (
   id text PRIMARY KEY,
