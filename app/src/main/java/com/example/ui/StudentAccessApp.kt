@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,12 +63,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -308,7 +313,6 @@ fun StudentAccessApp(
             BackHandler(enabled = isMealScannerOpen) { viewModel.closeMealScanner() }
 
             Scaffold(
-                snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
                     if (!isSubScreenOpen) {
                         TopAppBar(
@@ -1018,6 +1022,31 @@ if (user.role == UserRole.ADMINISTRATOR) {
                             }
                         )
                     }
+
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .zIndex(10f)
+                            .pointerInput(snackbarHostState) {
+                                var horizontalTravel = 0f
+                                detectHorizontalDragGestures(
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        horizontalTravel += dragAmount
+                                        change.consume()
+                                    },
+                                    onDragEnd = {
+                                        if (abs(horizontalTravel) >= 72f) {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                        }
+                                        horizontalTravel = 0f
+                                    },
+                                    onDragCancel = { horizontalTravel = 0f }
+                                )
+                            }
+                    )
 
                     if (showSignOutConfirm) {
                         AlertDialog(
