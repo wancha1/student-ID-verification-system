@@ -938,9 +938,6 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         onAddStudent = { newStudent ->
                                             viewModel.registerNewStudent(newStudent)
                                         },
-                                        onDecideStudentRegistration = { studentId, decision, reason ->
-                                            viewModel.decideStudentRegistration(studentId, decision, reason)
-                                        },
                                         mealEligibility = mealEligibility,
                                         onRefreshMealEligibility = { viewModel.refreshMealEligibility() },
                                         onSetMealEligibility = { studentIds, mealType, eligible ->
