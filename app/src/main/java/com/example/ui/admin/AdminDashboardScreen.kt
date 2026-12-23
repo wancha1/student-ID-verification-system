@@ -194,8 +194,6 @@ fun AdminDashboardScreen(
         }
     }
     var showMealEligibilityDialog by remember { mutableStateOf(false) }
-    var studentToReject by remember { mutableStateOf<Student?>(null) }
-    var rejectionReason by remember { mutableStateOf("") }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
