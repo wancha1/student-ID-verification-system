@@ -111,8 +111,13 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   BEGIN
-    INSERT INTO public.students(id,school_id,student_number,name,grade_class)
-    VALUES ('direct-student-forbidden','ltc_school_01','SYN-DIRECT-FORBIDDEN','Forbidden Student','S1-A');
+    INSERT INTO public.students(id,school_id,student_number,name,grade_class,class_id,stream_id)
+    SELECT 'direct-student-forbidden','ltc_school_01','SYN-DIRECT-FORBIDDEN',
+           'Forbidden Student','S1-A',c.id,ss.id
+    FROM public.school_classes c
+    JOIN public.school_streams ss
+      ON ss.school_id=c.school_id AND ss.class_id=c.id AND ss.name='A'
+    WHERE c.school_id='ltc_school_01' AND c.name='S1';
     RAISE EXCEPTION 'Head Teacher directly inserted a student row';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
