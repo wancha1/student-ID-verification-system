@@ -926,6 +926,8 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         scanLogs = scanLogs,
                                         syncInfo = syncInfo,
                                         onTriggerSync = { viewModel.triggerCloudSync() },
+                                        schoolClasses = schoolClasses,
+                                        schoolStreams = schoolStreams,
                                         searchQuery = searchQuery,
                                         feeFilter = feeFilter,
                                         onSearchChange = { viewModel.setSearchQuery(it) },
