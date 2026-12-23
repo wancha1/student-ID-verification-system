@@ -14,9 +14,10 @@ on:
         default: false
 
 concurrency:
-  # Keep push and pull_request runs separate; both events fire for PR branch pushes.
+  # Keep push and pull_request runs separate; newer commits supersede stale runs
+  # of the same event so the latest release candidate is never queued behind old work.
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
