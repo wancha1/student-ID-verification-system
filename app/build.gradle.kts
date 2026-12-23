@@ -9,12 +9,21 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
-val scholinkSchoolId = providers.gradleProperty("scholink.schoolId")
-  .orElse("staging_school_01")
-  .get()
-require(Regex("^[A-Za-z0-9_-]+$").matches(scholinkSchoolId)) {
-  "Invalid scholink.schoolId Gradle property."
+val releaseBuildRequested = gradle.startParameter.taskNames.any {
+  it.contains("release", ignoreCase = true)
 }
+val scholinkSchoolId = providers.gradleProperty("scholink.schoolId").orNull
+  ?: if (releaseBuildRequested) error("Release builds must set -Pscholink.schoolId=<school_id>.") else "staging_school_01"
+val scholinkSchoolName = providers.gradleProperty("scholink.schoolName").orNull
+  ?: if (releaseBuildRequested) error("Release builds must set -Pscholink.schoolName=<school_name>.") else "Scholink Staging School"
+
+require(Regex("^[A-Za-z0-9_-]{2,64}$").matches(scholinkSchoolId)) {
+  "Invalid scholink.schoolId. Use 2-64 letters, numbers, underscores or hyphens."
+}
+require(Regex("^[\\p{L}\\p{N}][\\p{L}\\p{N} .&'()_-]{1,79}$").matches(scholinkSchoolName)) {
+  "Invalid scholink.schoolName. Use 2-80 letters, numbers, spaces or . & ' ( ) _ -."
+}
+val escapedSchoolName = scholinkSchoolName.replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
   namespace = "com.example"
@@ -35,6 +44,8 @@ android {
     // default per-test watchdog window before the explicit test timeout.
     testInstrumentationRunnerArguments["timeout_msec"] = "300000"
     buildConfigField("String", "SCHOLINK_SCHOOL_ID", "\"$scholinkSchoolId\"")
+    buildConfigField("String", "SCHOLINK_SCHOOL_NAME", "\"$escapedSchoolName\"")
+    manifestPlaceholders["scholinkAppLabel"] = scholinkSchoolName
   }
 
   signingConfigs {
