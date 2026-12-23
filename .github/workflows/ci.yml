@@ -443,23 +443,22 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261217001500_scholink_issuer_approval_membership_lock.sql
       # Direct issuer enrollment is tested by the full-schema replay and dedicated issuer-guards workflow.
-      - name: Apply V1 direct student registration
-        env:
-          PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221104503_scholink_v1_direct_student_registration.sql
-      - name: Permit default fee status on direct Head Teacher registration
-        env:
-          PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221120000_scholink_direct_registration_fee_guard.sql
-      - name: Retire V1 issuer approval RPCs
-        env:
-          PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221113034_scholink_v1_retire_issuer_approval.sql
-
       - name: Apply new-student fee default
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261219090000_scholink_default_new_student_fee_outstanding.sql
+      - name: Apply V1 direct student registration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221104503_scholink_v1_direct_student_registration.sql
+      - name: Retire V1 issuer approval RPCs
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221113034_scholink_v1_retire_issuer_approval.sql
+      - name: Permit default fee status on direct Head Teacher registration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221120000_scholink_direct_registration_fee_guard.sql
 
 
       - name: Apply normalized school class and stream migration
