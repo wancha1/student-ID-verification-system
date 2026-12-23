@@ -51,13 +51,13 @@ jobs:
           set -euo pipefail
           bash -n scripts/supabase-real-token-smoke.sh
           bash -n scripts/android-device-smoke.sh
+          bash -n scripts/android-emulator-ci.sh
           bash -n scripts/tests/android-device-smoke-test.sh
           bash -n scripts/tests/staging-target-guard-test.sh
           node --check scripts/issuer-enrollment-staging-smoke.mjs
           bash scripts/tests/staging-target-guard-test.sh
           bash scripts/tests/android-device-smoke-test.sh
-          grep -Fqx '          api-level: 34' .github/workflows/ci.yml
-          grep -Fqx '          script: bash scripts/android-device-smoke.sh' .github/workflows/ci.yml
+          grep -Fqx '        run: bash scripts/android-emulator-ci.sh' .github/workflows/ci.yml
       - name: Generate ephemeral debug keystore
         run: |
           keytool -genkeypair -v \
@@ -150,23 +150,9 @@ jobs:
       - name: Run Android unit tests
         run: gradle --no-daemon -Pscholink.schoolId=staging_school_01 testDebugUnitTest --stacktrace
       - name: Run device smoke tests on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
         env:
-          # Hosted runners may not expose KVM; explicitly permit software emulation.
-          ANDROID_I_WANT_MY_TCG: "yes"
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          emulator-boot-timeout: 900
-          # Instrumentation runs ML Kit and Compose; avoid starving Android system services.
-          ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 4
-          # The action's animation toggle can break the emulator settings service on slow TCG boots.
-          # Keep it disabled here; the smoke script validates the device before instrumentation.
-          disable-animations: false
-          # Run the smoke script as one command; multiline control flow is split by the action.
-          script: bash scripts/android-device-smoke.sh
+          ANDROID_SERIAL: emulator-5554
+        run: bash scripts/android-emulator-ci.sh
       - name: Upload Android instrumentation reports and emulator diagnostics
         if: always()
         uses: actions/upload-artifact@v4
