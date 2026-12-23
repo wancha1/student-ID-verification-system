@@ -14,7 +14,7 @@
 The configured LTC target is:
 
 - Firebase project ID: `gen-lang-client-0207053136`
-- Android application ID: `com.aistudio.studentaccess.xpkz`
+- Android application ID: `com.scholink.app`
 - Named Firestore database ID: `ai-studio-android-oakridge-c82a4d82-3596-4f68-a7ca-a7d4c71aaaba`
 
 These are the project/database identifiers designated for LTC. Before any live migration or production rules deployment, the operator must still verify that the Firebase Console is open to this exact project and named database, confirm a recoverable backup, and obtain explicit school-owner approval for the data-changing operation. The migration script refuses to run unless both the project ID and database ID exactly match this target.
