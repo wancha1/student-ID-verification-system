@@ -86,7 +86,7 @@ class IssuerEnrollmentCoordinator(context: Context) {
             "The challenge belongs to a different enrollment request."
         }
         require(deviceFingerprint == deviceFingerprintSha256()) {
-            "This approved request belongs to a different device."
+            "This enrollment request belongs to a different device."
         }
         require(publicKeyFingerprint == sha256Hex(Base64.decode(publicKeyBase64, Base64.DEFAULT))) {
             "The challenge is not bound to this device's public key."
