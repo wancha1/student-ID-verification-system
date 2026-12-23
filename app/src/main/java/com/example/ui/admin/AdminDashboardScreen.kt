@@ -141,6 +141,9 @@ fun AdminDashboardScreen(
                 else -> roster.sortedWith(compareBy<Student> { it.lastName.lowercase() }.thenBy { it.firstName.lowercase() })
             }
         }
+    val classExportStudents = allStudents
+        .filter { classFilterId == null || it.classId == classFilterId }
+        .sortedWith(compareBy<Student> { it.lastName.lowercase() }.thenBy { it.firstName.lowercase() })
     var importPreview by remember { mutableStateOf<StudentCsvImportPreview?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     var pendingClassCsvExport by remember { mutableStateOf("") }
@@ -754,14 +757,14 @@ fun AdminDashboardScreen(
                 ) { Text("Bulk Import CSV / Excel") }
                 androidx.compose.material3.OutlinedButton(
                     onClick = {
-                        pendingClassCsvExport = ExportManager.generateStudentsExport(displayedStudents, ExportFormat.EXCEL_CSV)
+                        pendingClassCsvExport = ExportManager.generateStudentsExport(classExportStudents, ExportFormat.EXCEL_CSV)
                         val className = classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name }
                             ?.replace(Regex("[^A-Za-z0-9_-]"), "_") ?: "all_classes"
                         classCsvExporter.launch("scholink_${className}_students.csv")
                     },
-                    enabled = displayedStudents.isNotEmpty(),
+                    enabled = classExportStudents.isNotEmpty(),
                     modifier = Modifier.testTag("button_export_class_roster_csv")
-                ) { Text(classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name }?.let { "Export $it CSV" } ?: "Export Visible CSV") }
+                ) { Text(classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name }?.let { "Export $it CSV" } ?: "Export All Classes CSV") }
                 ExtendedFloatingActionButton(
                     onClick = { showAddStudentDialog = true },
                     icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
