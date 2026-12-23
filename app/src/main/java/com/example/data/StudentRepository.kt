@@ -52,7 +52,6 @@ interface StudentRepository {
         students.forEach { addStudent(it).getOrThrow() }
     }
     suspend fun updateStudent(student: Student): Result<Unit>
-    suspend fun decideStudentRegistration(studentId: String, decision: String, reason: String? = null): Result<Unit>
     suspend fun deleteStudent(studentId: String): Result<Unit>
 
     // Card Lifecycle Management
