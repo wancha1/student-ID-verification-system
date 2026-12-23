@@ -103,7 +103,7 @@ data class StudentEntity(
             qrToken = resolvedToken,
             updatedAt = updatedAt,
             isDeleted = isDeleted,
-            registrationStatus = registrationStatus
+            registrationStatus = "APPROVED"
         )
     }
 
@@ -136,7 +136,7 @@ data class StudentEntity(
                 qrToken = student.qrToken,
                 updatedAt = student.updatedAt,
                 isDeleted = student.isDeleted,
-                registrationStatus = student.registrationStatus
+                registrationStatus = "APPROVED"
             )
         }
     }
