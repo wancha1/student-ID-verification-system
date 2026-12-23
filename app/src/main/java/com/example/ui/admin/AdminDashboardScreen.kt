@@ -1,5 +1,7 @@
 package com.example.ui.admin
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +35,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -54,12 +59,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import android.provider.OpenableColumns
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.importing.StudentCsvImportPreview
+import com.example.data.importing.StudentCsvImportValidator
+import com.example.data.importing.StudentXlsxImportReader
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.SchoolClassEntity
 import com.example.data.local.SchoolStreamEntity
@@ -72,7 +82,10 @@ import com.example.model.SyncInfo
 import com.example.model.SyncStatus
 import com.example.model.UserRole
 import com.example.ui.FeeFilter
+import com.example.util.ExportManager
+import java.util.UUID
 import com.example.ui.components.StudentAvatar
+import com.example.ui.components.MultiFormatExportDialog
 import com.example.ui.theme.ApprovedGreen
 import com.example.ui.theme.ApprovedGreenLight
 import com.example.ui.theme.ApprovedGreenText
@@ -100,12 +113,13 @@ fun AdminDashboardScreen(
     onQuickToggleFeeStatus: (studentId: String, currentStatus: FeeStatus) -> Unit,
     onAddStudent: (Student) -> Unit,
     mealEligibility: List<MealEligibilityEntity> = emptyList(),
-    onRefreshMealEligibility: () -> Unit = {},
-    onSetMealEligibility: (studentIds: List<String>, mealType: String, eligible: Boolean) -> Unit = { _, _, _ -> },
-    syncInfo: SyncInfo? = null,
-    onTriggerSync: () -> Unit = {},
     schoolClasses: List<SchoolClassEntity> = emptyList(),
     schoolStreams: List<SchoolStreamEntity> = emptyList(),
+    onRefreshMealEligibility: () -> Unit = {},
+    onSetMealEligibility: (studentIds: List<String>, mealType: String, eligible: Boolean) -> Unit = { _, _, _ -> },
+    onBulkAddStudents: (List<Student>) -> Unit = {},
+    syncInfo: SyncInfo? = null,
+    onTriggerSync: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val totalStudents = allStudents.size
@@ -113,7 +127,75 @@ fun AdminDashboardScreen(
     val roleTheme = LocalRoleTheme.current
 
     var showAddStudentDialog by remember { mutableStateOf(false) }
+    var classFilterId by remember { mutableStateOf<String?>(null) }
+    var classFilterExpanded by remember { mutableStateOf(false) }
+    var sortExpanded by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableStateOf("NAME") }
+    val displayedStudents = filteredStudents
+        .filter { classFilterId == null || it.classId == classFilterId }
+        .let { roster ->
+            when (sortMode) {
+                "ADMISSION" -> roster.sortedBy { it.studentNumber.lowercase() }
+                "NEWEST" -> roster.sortedByDescending { it.updatedAt }
+                else -> roster.sortedWith(compareBy<Student> { it.lastName.lowercase() }.thenBy { it.firstName.lowercase() })
+            }
+        }
+    val classExportStudents = allStudents
+        .filter { classFilterId == null || it.classId == classFilterId }
+        .sortedWith(compareBy<Student> { it.lastName.lowercase() }.thenBy { it.firstName.lowercase() })
+    var importPreview by remember { mutableStateOf<StudentCsvImportPreview?>(null) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    var pendingClassExport by remember { mutableStateOf("") }
+    var showClassExportDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val templateSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
+                    writer.write("student_number,first_name,last_name,gender,class,stream\n")
+                    writer.write("LTC-2026-0001,John,Okello,Male,S1,A\n")
+                    writer.write("LTC-2026-0002,Mary,Auma,Female,S5,Arts\n")
+                } ?: error("Could not create the template file.")
+            }.onFailure { importError = it.localizedMessage ?: "Could not create the template file." }
+        }
+    }
+    val classExportSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(pendingClassExport) }
+                    ?: error("Could not create the class export file.")
+            }.onFailure { importError = it.localizedMessage ?: "Could not export the class roster." }
+        }
+    }
+    val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val result = runCatching {
+                val displayName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else "" }.orEmpty()
+                val mimeType = context.contentResolver.getType(uri).orEmpty()
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    if (mimeType.contains("spreadsheet") || displayName.endsWith(".xlsx", ignoreCase = true)) {
+                        StudentXlsxImportReader.toCsv(input)
+                    } else {
+                        input.bufferedReader().use { it.readText() }
+                    }
+                } ?: error("The selected file could not be opened.")
+            }
+            if (result.isFailure) {
+                importError = result.exceptionOrNull()?.localizedMessage ?: "Could not read the selected file."
+            } else {
+                val preview = StudentCsvImportValidator.preview(
+                    result.getOrThrow(), schoolClasses, schoolStreams,
+                    allStudents.map { it.studentNumber }.toSet()
+                )
+                importPreview = preview
+                importError = preview.fileErrors.firstOrNull()
+            }
+        }
+    }
     var showMealEligibilityDialog by remember { mutableStateOf(false) }
+    var studentToReject by remember { mutableStateOf<Student?>(null) }
+    var rejectionReason by remember { mutableStateOf("") }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -123,7 +205,7 @@ fun AdminDashboardScreen(
                 .padding(horizontal = 16.dp),
             contentPadding = PaddingValues(
                 top = 14.dp,
-                bottom = if (user.role in setOf(UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)) 96.dp else 24.dp
+                bottom = if (user.role == UserRole.ADMINISTRATOR) 96.dp else 24.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -383,15 +465,40 @@ fun AdminDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Student Directory (${filteredStudents.size})",
+                        text = "Student Directory (${displayedStudents.size})",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = if (user.role == UserRole.ADMINISTRATOR) "Tap row to manage" else "Tap row to view",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = if (user.role == UserRole.ADMINISTRATOR) "Tap row to manage" else "Tap row to view",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box {
+                                OutlinedButton(onClick = { classFilterExpanded = true }) {
+                                    Text(classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name } ?: "All classes")
+                                }
+                                DropdownMenu(expanded = classFilterExpanded, onDismissRequest = { classFilterExpanded = false }) {
+                                    DropdownMenuItem(text = { Text("All classes") }, onClick = { classFilterId = null; classFilterExpanded = false })
+                                    schoolClasses.forEach { item ->
+                                        DropdownMenuItem(text = { Text(item.name) }, onClick = { classFilterId = item.id; classFilterExpanded = false })
+                                    }
+                                }
+                            }
+                            Box {
+                                OutlinedButton(onClick = { sortExpanded = true }) {
+                                    Text(when (sortMode) { "ADMISSION" -> "Admission no."; "NEWEST" -> "Newest"; else -> "Name" })
+                                }
+                                DropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
+                                    DropdownMenuItem(text = { Text("Name") }, onClick = { sortMode = "NAME"; sortExpanded = false })
+                                    DropdownMenuItem(text = { Text("Admission number") }, onClick = { sortMode = "ADMISSION"; sortExpanded = false })
+                                    DropdownMenuItem(text = { Text("Newest first") }, onClick = { sortMode = "NEWEST"; sortExpanded = false })
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -425,7 +532,7 @@ fun AdminDashboardScreen(
             }
 
             // 6. Student Directory Rows
-            if (filteredStudents.isEmpty()) {
+            if (displayedStudents.isEmpty()) {
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -471,7 +578,7 @@ fun AdminDashboardScreen(
                     }
                 }
             } else {
-                items(filteredStudents, key = { it.id }) { student ->
+                items(displayedStudents, key = { it.id }) { student ->
                     val isCleared = student.feesStatus == FeeStatus.CLEARED
                     Card(
                         onClick = { onSelectStudent(student.id) },
@@ -572,20 +679,107 @@ fun AdminDashboardScreen(
 
         // Thumb-friendly primary creation action (Administrator only)
         if (user.role == UserRole.ADMINISTRATOR || user.role == UserRole.HEAD_TEACHER_MANAGEMENT) {
-            ExtendedFloatingActionButton(
-                onClick = { showAddStudentDialog = true },
-                icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
-                text = { Text("Register Student", fontWeight = FontWeight.Bold) },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp)
-                    .testTag("fab_register_student")
-            )
+            Column(
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { templateSaver.launch("scholink_student_import_template.csv") },
+                    modifier = Modifier.testTag("button_download_student_csv_template")
+                ) { Text("Download CSV Template") }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { csvPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream")) },
+                    modifier = Modifier.testTag("button_bulk_import_students")
+                ) { Text("Bulk Import CSV / Excel") }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { showClassExportDialog = true },
+                    enabled = classExportStudents.isNotEmpty(),
+                    modifier = Modifier.testTag("button_export_class_roster")
+                ) {
+                    Text(
+                        classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name }
+                            ?.let { "Export $it Roster" } ?: "Export All Classes"
+                    )
+                }
+                ExtendedFloatingActionButton(
+                    onClick = { showAddStudentDialog = true },
+                    icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
+                    text = { Text("Register Student", fontWeight = FontWeight.Bold) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.testTag("fab_register_student")
+                )
+            }
         }
     }
 
+    if (showClassExportDialog) {
+        val selectedClassName = classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name }
+        val safeClassName = selectedClassName?.replace(Regex("[^A-Za-z0-9_-]"), "_") ?: "all_classes"
+        MultiFormatExportDialog(
+            title = "Export student roster",
+            datasetTitle = selectedClassName?.let { "$it Student Roster" } ?: "All Classes Student Roster",
+            subtitle = "Exports the complete selected roster, ignoring screen search and fee filters",
+            recordCount = classExportStudents.size,
+            onDismiss = { showClassExportDialog = false },
+            onExport = { format ->
+                pendingClassExport = ExportManager.generateStudentsExport(classExportStudents, format)
+                showClassExportDialog = false
+                classExportSaver.launch("scholink_${safeClassName}_students.${format.extension}")
+            }
+        )
+    }
+
+    if (importPreview != null) {
+        val preview = importPreview!!
+        AlertDialog(
+            onDismissRequest = { importPreview = null },
+            title = { Text("Review student import") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${preview.rows.size} rows found • ${preview.validRows.size} valid • ${preview.invalidRows.size} need correction")
+                    Text("Required columns: student_number, first_name, last_name, gender, class, stream", style = MaterialTheme.typography.bodySmall)
+                    preview.fileErrors.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+                    preview.invalidRows.take(8).forEach { row ->
+                        Text("Row ${row.lineNumber}: ${row.errors.joinToString(" ")}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (preview.invalidRows.size > 8) Text("And ${preview.invalidRows.size - 8} more rows need correction.", style = MaterialTheme.typography.bodySmall)
+                    if (preview.canImport) Text("All rows passed validation. Import will save them together; ID cards are not issued automatically.")
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = preview.canImport,
+                    onClick = {
+                        val students = preview.validRows.map { row ->
+                            Student(
+                                id = UUID.randomUUID().toString(),
+                                studentNumber = row.studentNumber,
+                                firstName = row.firstName,
+                                lastName = row.lastName,
+                                gradeClass = row.className + "-" + row.streamName,
+                                classId = row.classId,
+                                streamId = row.streamId,
+                                gender = row.gender
+                            )
+                        }
+                        onBulkAddStudents(students)
+                        importPreview = null
+                    }
+                ) { Text("Import ${preview.validRows.size} students") }
+            },
+            dismissButton = { TextButton(onClick = { importPreview = null }) { Text("Cancel") } }
+        )
+    }
+    if (importError != null) {
+        AlertDialog(
+            onDismissRequest = { importError = null },
+            title = { Text("Import file problem") },
+            text = { Text(importError!!) },
+            confirmButton = { TextButton(onClick = { importError = null }) { Text("Close") } }
+        )
+    }
     if (user.role == UserRole.ADMINISTRATOR && showMealEligibilityDialog) {
         MealEligibilityDialog(
             students = allStudents,
