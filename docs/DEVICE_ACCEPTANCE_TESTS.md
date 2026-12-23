@@ -29,7 +29,7 @@ This is an image-decoder integration check on the CI emulator. It does **not** e
 ### Installation and identity
 - [ ] Fresh install succeeds on Android 8.0+.
 - [ ] App launches without a crash.
-- [ ] Package identity is `com.aistudio.studentaccess.xpkz`.
+- [ ] Package identity is `com.scholink.app`.
 - [ ] App icon, name, school branding, and version are correct.
 - [ ] Production APK signature is valid.
 - [ ] Installing a newer APK signed by the same key updates the existing install without clearing Room data.
