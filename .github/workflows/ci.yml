@@ -431,16 +431,55 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261217001500_scholink_issuer_approval_membership_lock.sql
 
+      - name: Apply V1 direct issuer enrollment migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221092701_scholink_v1_direct_issuer_enrollment.sql
+
+      - name: Retire issuer approval endpoints
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221113034_scholink_v1_retire_issuer_approval.sql
+
+      - name: Verify direct issuer enrollment boundaries
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/issuer-approval-membership-guards.sql
+
       - name: Apply new-student fee default
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261219090000_scholink_default_new_student_fee_outstanding.sql
 
+      - name: Prepare synthetic legacy registrations for workflow retirement
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-retirement-fixture.sql
 
-      - name: Verify student registration approval security boundaries
+      - name: Apply V1 direct student registration migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221104503_scholink_v1_direct_student_registration.sql
+
+      - name: Verify V1 direct student registration boundaries
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-approval.sql
+
+      - name: Apply normalized school class and stream migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261222100000_scholink_school_classes_and_streams.sql
+
+      - name: Apply Head Teacher class and stream registration RPC
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223100000_scholink_headteacher_class_stream_registration.sql
+
+      - name: Verify school class and stream integrity
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/school-class-stream-integrity.sql
       - name: Verify concurrent receipt-aware meal submissions are serialized
         env:
           PGPASSWORD: postgres
