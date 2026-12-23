@@ -14,10 +14,10 @@ psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000002', false);
 SELECT set_config('test.staff_authorized', 'true', false);
 SELECT set_config('test.staff_role', 'ADMIN', false);
-SELECT set_config('test.staff_school_id', 'school-test', false);
+SELECT set_config('test.staff_school_id', 'ltc_school_01', false);
 SET ROLE authenticated;
 SELECT public.scholink_set_meal_eligibility(
-  'school-test', ARRAY['student-test-1']::text[], 'DINNER', true,
+  'ltc_school_01', ARRAY['reg-direct-admin']::text[], 'DINNER', true,
   private.scholink_local_date(), NULL
 );
 "
@@ -29,13 +29,13 @@ psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000002', false);
 SELECT set_config('test.staff_authorized', 'true', false);
 SELECT set_config('test.staff_role', 'ADMIN', false);
-SELECT set_config('test.staff_school_id', 'school-test', false);
+SELECT set_config('test.staff_school_id', 'ltc_school_01', false);
 SET ROLE authenticated;
 BEGIN;
 SELECT public.scholink_insert_meal_with_receipt(jsonb_build_object(
-  'school_id', 'school-test',
+  'school_id', 'ltc_school_01',
   'id', 'meal-receipt-concurrent-event-001',
-  'student_id', 'student-test-1',
+  'student_id', 'reg-direct-admin',
   'meal_type', 'BREAKFAST',
   'meal_date', private.scholink_local_date()::text,
   'status', 'SERVED',
@@ -71,12 +71,12 @@ psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000002', false);
 SELECT set_config('test.staff_authorized', 'true', false);
 SELECT set_config('test.staff_role', 'ADMIN', false);
-SELECT set_config('test.staff_school_id', 'school-test', false);
+SELECT set_config('test.staff_school_id', 'ltc_school_01', false);
 SET ROLE authenticated;
 SELECT public.scholink_insert_meal_once(jsonb_build_object(
-  'school_id', 'school-test',
+  'school_id', 'ltc_school_01',
   'id', 'meal-receipt-concurrent-event-001',
-  'student_id', 'student-test-1',
+  'student_id', 'reg-direct-admin',
   'meal_type', 'DINNER',
   'meal_date', private.scholink_local_date()::text,
   'status', 'SERVED',
@@ -90,12 +90,12 @@ SECOND_RESULT="$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000002', false);
 SELECT set_config('test.staff_authorized', 'true', false);
 SELECT set_config('test.staff_role', 'ADMIN', false);
-SELECT set_config('test.staff_school_id', 'school-test', false);
+SELECT set_config('test.staff_school_id', 'ltc_school_01', false);
 SET ROLE authenticated;
 SELECT public.scholink_insert_meal_with_receipt(jsonb_build_object(
-  'school_id', 'school-test',
+  'school_id', 'ltc_school_01',
   'id', 'meal-receipt-concurrent-event-001',
-  'student_id', 'student-test-1',
+  'student_id', 'reg-direct-admin',
   'meal_type', 'LUNCH',
   'meal_date', private.scholink_local_date()::text,
   'status', 'SERVED',
@@ -123,7 +123,7 @@ fi
 
 RECEIPT_COUNT="$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -qAt -c "
 SELECT count(*) FROM public.meal_sync_rejection_receipts
-WHERE school_id='school-test' AND meal_event_id='meal-receipt-concurrent-event-001';
+WHERE school_id='ltc_school_01' AND meal_event_id='meal-receipt-concurrent-event-001';
 ")"
 if [[ "$RECEIPT_COUNT" != "1" ]]; then
   echo "Expected exactly one rejection receipt; found $RECEIPT_COUNT"
@@ -132,7 +132,7 @@ fi
 
 MEAL_COUNT="$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -qAt -c "
 SELECT count(*) FROM public.meals
-WHERE school_id='school-test' AND id='meal-receipt-concurrent-event-001';
+WHERE school_id='ltc_school_01' AND id='meal-receipt-concurrent-event-001';
 ")"
 if [[ "$MEAL_COUNT" != "0" ]]; then
   echo "Rejected event unexpectedly persisted as a meal; count=$MEAL_COUNT"
