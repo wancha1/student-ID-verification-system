@@ -31,8 +31,8 @@ class IssuerEnrollmentCoordinator(context: Context) {
         preferStrongBox: Boolean = true
     ): String {
         require(schoolId.isNotBlank()) { "School ID is required." }
-        // Generate the device key before the approval request so leadership approves
-        // this exact public key; a different key cannot be substituted afterward.
+        // Generate or reuse the device key before direct enrollment; proof-of-possession
+        // must be signed by this exact Keystore key before the server trusts it.
         if (!KeystoreIssuerManager.hasIssuerKey()) {
             KeystoreIssuerManager.generateIssuerKey(preferStrongBox = preferStrongBox)
         }
@@ -54,8 +54,7 @@ class IssuerEnrollmentCoordinator(context: Context) {
 
     suspend fun completeEnrollmentProof(
         requestId: String,
-        deviceLabel: String = "Scholink Authoritative Issuer",
-        preferStrongBox: Boolean = true
+        deviceLabel: String = "Scholink Authoritative Issuer"
     ): IssuerEnrollmentResult {
         require(requestId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid issuer request ID." }
         if (!KeystoreIssuerManager.hasIssuerKey()) {
