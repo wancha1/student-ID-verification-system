@@ -49,7 +49,7 @@ class StudentCsvImportValidatorTest {
     @Test
     fun validatesOneThousandStudentRowsAndResolvesEveryPermanentClassAndStreamId() {
         val rows = (1..1_000).joinToString("\n") { index ->
-            val (className, streamName) = when (index % 6) {
+            val (className, streamName) = when ((index - 1) % 6) {
                 0 -> "S1" to "A"
                 1 -> "S2" to "B"
                 2 -> "S3" to "C"
@@ -87,6 +87,6 @@ class StudentCsvImportValidatorTest {
         assertEquals(0, preview.invalidRows.size)
         assertTrue(preview.rows.all { it.classId != null && it.streamId != null })
         assertEquals("class-s1", preview.rows.first().classId)
-        assertEquals("class-s6", preview.rows.last().classId)
+        assertEquals("class-s4", preview.rows.last().classId)
     }
 }
