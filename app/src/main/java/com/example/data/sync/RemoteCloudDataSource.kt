@@ -8,6 +8,8 @@ import com.example.data.local.MealResolutionAuditEntity
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.ScanLogEntity
 import com.example.data.local.StudentEntity
+import com.example.data.local.SchoolClassEntity
+import com.example.data.local.SchoolStreamEntity
 import com.example.model.FeeStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -62,6 +64,8 @@ data class MealRecordSyncOutcome(
 )
 
 interface RemoteCloudDataSource {
+    suspend fun fetchSchoolClasses(): Result<List<SchoolClassEntity>> = Result.success(emptyList())
+    suspend fun fetchSchoolStreams(): Result<List<SchoolStreamEntity>> = Result.success(emptyList())
     suspend fun fetchStudentsUpdatedSince(timestamp: Long): Result<List<StudentEntity>>
     suspend fun fetchCardsUpdatedSince(timestamp: Long): Result<List<CardEntity>>
     suspend fun fetchGateLogsUpdatedSince(timestamp: Long): Result<List<ScanLogEntity>> = Result.success(emptyList())
