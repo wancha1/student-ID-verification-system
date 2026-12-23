@@ -96,7 +96,7 @@ SELECT public.scholink_insert_meal_with_receipt(jsonb_build_object(
   'school_id', 'ltc_school_01',
   'id', 'meal-receipt-concurrent-event-001',
   'student_id', 'reg-direct-admin',
-  'meal_type', 'LUNCH',
+  'meal_type', 'DINNER',
   'meal_date', private.scholink_local_date()::text,
   'status', 'SERVED',
   'serving_station', 'Concurrency Test B',
