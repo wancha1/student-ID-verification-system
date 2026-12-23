@@ -180,7 +180,7 @@ class SupabaseCloudBackend(
                 qrToken = row.qrToken.orEmpty(),
                 updatedAt = row.updatedAtMs,
                 isDeleted = row.isDeleted,
-                registrationStatus = row.registrationStatus
+                registrationStatus = "APPROVED"
             )
         }
     }
@@ -808,7 +808,7 @@ class SupabaseCloudBackend(
                 transportRoute = s.transportRoute, gender = s.gender,
                 avatarColorSeed = s.avatarColorSeed, homeroomTeacher = s.homeroomTeacher,
                 academicYear = s.academicYear, qrToken = s.qrToken, updatedAtMs = s.updatedAt,
-                    isDeleted = s.isDeleted, registrationStatus = s.registrationStatus
+                    isDeleted = s.isDeleted, registrationStatus = "APPROVED"
                 )
             }
         }
