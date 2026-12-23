@@ -469,6 +469,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223180000_scholink_require_class_stream_for_new_students.sql
+      - name: Remove duplicate permissive Admin RLS policies
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223190000_scholink_remove_duplicate_admin_policies.sql
       - name: Verify school class and stream integrity
         env:
           PGPASSWORD: postgres
