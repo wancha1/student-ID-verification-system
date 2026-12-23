@@ -45,4 +45,48 @@ class StudentCsvImportValidatorTest {
         assertFalse(preview.canImport)
         assertTrue(preview.rows.single().errors.any { it.contains("not available in S1") })
     }
+
+    @Test
+    fun validatesOneThousandStudentRowsAndResolvesEveryPermanentClassAndStreamId() {
+        val rows = (1..1_000).joinToString("\\n") { index ->
+            val (className, streamName) = when (index % 6) {
+                0 -> "S1" to "A"
+                1 -> "S2" to "B"
+                2 -> "S3" to "C"
+                3 -> "S4" to "D"
+                4 -> "S5" to "Science 1"
+                else -> "S6" to "Arts"
+            }
+            "LTC${index.toString().padStart(4, '0')},Student${index},Surname${index},Male,$className,$streamName"
+        }
+        val allClasses = listOf(
+            SchoolClassEntity("class-s1", "school-1", "S1", "O_LEVEL"),
+            SchoolClassEntity("class-s2", "school-1", "S2", "O_LEVEL"),
+            SchoolClassEntity("class-s3", "school-1", "S3", "O_LEVEL"),
+            SchoolClassEntity("class-s4", "school-1", "S4", "O_LEVEL"),
+            SchoolClassEntity("class-s5", "school-1", "S5", "A_LEVEL"),
+            SchoolClassEntity("class-s6", "school-1", "S6", "A_LEVEL")
+        )
+        val allStreams = allClasses.flatMap { schoolClass ->
+            val names = if (schoolClass.name in setOf("S1", "S2", "S3", "S4")) {
+                listOf("A", "B", "C", "D")
+            } else {
+                listOf("Science 1", "Science 2", "Arts")
+            }
+            names.mapIndexed { index, name ->
+                SchoolStreamEntity("stream-${schoolClass.name.lowercase()}-$index", "school-1", schoolClass.id, name)
+            }
+        }
+        val csv = "student_number,first_name,last_name,gender,class,stream\\n$rows"
+
+        val preview = StudentCsvImportValidator.preview(csv, allClasses, allStreams, emptySet())
+
+        assertTrue("A valid 1,000-row roster should be importable: ${preview.fileErrors} / ${preview.invalidRows.take(5)}", preview.canImport)
+        assertEquals(1_000, preview.rows.size)
+        assertEquals(1_000, preview.validRows.size)
+        assertEquals(0, preview.invalidRows.size)
+        assertTrue(preview.rows.all { it.classId != null && it.streamId != null })
+        assertEquals("class-s1", preview.rows.first().classId)
+        assertEquals("class-s6", preview.rows.last().classId)
+    }
 }
