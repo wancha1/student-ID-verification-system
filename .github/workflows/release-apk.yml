@@ -134,11 +134,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon -Pscholink.schoolId=staging_school_01 generateDebugBuildConfig
+          gradle --no-daemon -Pscholink.schoolId=staging_school_01 -Pscholink.schoolName='Scholink Staging School' generateDebugBuildConfig
           config="app/build/generated/source/buildConfig/debug/com/example/BuildConfig.java"
           test -s "$config"
           grep -Fq 'SUPABASE_URL = "https://jzsjdybruowhlqzfqoej.supabase.co";' "$config"
           grep -Fq 'SCHOLINK_SCHOOL_ID = "staging_school_01";' "$config"
+grep -Fq 'SCHOLINK_SCHOOL_NAME = "Scholink Staging School";' "$config"
 
       - name: Validate and load permanent signing key
         env:
