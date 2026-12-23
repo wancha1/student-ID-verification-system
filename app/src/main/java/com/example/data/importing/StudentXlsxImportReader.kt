@@ -55,12 +55,18 @@ object StudentXlsxImportReader {
                 count++
                 require(count <= MAX_ZIP_ENTRIES) { "The Excel file contains too many internal files." }
                 if (!entry.isDirectory) {
-                    val bytes = zip.readBytes()
-                    totalBytes += bytes.size
-                    require(totalBytes <= MAX_UNCOMPRESSED_BYTES) {
-                        "The Excel file is too large to safely import (maximum 25 MB uncompressed)."
+                    val buffer = ByteArray(8 * 1024)
+                    val output = java.io.ByteArrayOutputStream()
+                    while (true) {
+                        val read = zip.read(buffer)
+                        if (read < 0) break
+                        totalBytes += read
+                        require(totalBytes <= MAX_UNCOMPRESSED_BYTES) {
+                            "The Excel file is too large to safely import (maximum 25 MB uncompressed)."
+                        }
+                        output.write(buffer, 0, read)
                     }
-                    entries[entry.name.replace('\\', '/')] = bytes
+                    entries[entry.name.replace('\\', '/')] = output.toByteArray()
                 }
                 zip.closeEntry()
             }
