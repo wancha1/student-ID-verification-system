@@ -170,6 +170,8 @@ class NetworkRecoverySyncTest {
     ) : RemoteCloudDataSource by delegate {
         val batchSizes = mutableListOf<Int>()
 
+        suspend fun fetchAllRemoteStudents() = delegate.fetchAllRemoteStudents()
+
         override suspend fun pushStudentChanges(students: List<StudentEntity>): Result<Unit> {
             batchSizes += students.size
             if (failuresRemaining > 0) {
