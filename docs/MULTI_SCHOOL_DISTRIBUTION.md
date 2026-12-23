@@ -2,7 +2,7 @@
 
 ## Operating model
 
-Scholink uses one shared Android codebase and one shared Supabase project for multiple school tenants. Each school's records remain separated by the immutable `school_id` boundary enforced by PostgreSQL policies and authenticated staff membership.
+Scholink is being prepared for one shared Android codebase and one shared Supabase project serving multiple school tenants. Each school's records must remain separated by the `school_id` boundary enforced by PostgreSQL policies and authenticated staff membership. **This is not yet an approved multi-school production service:** the current production project is documented as the Lira Town College deployment and contains only the LTC tenant. Do not onboard another school until the consolidated release candidate passes the cross-school tests and production tenant provisioning is reviewed.
 
 The current distribution mode is **one school-configured APK per school**, built from the same source repository. It is not a separate codebase or Supabase project per school.
 
@@ -45,7 +45,7 @@ A school-specific APK is not sufficient to create or authorize a tenant. Before 
 5. Confirm the school is active and verify that each role can access only its own school's records.
 6. Record the subscription status in the platform's billing process. Subscription enforcement is not implemented by this build configuration.
 
-Never put a Supabase service-role or secret key in the APK. All schools use the same project URL and publishable key; PostgreSQL RLS and server-side membership checks remain the security boundary.
+Never put a Supabase service-role or secret key in the APK. The intended shared deployment uses one project URL and publishable key for all schools; PostgreSQL RLS and server-side membership checks remain the security boundary. The current production project URL is still the LTC-configured project, so this build configuration alone does not convert its production tenant setup or authorize onboarding.
 
 ## Important limitations
 
