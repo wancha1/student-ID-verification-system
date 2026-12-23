@@ -210,6 +210,8 @@ SELECT set_config('test.staff_role','ADMIN',false);
 -- Approved V1 registrations pass the database card, gate and meal guards.
 INSERT INTO public.cards(school_id,id,student_id,status)
 VALUES ('ltc_school_01','card-direct-v1','reg-direct-admin','ACTIVE');
+INSERT INTO public.cards(school_id,id,student_id,status)
+VALUES ('ltc_school_01','card-direct-ht','reg-direct-ht','ACTIVE');
 INSERT INTO public.meals(
   school_id,id,student_id,student_number,student_name,grade_class,meal_type,
   meal_date,status,serving_station,timestamp_ms
