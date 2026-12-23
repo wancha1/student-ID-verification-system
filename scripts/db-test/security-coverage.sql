@@ -303,8 +303,8 @@ VALUES
   ('school-other','00000000-0000-0000-0000-000000000707',
    'Synthetic Other-School Admin','other-school-admin@example.invalid','ADMIN',true,false);
 
-INSERT INTO public.students (id,school_id,student_number,name,grade_class,fee_status,is_deleted)
-VALUES ('student-other-tenant','school-other','SYN-OTHER-001','Synthetic Other Tenant Student','Senior 1-A','CLEARED',false);
+INSERT INTO public.students (id,school_id,student_number,name,grade_class,is_deleted)
+VALUES ('student-other-tenant','school-other','SYN-OTHER-001','Synthetic Other Tenant Student','Senior 1-A',false);
 
 INSERT INTO public.student_private (school_id,student_id,guardian_name)
 VALUES ('school-other','student-other-tenant','Synthetic Other Guardian');
