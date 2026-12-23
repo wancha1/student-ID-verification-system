@@ -1675,8 +1675,13 @@ class MainViewModel(
                     deviceLabel = android.os.Build.MODEL.take(120),
                     preferStrongBox = preferStrongBox
                 )
+                val result = coordinator.completeDirectEnrollment(
+                    requestId = requestId,
+                    deviceLabel = android.os.Build.MODEL.take(120),
+                    preferStrongBox = preferStrongBox
+                )
                 _userFeedbackMessage.value =
-                    "Issuer enrollment request created. Complete device proof-of-possession to activate signing. Request ID: $requestId"
+                    "Issuer key ${result.keyId} is trusted and signing is enabled on this device."
             } catch (error: Exception) {
                 _userFeedbackMessage.value =
                     "Issuer enrollment request failed: ${error.message ?: "Unknown error"}"
