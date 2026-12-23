@@ -41,11 +41,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# GitHub-hosted runners install the SDK tools under ANDROID_HOME, but do not
+# always add sdkmanager/avdmanager to PATH.
+sdkmanager_bin="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"
+avdmanager_bin="$(find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager -print -quit 2>/dev/null || true)"
+if [[ -z "$sdkmanager_bin" || -z "$avdmanager_bin" ]]; then
+  echo "::error::Android command-line tools are missing under ANDROID_HOME=$ANDROID_HOME"
+  exit 1
+fi
+
 echo "Installing Android 14 Google APIs system image if missing."
-yes | sdkmanager --licenses >/dev/null
-sdkmanager --install "$system_image"
-if ! avdmanager list avd | grep -Fq "Name: $avd_name"; then
-  echo "no" | avdmanager create avd --force --name "$avd_name" --package "$system_image" --device pixel_2
+yes | "$sdkmanager_bin" --licenses >/dev/null
+"$sdkmanager_bin" --install "$system_image"
+if ! "$avdmanager_bin" list avd | grep -Fq "Name: $avd_name"; then
+  echo "no" | "$avdmanager_bin" create avd --force --name "$avd_name" --package "$system_image" --device pixel_2
 fi
 
 echo "Starting emulator $avd_name."
