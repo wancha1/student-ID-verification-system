@@ -158,6 +158,8 @@ class SupabaseCloudBackend(
                 lastName = row.lastName.orEmpty(),
                 photoUrl = downloadPhotoToCache(row.photoPath, row.id),
                 accessStatus = row.accessStatus,
+                classId = row.classId,
+                streamId = row.streamId,
                 gradeClass = listOfNotNull(
                     row.className?.takeIf { it.isNotBlank() },
                     row.stream?.takeIf { it.isNotBlank() }
@@ -318,6 +320,30 @@ class SupabaseCloudBackend(
         val role = activeRole()
         if (role !in setOf("ADMIN", "HEAD_TEACHER")) {
             throw SecurityException("Only an Admin or Head Teacher can submit or edit student records.")
+        }
+
+        if (role == "ADMIN") {
+            val studentRows = students.map { student ->
+                StudentRow.from(student, schoolId, uploadPhotoIfLocal(student))
+            }
+            val privateRows = students.map { student ->
+                StudentPrivateRow(
+                    schoolId = schoolId,
+                    studentId = student.id,
+                    guardianName = student.guardianName.takeIf { it.isNotBlank() },
+                    guardianPhone = student.guardianPhone.takeIf { it.isNotBlank() },
+                    emergencyContact = student.emergencyContact.takeIf { it.isNotBlank() },
+                    notes = student.notes.takeIf { it.isNotBlank() },
+                    updatedAtMs = student.updatedAt
+                )
+            }
+            studentRows.chunked(100).forEach { batch ->
+                client.from("students").upsert(batch) { onConflict = "school_id,id" }
+            }
+            privateRows.chunked(100).forEach { batch ->
+                client.from("student_private").upsert(batch) { onConflict = "school_id,student_id" }
+            }
+            return@runCatching
         }
 
         for (student in students) {
@@ -750,6 +776,8 @@ class SupabaseCloudBackend(
         @SerialName("access_status") val accessStatus: String = "APPROVED",
         @SerialName("fee_status") val feeStatus: String = "OUTSTANDING",
         @SerialName("grade_class") val gradeClass: String = "",
+        @SerialName("class_id") val classId: String? = null,
+        @SerialName("stream_id") val streamId: String? = null,
         @SerialName("class_name") val className: String? = null,
         val stream: String? = null,
         @SerialName("is_day_scholar") val isDayScholar: Boolean = false,
@@ -775,6 +803,7 @@ class SupabaseCloudBackend(
                     accessStatus = s.accessStatus, feeStatus = s.feesStatus, gradeClass = s.gradeClass,
                     className = classParts.firstOrNull()?.trim(),
                     stream = classParts.getOrNull(1)?.trim(),
+                    classId = s.classId, streamId = s.streamId,
                     isDayScholar = s.isDayScholar, dayScholarType = s.dayScholarType,
                 transportRoute = s.transportRoute, gender = s.gender,
                 avatarColorSeed = s.avatarColorSeed, homeroomTeacher = s.homeroomTeacher,
