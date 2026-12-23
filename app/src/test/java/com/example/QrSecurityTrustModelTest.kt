@@ -664,7 +664,7 @@ class QrSecurityTrustModelTest {
         val scanResult = roomRepository.verifyStudentByQr(futurePayload)
         assertTrue("Future card must be rejected as InvalidQr", scanResult is StudentScanResult.InvalidQr)
         val invalid = scanResult as StudentScanResult.InvalidQr
-        assertTrue("Error message must indicate card not yet valid", invalid.errorReason.contains("not yet valid", ignoreCase = true))
+        assertTrue("Error message must indicate card not yet valid", invalid.errorReason.contains("not active yet", ignoreCase = true))
     }
 
     // =========================================================================
@@ -692,7 +692,7 @@ class QrSecurityTrustModelTest {
         val scanResult = roomRepository.verifyStudentByQr(roguePayload)
         assertTrue("Card with untrusted issuer key must be rejected as InvalidQr", scanResult is StudentScanResult.InvalidQr)
         val invalid = scanResult as StudentScanResult.InvalidQr
-        assertTrue(invalid.errorReason.contains("Untrusted issuer", ignoreCase = true))
+        assertTrue(invalid.errorReason.contains("device this scanner does not recognize", ignoreCase = true))
     }
 
     // =========================================================================
@@ -713,8 +713,7 @@ class QrSecurityTrustModelTest {
         val revokedScan = roomRepository.verifyStudentByQr(validPayload1)
         assertTrue("Card from revoked issuer must be rejected as InvalidQr", revokedScan is StudentScanResult.InvalidQr)
         val invalid = revokedScan as StudentScanResult.InvalidQr
-        assertTrue(invalid.errorReason.contains("Untrusted issuer", ignoreCase = true) ||
-                   invalid.errorReason.contains("revoked", ignoreCase = true))
+        assertTrue(invalid.errorReason.contains("device this scanner does not recognize", ignoreCase = true))
     }
 
     // =========================================================================
