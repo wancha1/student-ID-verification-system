@@ -56,14 +56,14 @@ class StudentXlsxImportReaderTest {
             "LTC0001", firstName, "Okello", "Male", "S1", "A"
         )
         val sharedStrings = values.joinToString("") { value ->
-            "<si><t>\${xmlEscape(value)}</t></si>"
+            "<si><t>${xmlEscape(value)}</t></si>"
         }
         val headerCells = (0..5).joinToString("") { column ->
-            "<c r=\"\${columnName(column)}1\" t=\"s\"><v>$column</v></c>"
+            "<c r=\"${columnName(column)}1\" t=\"s\"><v>$column</v></c>"
         }
         val studentCells = (6..11).joinToString("") { index ->
             val column = index - 6
-            "<c r=\"\${columnName(column)}2\" t=\"s\"><v>$index</v></c>"
+            "<c r=\"${columnName(column)}2\" t=\"s\"><v>$index</v></c>"
         }
         val worksheet = """
             <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -76,7 +76,7 @@ class StudentXlsxImportReaderTest {
         val entries = linkedMapOf(
             "xl/workbook.xml" to """<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Students" sheetId="1" r:id="rId1"/></sheets></workbook>""",
             "xl/_rels/workbook.xml.rels" to """<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>""",
-            "xl/sharedStrings.xml" to """<sst count="\${values.size}" uniqueCount="\${values.size}">$sharedStrings</sst>""",
+            "xl/sharedStrings.xml" to """<sst count="${values.size}" uniqueCount="${values.size}">$sharedStrings</sst>""",
             "xl/worksheets/sheet1.xml" to worksheet
         )
         val output = ByteArrayOutputStream()
