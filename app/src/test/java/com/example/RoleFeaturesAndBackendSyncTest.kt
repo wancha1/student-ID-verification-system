@@ -606,4 +606,51 @@ class RoleFeaturesAndBackendSyncTest {
     }
 
 
+
+    @Test
+    fun gateAndMealScannersRefreshMissingRosterOnceBeforeRetryingValidQr() = runBlocking {
+        val gateDatabase = AppDatabase.createInMemory(context)
+        val mealDatabase = AppDatabase.createInMemory(context)
+        try {
+            val gateRepository = RoomStudentRepository(gateDatabase, cloudBackend)
+            gateRepository.initialize()
+            gateRepository.setNetworkOnline(true)
+            val gateViewModel = MainViewModel(gateRepository)
+            gateViewModel.loginAs(UserRole.GATE_STAFF, "Gate Test")
+
+            gateViewModel.handleBarcodeScan(boardingQrPayload, context)
+            waitUntil { gateViewModel.currentScannedStudent.value?.id == boardingStudentId }
+            assertTrue(
+                "Gate must refresh a missing local card and then identify the student",
+                gateViewModel.activeScanResult.value is StudentScanResult.Success
+            )
+
+            val mealRepository = RoomStudentRepository(mealDatabase, cloudBackend)
+            mealRepository.initialize()
+            mealRepository.setNetworkOnline(true)
+            val mealViewModel = MainViewModel(mealRepository)
+            mealViewModel.loginAs(UserRole.MEAL_SERVING_STAFF, "Meal Test")
+            mealViewModel.verifyAndServeMeal(boardingQrPayload, context)
+
+            waitUntil { mealViewModel.currentScannedStudent.value?.id == boardingStudentId }
+            assertFalse(
+                "Meal verification must not report Student Not Found after a successful roster refresh",
+                mealViewModel.mealScanOutcome.value is MealVerificationResult.StudentNotFound
+            )
+            assertTrue(
+                "The meal remains subject to school eligibility policy",
+                mealViewModel.mealScanOutcome.value is MealVerificationResult.PolicyPending ||
+                    mealViewModel.mealScanOutcome.value is MealVerificationResult.BlockedNoClearance
+            )
+            assertTrue(
+                "No meal is served without policy approval",
+                mealDatabase.mealRecordDao().observeAll().first().isEmpty()
+            )
+        } finally {
+            gateDatabase.close()
+            mealDatabase.close()
+        }
+    }
+
+
 }

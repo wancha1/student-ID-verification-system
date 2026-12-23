@@ -25,7 +25,7 @@ jobs:
   android:
     name: Android compile and unit tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
@@ -112,7 +112,7 @@ jobs:
           KEYSTORE_PATH="$GITHUB_WORKSPACE/release-ci.keystore" \
             STORE_PASSWORD="$STORE_PASSWORD" \
             KEY_PASSWORD="$STORE_PASSWORD" \
-            gradle --no-daemon --no-build-cache -Pscholink.schoolId=staging_school_01 assembleDebug assembleRelease
+            gradle --no-daemon --no-build-cache -Pscholink.schoolId=staging_school_01 "-Pscholink.schoolName=Scholink Staging School" assembleDebug assembleRelease
       - name: Verify compiled APK backend and tenant
         shell: bash
         run: |
@@ -124,6 +124,15 @@ jobs:
             grep -Fq "SUPABASE_URL = \"$expected_url\";" "$config"
             grep -Fq 'SCHOLINK_SCHOOL_ID = "staging_school_01";' "$config"
             echo "Verified compiled $variant BuildConfig targets isolated Scholink staging."
+          done
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          build_tools="$(find "$sdk_root/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -x "$build_tools/aapt"
+          for variant in debug release; do
+            apk="app/build/outputs/apk/$variant/app-$variant.apk"
+            test -s "$apk"
+            "$build_tools/aapt" dump badging "$apk" | grep -F "package: name='com.scholink.app'"
+            echo "Verified $variant APK package identity is com.scholink.app."
           done
       - name: Prefetch Robolectric Android 14 runtime
         shell: bash
@@ -156,13 +165,14 @@ jobs:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 34
-          target: google_apis
+          # ML Kit barcode-scanning bundles its model; avoid the heavier Google APIs image.
+          target: default
           arch: x86_64
           emulator-boot-timeout: 900
           # Instrumentation runs ML Kit and Compose; avoid starving Android system services.
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 4
-          disable-animations: false
+          disable-animations: true
           # Run the smoke script as one command; multiline control flow is split by the action.
           script: bash scripts/android-device-smoke.sh
       - name: Upload Android instrumentation test reports

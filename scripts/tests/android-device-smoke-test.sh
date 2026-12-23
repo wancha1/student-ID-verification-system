@@ -38,7 +38,7 @@ case "$args" in
   *"devices -l")
     echo "List of devices attached"
     ;;
-  *"logcat -d -t 1000"|"shell service list"|"shell getprop sys.boot_completed"|"shell getprop ro.build.version.sdk")
+  *"logcat -d -t 1000"|"logcat -d -v threadtime"|"shell service list"|"shell getprop sys.boot_completed"|"shell getprop ro.build.version.sdk")
     ;;
   *)
     echo "Unexpected fake adb invocation: $args" >&2
