@@ -323,12 +323,21 @@ class LtcSystemVerificationTest {
             viewModel.registerNewStudent(newStudent) { success, _ -> mealStaffRegistrationSucceeded = success }
             assertFalse("Meal Staff cannot register students", mealStaffRegistrationSucceeded)
 
-            // Admin is the only V1 role allowed to register shared student records.
+            // Both leadership roles register directly in V1; no Admin approval step exists.
+            viewModel.loginAs(UserRole.HEAD_TEACHER_MANAGEMENT)
+            assertEquals(UserRole.HEAD_TEACHER_MANAGEMENT, viewModel.currentUser.value?.role)
+            val headTeacherStudent = newStudent.copy(id = "headteacher-add-01", studentNumber = "LTC-2026-9988")
+            var headTeacherRegistrationSucceeded = false
+            viewModel.registerNewStudent(headTeacherStudent) { success, _ -> headTeacherRegistrationSucceeded = success }
+            assertTrue("Head Teacher can register students directly", headTeacherRegistrationSucceeded)
+            assertEquals("APPROVED", repository.getStudentById(headTeacherStudent.id)?.registrationStatus)
+
             viewModel.loginAs(UserRole.ADMINISTRATOR)
             assertEquals(UserRole.ADMINISTRATOR, viewModel.currentUser.value?.role)
             var adminRegistrationSucceeded = false
             viewModel.registerNewStudent(newStudent) { success, _ -> adminRegistrationSucceeded = success }
-            assertTrue("Administrator can register students", adminRegistrationSucceeded)
+            assertTrue("Administrator can register students directly", adminRegistrationSucceeded)
+            assertEquals("APPROVED", repository.getStudentById(newStudent.id)?.registrationStatus)
         }
     }
 
