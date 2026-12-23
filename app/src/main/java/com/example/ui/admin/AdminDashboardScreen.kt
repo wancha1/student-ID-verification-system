@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import android.provider.OpenableColumns
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.importing.StudentCsvImportPreview
 import com.example.data.importing.StudentCsvImportValidator
+import com.example.data.importing.StudentXlsxImportReader
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.SchoolClassEntity
 import com.example.data.local.SchoolStreamEntity
@@ -80,6 +82,8 @@ import com.example.model.SyncInfo
 import com.example.model.SyncStatus
 import com.example.model.UserRole
 import com.example.ui.FeeFilter
+import com.example.util.ExportFormat
+import com.example.util.ExportManager
 import java.util.UUID
 import com.example.ui.components.StudentAvatar
 import com.example.ui.theme.ApprovedGreen
@@ -139,6 +143,7 @@ fun AdminDashboardScreen(
         }
     var importPreview by remember { mutableStateOf<StudentCsvImportPreview?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
+    var pendingClassCsvExport by remember { mutableStateOf("") }
     val context = LocalContext.current
     val templateSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) {
@@ -151,11 +156,27 @@ fun AdminDashboardScreen(
             }.onFailure { importError = it.localizedMessage ?: "Could not create the template file." }
         }
     }
+    val classCsvExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(pendingClassCsvExport) }
+                    ?: error("Could not create the class export file.")
+            }.onFailure { importError = it.localizedMessage ?: "Could not export the class roster." }
+        }
+    }
     val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val result = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("The selected file could not be opened.")
+                val displayName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else "" }.orEmpty()
+                val mimeType = context.contentResolver.getType(uri).orEmpty()
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    if (mimeType.contains("spreadsheet") || displayName.endsWith(".xlsx", ignoreCase = true)) {
+                        StudentXlsxImportReader.toCsv(input)
+                    } else {
+                        input.bufferedReader().use { it.readText() }
+                    }
+                } ?: error("The selected file could not be opened.")
             }
             if (result.isFailure) {
                 importError = result.exceptionOrNull()?.localizedMessage ?: "Could not read the selected file."
@@ -728,9 +749,19 @@ fun AdminDashboardScreen(
                     modifier = Modifier.testTag("button_download_student_csv_template")
                 ) { Text("Download CSV Template") }
                 androidx.compose.material3.OutlinedButton(
-                    onClick = { csvPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) },
+                    onClick = { csvPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream")) },
                     modifier = Modifier.testTag("button_bulk_import_students")
-                ) { Text("Bulk Import CSV") }
+                ) { Text("Bulk Import CSV / Excel") }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        pendingClassCsvExport = ExportManager.generateStudentsExport(displayedStudents, ExportFormat.EXCEL_CSV)
+                        val className = classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name }
+                            ?.replace(Regex("[^A-Za-z0-9_-]"), "_") ?: "all_classes"
+                        classCsvExporter.launch("scholink_${className}_students.csv")
+                    },
+                    enabled = displayedStudents.isNotEmpty(),
+                    modifier = Modifier.testTag("button_export_class_roster_csv")
+                ) { Text(classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name }?.let { "Export $it CSV" } ?: "Export Visible CSV") }
                 ExtendedFloatingActionButton(
                     onClick = { showAddStudentDialog = true },
                     icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
