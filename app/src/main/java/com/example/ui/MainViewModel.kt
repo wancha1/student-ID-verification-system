@@ -145,12 +145,12 @@ class MainViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val schoolClasses: StateFlow<List<SchoolClassEntity>> = (
-        (repository as? com.example.data.RoomStudentRepository)?.database
+        (repository as? com.example.data.RoomStudentRepository)?.getAppDatabase()
             ?.schoolClassDao()?.observeClasses(BuildConfig.SCHOLINK_SCHOOL_ID) ?: flowOf(emptyList())
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val schoolStreams: StateFlow<List<SchoolStreamEntity>> = (
-        (repository as? com.example.data.RoomStudentRepository)?.database
+        (repository as? com.example.data.RoomStudentRepository)?.getAppDatabase()
             ?.schoolClassDao()?.observeAllStreams(BuildConfig.SCHOLINK_SCHOOL_ID) ?: flowOf(emptyList())
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
