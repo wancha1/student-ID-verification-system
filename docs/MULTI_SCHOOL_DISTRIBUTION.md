@@ -26,6 +26,14 @@ Example for another school after its tenant has been provisioned:
 
 The school ID is embedded in `BuildConfig.SCHOLINK_SCHOOL_ID` and used by both staff membership validation and cloud data access. The display name is embedded in `BuildConfig.SCHOLINK_SCHOOL_NAME` and used as the installed Android app label. Debug builds without explicit properties use only the isolated `staging_school_01` tenant and the label `Scholink Staging School`.
 
+## Production release workflow
+
+For a manual production build, use **Actions → Production APK → Run workflow** and enter the provisioned `school_id` and school display name. The workflow builds against the shared production Supabase project and embeds those values in the APK. It still requires successful CI and authenticated staging validation for the exact release commit, plus the existing signing-certificate checks.
+
+For a version-tag release, configure the repository variables `SCHOLINK_RELEASE_SCHOOL_ID` and `SCHOLINK_RELEASE_SCHOOL_NAME` before creating the tag. The workflow fails closed if either value is missing or malformed.
+
+The workflow does not create the school tenant, staff accounts, or subscription. It only builds an APK for an already provisioned tenant.
+
 ## Provisioning requirements before distributing an APK
 
 A school-specific APK is not sufficient to create or authorize a tenant. Before distribution, an authorized platform operator must:
