@@ -363,4 +363,41 @@ class RoomStudentProfileDatabaseTest {
     }
 
 
+
+    @Test
+    fun normalizedClassAndStreamRecordsAreAvailableToOfflineStudentForms() = runBlocking {
+        val classRow = com.example.data.local.SchoolClassEntity(
+            id = "ltc-s1",
+            schoolId = "staging_school_01",
+            name = "S1",
+            academicLevel = "O_LEVEL"
+        )
+        val streamRow = com.example.data.local.SchoolStreamEntity(
+            id = "ltc-s1-a",
+            schoolId = "staging_school_01",
+            classId = classRow.id,
+            name = "A"
+        )
+
+        database.schoolClassDao().upsertClasses(listOf(classRow))
+        database.schoolClassDao().upsertStreams(listOf(streamRow))
+
+        assertEquals(classRow, database.schoolClassDao().getClass("staging_school_01", classRow.id))
+        assertEquals(streamRow, database.schoolClassDao().getStream("staging_school_01", classRow.id, streamRow.id))
+
+        val student = Student(
+            id = "ltc-normalized-student-1",
+            studentNumber = "LTC-TEST-0001",
+            firstName = "Synthetic",
+            lastName = "Student",
+            gradeClass = "S1-A",
+            classId = classRow.id,
+            streamId = streamRow.id
+        )
+        database.studentDao().insertOrUpdateStudent(StudentEntity.fromDomain(student))
+        val restored = database.studentDao().getStudentById(student.id)?.toDomain()
+        assertEquals(classRow.id, restored?.classId)
+        assertEquals(streamRow.id, restored?.streamId)
+    }
+
 }
