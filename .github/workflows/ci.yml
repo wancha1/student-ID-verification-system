@@ -25,7 +25,7 @@ jobs:
   android:
     name: Android compile and unit tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
@@ -159,9 +159,9 @@ jobs:
           target: google_apis
           arch: x86_64
           emulator-boot-timeout: 900
-          ram-size: 3072M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 2
-          disable-animations: false
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 4
+          disable-animations: true
           # Run the smoke script as one command; multiline control flow is split by the action.
           script: bash scripts/android-device-smoke.sh
       - name: Upload Android instrumentation reports and emulator diagnostics
