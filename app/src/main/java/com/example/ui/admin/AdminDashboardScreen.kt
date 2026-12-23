@@ -86,6 +86,7 @@ import com.example.util.ExportFormat
 import com.example.util.ExportManager
 import java.util.UUID
 import com.example.ui.components.StudentAvatar
+import com.example.ui.components.MultiFormatExportDialog
 import com.example.ui.theme.ApprovedGreen
 import com.example.ui.theme.ApprovedGreenLight
 import com.example.ui.theme.ApprovedGreenText
@@ -146,7 +147,8 @@ fun AdminDashboardScreen(
         .sortedWith(compareBy<Student> { it.lastName.lowercase() }.thenBy { it.firstName.lowercase() })
     var importPreview by remember { mutableStateOf<StudentCsvImportPreview?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
-    var pendingClassCsvExport by remember { mutableStateOf("") }
+    var pendingClassExport by remember { mutableStateOf("") }
+    var showClassExportDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val templateSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) {
@@ -159,10 +161,10 @@ fun AdminDashboardScreen(
             }.onFailure { importError = it.localizedMessage ?: "Could not create the template file." }
         }
     }
-    val classCsvExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+    val classExportSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         if (uri != null) {
             runCatching {
-                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(pendingClassCsvExport) }
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(pendingClassExport) }
                     ?: error("Could not create the class export file.")
             }.onFailure { importError = it.localizedMessage ?: "Could not export the class roster." }
         }
@@ -756,15 +758,15 @@ fun AdminDashboardScreen(
                     modifier = Modifier.testTag("button_bulk_import_students")
                 ) { Text("Bulk Import CSV / Excel") }
                 androidx.compose.material3.OutlinedButton(
-                    onClick = {
-                        pendingClassCsvExport = ExportManager.generateStudentsExport(classExportStudents, ExportFormat.EXCEL_CSV)
-                        val className = classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name }
-                            ?.replace(Regex("[^A-Za-z0-9_-]"), "_") ?: "all_classes"
-                        classCsvExporter.launch("scholink_${className}_students.csv")
-                    },
+                    onClick = { showClassExportDialog = true },
                     enabled = classExportStudents.isNotEmpty(),
-                    modifier = Modifier.testTag("button_export_class_roster_csv")
-                ) { Text(classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name }?.let { "Export $it CSV" } ?: "Export All Classes CSV") }
+                    modifier = Modifier.testTag("button_export_class_roster")
+                ) {
+                    Text(
+                        classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name }
+                            ?.let { "Export $it Roster" } ?: "Export All Classes"
+                    )
+                }
                 ExtendedFloatingActionButton(
                     onClick = { showAddStudentDialog = true },
                     icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
@@ -775,6 +777,23 @@ fun AdminDashboardScreen(
                 )
             }
         }
+    }
+
+    if (showClassExportDialog) {
+        val selectedClassName = classFilterId?.let { id -> schoolClasses.firstOrNull { it.id == id }?.name }
+        val safeClassName = selectedClassName?.replace(Regex("[^A-Za-z0-9_-]"), "_") ?: "all_classes"
+        MultiFormatExportDialog(
+            title = "Export student roster",
+            datasetTitle = selectedClassName?.let { "$it Student Roster" } ?: "All Classes Student Roster",
+            subtitle = "Exports the complete selected roster, ignoring screen search and fee filters",
+            recordCount = classExportStudents.size,
+            onDismiss = { showClassExportDialog = false },
+            onExport = { format ->
+                pendingClassExport = ExportManager.generateStudentsExport(classExportStudents, format)
+                showClassExportDialog = false
+                classExportSaver.launch("scholink_${safeClassName}_students.${format.extension}")
+            }
+        )
     }
 
     if (importPreview != null) {
