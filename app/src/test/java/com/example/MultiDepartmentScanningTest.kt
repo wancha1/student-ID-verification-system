@@ -192,7 +192,7 @@ class MultiDepartmentScanningTest {
     }
 
     @Test
-    fun pendingRegistrationIsDeniedByOfflineRepositoryQrVerification() = runBlocking {
+    fun legacyPendingRegistrationDoesNotAddASecondOfflineGateBlock() = runBlocking {
         val pending = database.studentDao().getStudentById(dayScholarStudentId)!!
             .copy(registrationStatus = "PENDING")
         database.studentDao().insertOrUpdateStudent(pending)
@@ -204,8 +204,8 @@ class MultiDepartmentScanningTest {
         val decision = result as com.example.model.StudentScanResult.Success
         assertFalse("A valid signature must not authorize movement while registration is pending", decision.isApproved)
         assertTrue(decision.isPolicyPending)
-        assertTrue(decision.reason.contains("PENDING", ignoreCase = true))
-        assertTrue(decision.reason.contains("No gate movement authorization"))
+        assertFalse("Legacy registration status must not create a separate gate denial", decision.reason.contains("registration", ignoreCase = true))
+        assertTrue(decision.reason.contains("No movement authorization"))
     }
 
     @Test
@@ -238,7 +238,7 @@ class MultiDepartmentScanningTest {
         assertFalse(log.isApproved)
         assertEquals(null, log.feeStatus)
         assertEquals(CardStatus.ACTIVE.name, log.cardStatus)
-        assertTrue(log.reason.contains("movement is not authorized by this app", ignoreCase = true))
+        assertFalse("Legacy registration status must not be recorded as the gate denial reason", log.reason.contains("registration status", ignoreCase = true))
     }
 
     @Test
