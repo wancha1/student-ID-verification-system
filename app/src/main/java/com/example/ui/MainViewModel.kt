@@ -959,26 +959,6 @@ class MainViewModel(
         }
     }
 
-    fun decideStudentRegistration(
-        studentId: String,
-        decision: String,
-        reason: String? = null
-    ) {
-        if (!requireAdminRole("Approving or rejecting student registrations")) return
-        viewModelScope.launch {
-            val result = repository.decideStudentRegistration(studentId, decision, reason)
-            _userFeedbackMessage.value = if (result.isSuccess) {
-                if (decision == "APPROVE") {
-                    "Student registration approved. Sync other devices to refresh their offline roster."
-                } else {
-                    "Student registration rejected. The student remains blocked from cards, gate admission and meals."
-                }
-            } else {
-                "Registration decision was not applied: ${result.exceptionOrNull()?.localizedMessage ?: "Server confirmation failed"}"
-            }
-        }
-    }
-
     fun registerNewStudent(student: Student, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
         val role = _currentUser.value?.role
         if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
@@ -1020,16 +1000,16 @@ class MainViewModel(
                 }
                 val msg = if (syncResult.isSuccess) {
                     if (role == UserRole.HEAD_TEACHER_MANAGEMENT) {
-                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was submitted for Admin approval. Card issuance is locked until approval."
+                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was registered and synchronized. An authorized issuer device can now issue the ID card."
                     } else {
-                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved and synchronized." + cardNotice
+                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was registered and synchronized." + cardNotice
                     }
                 } else {
                     val detail = syncResult.exceptionOrNull()?.localizedMessage
                         ?.takeIf { it.isNotBlank() }
                     buildString {
                         if (role == UserRole.HEAD_TEACHER_MANAGEMENT) {
-                            append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; submission to Admin is pending cloud synchronization. Card issuance is locked until approval.")
+                            append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; cloud synchronization is pending. The registration is active locally; sync before using another terminal.")
                         } else {
                             append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; cloud synchronization is pending.")
                             append(cardNotice)
@@ -1701,11 +1681,11 @@ class MainViewModel(
         }
     }
 
-    // Issuer enrollment is leadership-only. Requesting approval does not enable signing.
+    // V1 issuer enrollment is direct for active leadership; signing activates only after proof-of-possession.
     fun setupAuthoritativeIssuerKey(preferStrongBox: Boolean = true) {
         val role = _currentUser.value?.role
         if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
-            _userFeedbackMessage.value = "Only an Admin or Head Teacher may request issuer enrollment."
+            _userFeedbackMessage.value = "Only an Admin or Head Teacher may enroll an issuer device."
             return
         }
         val context = appContext
@@ -1714,92 +1694,24 @@ class MainViewModel(
             return
         }
         viewModelScope.launch {
+            var requestId: String? = null
             try {
                 val coordinator = IssuerEnrollmentCoordinator(context)
-                val requestId = coordinator.requestEnrollment(
+                requestId = coordinator.requestEnrollment(
                     schoolId = BuildConfig.SCHOLINK_SCHOOL_ID,
                     deviceLabel = android.os.Build.MODEL.take(120),
                     preferStrongBox = preferStrongBox
                 )
-                _userFeedbackMessage.value =
-                    "Issuer enrollment request submitted. Request ID: $requestId. A different leadership role must approve it before proof-of-possession."
-            } catch (error: Exception) {
-                _userFeedbackMessage.value =
-                    "Issuer enrollment request failed: ${error.message ?: "Unknown error"}"
-            }
-        }
-    }
-
-    fun completeApprovedIssuerEnrollment(requestId: String, preferStrongBox: Boolean = true) {
-        val role = _currentUser.value?.role
-        if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
-            _userFeedbackMessage.value = "Only an Admin or Head Teacher may complete issuer enrollment."
-            return
-        }
-        val context = appContext
-        if (context == null) {
-            _userFeedbackMessage.value = "Issuer enrollment requires an Android application context."
-            return
-        }
-        viewModelScope.launch {
-            try {
-                val result = IssuerEnrollmentCoordinator(context).completeApprovedEnrollment(
+                val result = coordinator.completeEnrollmentProof(
                     requestId = requestId,
-                    deviceLabel = android.os.Build.MODEL.take(120),
-                    preferStrongBox = preferStrongBox
+                    deviceLabel = android.os.Build.MODEL.take(120)
                 )
                 _userFeedbackMessage.value =
-                    "Issuer key ${result.keyId} is enrolled and signing is enabled on this device."
+                    "This device is enrolled. Issuer key ${result.keyId} is verified and card signing is enabled."
             } catch (error: Exception) {
-                CardCryptoManager.clearIssuerPrivateKey()
+                val retry = requestId?.let { " Enrollment request $it is saved; retry proof on this same device." }.orEmpty()
                 _userFeedbackMessage.value =
-                    "Issuer proof-of-possession failed: ${error.message ?: "Unknown error"}. Signing remains disabled."
-            }
-        }
-    }
-
-    fun decideIssuerEnrollmentRequest(requestId: String, approve: Boolean, reason: String? = null) {
-        val role = _currentUser.value?.role
-        if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
-            _userFeedbackMessage.value = "Only an Admin or Head Teacher may decide issuer requests."
-            return
-        }
-        val context = appContext ?: run {
-            _userFeedbackMessage.value = "Issuer approval requires an Android application context."
-            return
-        }
-        viewModelScope.launch {
-            try {
-                IssuerEnrollmentCoordinator(context).decideEnrollmentRequest(
-                    requestId = requestId,
-                    decision = if (approve) "APPROVE" else "REJECT",
-                    reason = reason
-                )
-                _userFeedbackMessage.value =
-                    if (approve) "Issuer request approved. The requesting device must now complete cryptographic proof."
-                    else "Issuer request rejected and audited."
-            } catch (error: Exception) {
-                _userFeedbackMessage.value = "Issuer decision failed: ${error.message ?: "Unknown error"}"
-            }
-        }
-    }
-
-    fun emergencyApproveIssuerEnrollmentRequest(requestId: String, reason: String) {
-        if (_currentUser.value?.role != UserRole.ADMINISTRATOR) {
-            _userFeedbackMessage.value = "Only the requesting Admin may use the emergency single-Admin approval."
-            return
-        }
-        val context = appContext ?: run {
-            _userFeedbackMessage.value = "Issuer approval requires an Android application context."
-            return
-        }
-        viewModelScope.launch {
-            try {
-                IssuerEnrollmentCoordinator(context).emergencyApproveEnrollmentRequest(requestId, reason)
-                _userFeedbackMessage.value =
-                    "Emergency issuer approval recorded. This is a lower-assurance exception; the device must still prove key possession."
-            } catch (error: Exception) {
-                _userFeedbackMessage.value = "Emergency approval failed: ${error.message ?: "Unknown error"}"
+                    "Issuer enrollment did not complete. Signing remains disabled.$retry Details: ${error.message ?: "Unknown error"}"
             }
         }
     }
