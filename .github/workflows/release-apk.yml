@@ -140,7 +140,7 @@ jobs:
           test -s "$config"
           grep -Fq 'SUPABASE_URL = "https://jzsjdybruowhlqzfqoej.supabase.co";' "$config"
           grep -Fq 'SCHOLINK_SCHOOL_ID = "staging_school_01";' "$config"
-grep -Fq 'SCHOLINK_SCHOOL_NAME = "Scholink Staging School";' "$config"
+          grep -Fq 'SCHOLINK_SCHOOL_NAME = "Scholink Staging School";' "$config"
 
       - name: Validate and load permanent signing key
         env:

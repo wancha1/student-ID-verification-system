@@ -53,6 +53,7 @@ jobs:
           bash -n scripts/android-device-smoke.sh
           bash -n scripts/tests/android-device-smoke-test.sh
           bash -n scripts/tests/staging-target-guard-test.sh
+          ruby -e 'require "yaml"; Dir.glob(".github/workflows/*.{yml,yaml}").each { |file| YAML.parse_file(file) }'
           node --check scripts/issuer-enrollment-staging-smoke.mjs
           bash scripts/tests/staging-target-guard-test.sh
           bash scripts/tests/android-device-smoke-test.sh
