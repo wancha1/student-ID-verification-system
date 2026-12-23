@@ -20,7 +20,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ltc-production-release
+  group: scholink-production-release
   cancel-in-progress: false
 
 jobs:
@@ -157,7 +157,7 @@ grep -Fq 'SCHOLINK_SCHOOL_NAME = "Scholink Staging School";' "$config"
               exit 1
             fi
           done
-          KEYSTORE_PATH="$RUNNER_TEMP/ltc-release.jks"
+          KEYSTORE_PATH="$RUNNER_TEMP/scholink-release.jks"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
           test -s "$KEYSTORE_PATH"
@@ -228,7 +228,7 @@ grep -Fq 'SCHOLINK_SCHOOL_NAME = "Scholink Staging School";' "$config"
 
       - name: Build production release APK
         env:
-          KEYSTORE_PATH: ${{ runner.temp }}/ltc-release.jks
+          KEYSTORE_PATH: ${{ runner.temp }}/scholink-release.jks
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
