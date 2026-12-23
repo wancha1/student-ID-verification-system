@@ -447,6 +447,8 @@ class MainViewModel(
         SecurityManager.saveActiveSession(context, user)
         dismissScanResult()
         _userFeedbackMessage.value = null
+        // A PIN-authenticated terminal must hydrate the latest roster and card snapshot.
+        syncInBackground()
         return true
     }
 
@@ -528,7 +530,19 @@ class MainViewModel(
         }
         viewModelScope.launch {
             _isScannerOpen.value = false
-            val verifiedResult = repository.verifyStudentByQr(rawCode)
+            var verifiedResult = repository.verifyStudentByQr(rawCode)
+            // A valid card may reach a terminal before its local roster/card snapshot.
+            // Refresh once online, then repeat the same fail-closed verifier.
+            if (verifiedResult is StudentScanResult.StudentNotFound && syncInfo.value.isOnline) {
+                val rosterRefresh = try {
+                    repository.syncWithCloud()
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+                if (rosterRefresh.isSuccess) {
+                    verifiedResult = repository.verifyStudentByQr(rawCode)
+                }
+            }
             val scanResult = if (verifiedResult is StudentScanResult.Success) {
                 val direction = _gateDirection.value.name
                 verifiedResult.copy(
@@ -1813,6 +1827,29 @@ class MainViewModel(
                         IssuerEnrollmentCoordinator(context.applicationContext)
                             .syncTrustedIssuerKeys(BuildConfig.SCHOLINK_SCHOOL_ID)
                     }.onSuccess {
+                        result = QrUnifiedVerifier.verifyAndProcessScan(
+                            rawQrCode = rawCode,
+                            department = _selectedDepartment.value,
+                            currentUser = user,
+                            database = db,
+                            syncManager = syncMgr,
+                            gateDirection = _gateDirection.value,
+                            mealType = _activeMealType.value,
+                            examCode = "UNEB-UCE-2026",
+                            attendanceSubject = _selectedAttendanceSubject.value,
+                            attendanceSessionName = _selectedAttendanceSession.value
+                        )
+                    }
+                }
+                // A valid card can reach this terminal before its local card snapshot.
+                // Refresh once on an online not-found result, then retry the unchanged verifier.
+                if (result is DepartmentVerificationResult.StudentNotFound && syncMgr.syncInfo.value.isOnline) {
+                    val rosterRefresh = try {
+                        syncMgr.syncNow()
+                    } catch (error: Exception) {
+                        Result.failure(error)
+                    }
+                    if (rosterRefresh.isSuccess) {
                         result = QrUnifiedVerifier.verifyAndProcessScan(
                             rawQrCode = rawCode,
                             department = _selectedDepartment.value,
