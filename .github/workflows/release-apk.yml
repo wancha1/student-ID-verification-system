@@ -58,7 +58,8 @@ jobs:
             echo "::error::Provide a valid provisioned school ID. Tag releases require SCHOLINK_RELEASE_SCHOOL_ID repository variable."
             exit 1
           fi
-          if [[ ! "${SCHOLINK_SCHOOL_NAME:-}" =~ ^[[:alnum:]][[:alnum:] .\&\'()_-]{1,79}$ ]]; then
+          school_name_regex="^[[:alnum:]][[:alnum:] .&'()_-]{1,79}$"
+          if [[ ! "${SCHOLINK_SCHOOL_NAME:-}" =~ $school_name_regex ]]; then
             echo "::error::Provide a valid school name. Tag releases require SCHOLINK_RELEASE_SCHOOL_NAME repository variable."
             exit 1
           fi
