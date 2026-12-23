@@ -88,7 +88,9 @@ class ExampleRobolectricTest {
     fun testAppNameString() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("LTC Student Access", appName)
+        assertEquals("Scholink", appName)
+        val installedLabel = context.applicationInfo.loadLabel(context.packageManager).toString()
+        assertEquals(BuildConfig.SCHOLINK_SCHOOL_NAME, installedLabel)
     }
 
     @Test
