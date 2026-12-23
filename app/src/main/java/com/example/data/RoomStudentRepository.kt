@@ -147,13 +147,13 @@ class RoomStudentRepository(
             is QrParseResult.Invalid -> {
                 StudentScanResult.InvalidQr(
                     rawScannedString = rawQrCode,
-                    errorReason = parseResult.reason
+                    errorReason = "This QR code could not be read. Make sure the full student ID is visible and try again. If it keeps failing, refer the student to Administration."
                 )
             }
             is QrParseResult.LegacyUnsigned -> {
                 StudentScanResult.InvalidQr(
                     rawScannedString = rawQrCode,
-                    errorReason = "Rejected: Legacy unsigned QR badge format (${parseResult.formatDescription}) is not permitted on the production gate verification path. Reissue to authenticated V2 badge required."
+                    errorReason = "This is an older student ID card that this scanner cannot accept. Please ask Administration to issue a new card."
                 )
             }
             is QrParseResult.ValidV2Card -> {
@@ -162,19 +162,19 @@ class RoomStudentRepository(
                     is ValidityCheckResult.NotYetValid -> {
                         return@withContext StudentScanResult.InvalidQr(
                             rawScannedString = rawQrCode,
-                            errorReason = "Card '${parseResult.cardId}' is not yet valid (valid from ${dateCheck.validFrom}). Access Denied."
+                            errorReason = "This student ID card is not active yet. Please ask Administration to confirm its validity."
                         )
                     }
                     is ValidityCheckResult.Expired -> {
                         return@withContext StudentScanResult.InvalidQr(
                             rawScannedString = rawQrCode,
-                            errorReason = "Card '${parseResult.cardId}' expired on ${dateCheck.validUntil}. Access Denied. Please report to administration for renewal."
+                            errorReason = "This student ID card has expired. Please refer the student to Administration for renewal."
                         )
                     }
                     is ValidityCheckResult.MalformedDates -> {
                         return@withContext StudentScanResult.InvalidQr(
                             rawScannedString = rawQrCode,
-                            errorReason = "Card '${parseResult.cardId}' has invalid validity dates: ${dateCheck.reason}"
+                            errorReason = "This student ID card has invalid validity information. Please refer the student to Administration."
                         )
                     }
                     is ValidityCheckResult.Valid -> { /* Valid date range */ }
@@ -191,9 +191,9 @@ class RoomStudentRepository(
                 if (!isAuthentic) {
                     val isUntrustedIssuer = !TrustedIssuerRegistry.isTrusted(parseResult.kid)
                     val errorReason = if (isUntrustedIssuer) {
-                        "Untrusted issuer key '${parseResult.kid}'. Card was issued by an unrecognized or revoked key authority."
+                        "This student ID was issued by a device this scanner does not recognize. Ask the administrator to refresh this scanner's security keys, then scan again. Do not proceed until the ID is verified."
                     } else {
-                        "Cryptographic signature verification failed for card '${parseResult.cardId}'. Potential forgery, tampering, or invalid signature."
+                        "This student ID could not be verified. The code may be damaged or altered. Ask the student to present another ID or contact the administrator."
                     }
                     return@withContext StudentScanResult.InvalidQr(
                         rawScannedString = rawQrCode,
@@ -208,7 +208,7 @@ class RoomStudentRepository(
                 if (cardEntity == null) {
                     return@withContext StudentScanResult.StudentNotFound(
                         parsedIdentifier = parseResult.cardId,
-                        reason = "Card '${parseResult.cardId}' is cryptographically authentic but not registered in the school database.",
+                        reason = "We could not find this student ID in the school's current records. The terminal has refreshed its roster; ask Administration to check the card before proceeding.",
                         isOfflineData = isOffline,
                         lastSyncTimestamp = lastSync
                     )

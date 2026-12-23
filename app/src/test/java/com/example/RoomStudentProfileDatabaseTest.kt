@@ -29,6 +29,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.UUID
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -418,4 +421,57 @@ class RoomStudentProfileDatabaseTest {
         })
         assertEquals(0, database.studentDao().getActiveCount())
     }
+
+    @Test
+    fun migration16To17PreservesStudentsAndAddsNotificationAndClassSchemas() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "scholink-migration-v16-${UUID.randomUUID()}.db"
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(databaseName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(16) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE `students` (`id` TEXT NOT NULL, PRIMARY KEY(`id`))")
+                    db.execSQL("INSERT INTO `students` (`id`) VALUES ('existing-student')")
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    error("Unexpected automatic upgrade from $oldVersion to $newVersion")
+                }
+            })
+            .build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        try {
+            val db = helper.writableDatabase
+            AppDatabase.MIGRATION_16_17.migrate(db)
+
+            fun hasTable(name: String): Boolean =
+                db.query(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+                    arrayOf(name)
+                ).use { it.moveToFirst() }
+
+            assertTrue(hasTable("guardian_notifications"))
+            assertTrue(hasTable("staff_notifications"))
+            assertTrue(hasTable("school_classes_local"))
+            assertTrue(hasTable("school_streams_local"))
+
+            val studentColumns = mutableSetOf<String>()
+            db.query("PRAGMA table_info(`students`)").use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                while (cursor.moveToNext()) studentColumns += cursor.getString(nameIndex)
+            }
+            assertTrue("classId must be added by the migration", "classId" in studentColumns)
+            assertTrue("streamId must be added by the migration", "streamId" in studentColumns)
+            assertTrue(
+                "Existing student data must survive the migration",
+                db.query("SELECT id FROM `students` WHERE id = ?", arrayOf("existing-student"))
+                    .use { it.moveToFirst() }
+            )
+        } finally {
+            helper.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+
 }

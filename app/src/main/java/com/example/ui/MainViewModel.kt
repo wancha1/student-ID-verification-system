@@ -638,7 +638,7 @@ class MainViewModel(
                     val card = scanResult.card
                     _currentScannedStudent.value = student
                     _currentScannedCard.value = card
-                    _scanError.value = scanResult.reason
+                    _scanError.value = "We could not find this student ID in the school's current records. The terminal refreshed its roster; ask Administration to check the card before proceeding."
 
                     // Record audit log for inactive card scan
                     repository.logVerificationScan(
@@ -1555,7 +1555,7 @@ class MainViewModel(
                 _requirementsSearchQuery.value = student.studentNumber
                 _userFeedbackMessage.value = "Pulled up requirements record for ${student.fullName}."
             } else {
-                _userFeedbackMessage.value = "Student not found for scanned QR: $rawCode"
+                _userFeedbackMessage.value = "We could not find this student in the current school records. Please ask Administration to check the card."
             }
         }
     }
@@ -2044,7 +2044,7 @@ class MainViewModel(
                         context?.let { FeedbackHelper.playDeniedSoundAndHaptic(it) }
                     }
                     is DepartmentVerificationResult.CardInactive -> {
-                        _scanError.value = result.reason
+                        _scanError.value = "We could not find this student ID in the school's current records. The scanner refreshed its roster; ask Administration to check the card before proceeding."
                         if (_selectedDepartment.value == ScanDepartment.MEALS) {
                             _mealScanOutcome.value = MealVerificationResult.BlockedNoClearance(
                                 student = result.student ?: Student(

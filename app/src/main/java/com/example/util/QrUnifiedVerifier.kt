@@ -94,8 +94,8 @@ object QrUnifiedVerifier {
         val parseResult = QrCodeUtils.parseQrCode(rawQrCode)
         if (parseResult !is QrParseResult.ValidV2Card) {
             val errorReason = when (parseResult) {
-                is QrParseResult.LegacyUnsigned -> "Rejected: Legacy unsigned QR format (${parseResult.formatDescription}) is prohibited. Authenticated V2 badge required."
-                is QrParseResult.Invalid -> parseResult.reason
+                is QrParseResult.LegacyUnsigned -> "This is an older student ID card that this scanner cannot accept. Please ask Administration to issue a new card."
+                is QrParseResult.Invalid -> "This QR code could not be read. Make sure the full student ID is visible and try again. If it keeps failing, refer the student to Administration."
                 else -> "Unrecognized QR format."
             }
             return@withContext DepartmentVerificationResult.InvalidCredential(
@@ -109,19 +109,19 @@ object QrUnifiedVerifier {
             is ValidityCheckResult.NotYetValid -> {
                 return@withContext DepartmentVerificationResult.InvalidCredential(
                     rawCode = rawQrCode,
-                    errorReason = "Card '${parseResult.cardId}' is not yet valid (valid from ${dateCheck.validFrom}). Access Denied."
+                    errorReason = "This student ID card is not active yet. Please ask Administration to confirm its validity."
                 )
             }
             is ValidityCheckResult.Expired -> {
                 return@withContext DepartmentVerificationResult.InvalidCredential(
                     rawCode = rawQrCode,
-                    errorReason = "Card '${parseResult.cardId}' expired on ${dateCheck.validUntil}. Access Denied. Please report to administration for renewal."
+                    errorReason = "This student ID card has expired. Please refer the student to Administration for renewal."
                 )
             }
             is ValidityCheckResult.MalformedDates -> {
                 return@withContext DepartmentVerificationResult.InvalidCredential(
                     rawCode = rawQrCode,
-                    errorReason = "Card '${parseResult.cardId}' has invalid dates: ${dateCheck.reason}"
+                    errorReason = "This student ID card has invalid validity information. Please refer the student to Administration."
                 )
             }
             is ValidityCheckResult.Valid -> { /* Valid range */ }
@@ -154,7 +154,7 @@ object QrUnifiedVerifier {
         if (cardEntity == null) {
             return@withContext DepartmentVerificationResult.StudentNotFound(
                 cardId = parseResult.cardId,
-                reason = "Card '${parseResult.cardId}' is cryptographically authentic but not registered in the school database."
+                reason = "We could not find this student ID in the school's current records. The terminal has refreshed its roster; ask Administration to check the card before proceeding."
             )
         }
         val card = cardEntity.toDomain()
@@ -185,7 +185,7 @@ object QrUnifiedVerifier {
         if (studentEntity == null || studentEntity.isDeleted) {
             return@withContext DepartmentVerificationResult.StudentNotFound(
                 cardId = parseResult.cardId,
-                reason = "Associated student record (${card.studentNumber}) was not found or has been deactivated/deleted."
+                reason = "This card is valid, but the student's record is missing or inactive. Ask Administration to check the student's record before proceeding."
             )
         }
         val student = studentEntity.toDomain()
