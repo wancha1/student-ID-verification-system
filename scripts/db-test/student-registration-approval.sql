@@ -140,8 +140,8 @@ $photo_boundary$;
 
 -- Admin direct registration is immediate; client attempts to restore a
 -- PENDING/REJECTED state are overwritten by the database trigger.
-SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
-SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000000002"}',false);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000002"}',false);
 SELECT set_config('test.staff_school_id','ltc_school_01',false);
 SELECT set_config('test.staff_role','ADMIN',false);
 RESET ROLE;
@@ -172,8 +172,8 @@ END
 $admin_registration$;
 
 -- Head Teacher cannot overwrite a student created by Admin.
-SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
-SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000000001"}',false);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000001"}',false);
 SELECT set_config('test.staff_school_id','ltc_school_01',false);
 SELECT set_config('test.staff_role','HEAD_TEACHER',false);
 DO $ownership_boundary$
@@ -204,7 +204,7 @@ END
 $ownership_boundary$;
 
 -- Return to Admin for operational writes on the synthetic approved student.
-SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 SELECT set_config('test.staff_role','ADMIN',false);
 
 -- Approved V1 registrations pass the database card, gate and meal guards.
