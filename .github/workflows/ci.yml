@@ -476,8 +476,8 @@ jobs:
 
 
   supabase-authenticated-role-tests:
-    name: Authenticated Supabase role-boundary tests (staging; manual opt-in)
-    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.allow_staging_writes == 'true' }}
+    name: Authenticated Supabase role-boundary tests (isolated staging)
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.allow_staging_writes == 'true') || (github.event_name == 'push' && github.ref == 'refs/heads/integration/scholink-v1-release-candidate') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
