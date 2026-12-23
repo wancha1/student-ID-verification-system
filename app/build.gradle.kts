@@ -30,7 +30,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.studentaccess.xpkz"
+    applicationId = "com.scholink.app"
     // Supabase Kotlin Android client requires API 26 (Android 8.0) or newer.
     minSdk = 26
     targetSdk = 36
