@@ -9,6 +9,7 @@ import com.example.testutil.MainDispatcherRule
 import com.example.model.CardStatus
 import com.example.model.DayScholarStatus
 import com.example.model.FeeStatus
+import com.example.model.GateDirection
 import com.example.model.GateVerificationDecision
 import com.example.model.ScanLog
 import com.example.model.Student
