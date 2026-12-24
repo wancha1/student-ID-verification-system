@@ -33,7 +33,6 @@ object ExportUtils {
             sb.append(escapeCsv(log.studentNumber ?: log.studentId ?: "N/A")).append(",")
             sb.append(escapeCsv(log.studentName)).append(",")
             sb.append(escapeCsv(log.gradeClass)).append(",")
-            sb.append(escapeCsv(log.decision.name)).append(",")
             sb.append(escapeCsv(verificationStatus)).append(",")
             sb.append(escapeCsv(log.gateDirection?.name ?: "UNKNOWN")).append(",")
             sb.append(escapeCsv(movementPermission)).append(",")
