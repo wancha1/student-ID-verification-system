@@ -244,7 +244,9 @@ object ExportManager {
                     <th>Student ID</th>
                     <th>Student Name</th>
                     <th>Class</th>
-                    <th>Gate Decision</th>
+                    <th>Verification Result</th>
+                    <th>Movement Direction</th>
+                    <th>Movement Permission</th>
                     <th>Reason</th>
                     <th>Guard Name</th>
                     <th>Gate Terminal</th>
@@ -252,8 +254,15 @@ object ExportManager {
         """.trimIndent())
 
         logs.forEachIndexed { i, log ->
-            val isApp = log.decision == GateVerificationDecision.APPROVED
-            val decClass = if (isApp) "approved" else "denied"
+            val isVerified = log.decision == GateVerificationDecision.IDENTITY_VERIFIED
+            val resultLabel = when (log.decision) {
+                GateVerificationDecision.IDENTITY_VERIFIED -> "IDENTITY VERIFIED"
+                GateVerificationDecision.APPROVED -> "LEGACY APPROVED"
+                GateVerificationDecision.POLICY_PENDING -> "LEGACY POLICY PENDING"
+                else -> "CREDENTIAL ISSUE"
+            }
+            val permissionLabel = if (isVerified) "NOT DECIDED BY SCHOLINK" else "NOT GRANTED / LEGACY"
+            val decClass = if (isVerified) "approved" else "denied"
             val timeStr = dateTimeFormatter.format(Date(log.timestamp))
             sb.append("""
                 <tr>
@@ -262,7 +271,9 @@ object ExportManager {
                     <td><b>${escapeHtml(log.studentNumber ?: log.studentId ?: "N/A")}</b></td>
                     <td>${escapeHtml(log.studentName)}</td>
                     <td>${escapeHtml(log.gradeClass)}</td>
-                    <td class="$decClass">${log.decision.name}</td>
+                    <td class="$decClass">$resultLabel</td>
+                    <td>${log.gateDirection?.name ?: "UNKNOWN"}</td>
+                    <td>$permissionLabel</td>
                     <td>${escapeHtml(log.reason)}</td>
                     <td>${escapeHtml(log.guardName)}</td>
                     <td>${escapeHtml(log.gateLocation)}</td>
@@ -299,7 +310,9 @@ object ExportManager {
                     <th>Student ID</th>
                     <th>Student Name</th>
                     <th>Class</th>
-                    <th>Decision</th>
+                    <th>Verification Result</th>
+                    <th>Movement Direction</th>
+                    <th>Movement Permission</th>
                     <th>Reason / Flag</th>
                     <th>Gate Officer</th>
                 </tr>
@@ -307,13 +320,22 @@ object ExportManager {
 
         logs.forEach { log ->
             val time = timeFormatter.format(Date(log.timestamp))
+            val verificationResult = when (log.decision) {
+                GateVerificationDecision.IDENTITY_VERIFIED -> "IDENTITY VERIFIED"
+                GateVerificationDecision.APPROVED -> "LEGACY APPROVED"
+                GateVerificationDecision.POLICY_PENDING -> "LEGACY POLICY PENDING"
+                else -> "CREDENTIAL ISSUE"
+            }
+            val movementPermission = if (log.decision == GateVerificationDecision.IDENTITY_VERIFIED) "NOT DECIDED BY SCHOLINK" else "NOT GRANTED / LEGACY"
             sb.append("""
                 <tr>
                     <td>$time</td>
                     <td><b>${escapeHtml(log.studentNumber ?: "ID")}</b></td>
                     <td>${escapeHtml(log.studentName)}</td>
                     <td>${escapeHtml(log.gradeClass)}</td>
-                    <td><b>${log.decision.name}</b></td>
+                    <td><b>$verificationResult</b></td>
+                    <td>${log.gateDirection?.name ?: "UNKNOWN"}</td>
+                    <td>$movementPermission</td>
                     <td>${escapeHtml(log.reason)}</td>
                     <td>${escapeHtml(log.guardName)}</td>
                 </tr>
