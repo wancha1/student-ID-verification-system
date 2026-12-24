@@ -74,6 +74,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.FeeStatus
+import com.example.model.GateDirection
 import com.example.util.CardCryptoManager
 import com.example.crypto.IssuerEnrollmentCoordinator
 import com.example.model.StaffPermission
@@ -117,6 +118,7 @@ fun StudentAccessApp(
     val filteredStudents by viewModel.filteredStudents.collectAsStateWithLifecycle()
     val scanLogs by viewModel.scanLogs.collectAsStateWithLifecycle()
     val syncInfo by viewModel.syncInfo.collectAsStateWithLifecycle()
+    val gateDirection by viewModel.gateDirection.collectAsStateWithLifecycle()
     val mealEligibility by viewModel.mealEligibility.collectAsStateWithLifecycle()
     val schoolClasses by viewModel.schoolClasses.collectAsStateWithLifecycle()
     val schoolStreams by viewModel.schoolStreams.collectAsStateWithLifecycle()
@@ -830,6 +832,8 @@ if (user.role == UserRole.ADMINISTRATOR) {
                                         scanError = scanError,
                                         scanLogs = scanLogs,
                                         syncInfo = syncInfo,
+                                        gateDirection = gateDirection,
+                                        onSetGateDirection = { viewModel.setGateDirection(it) },
                                         onManualLookup = { viewModel.handleManualGateLookup(it, context) },
                                         onOpenScanner = { openScannerWithTrustStatus { viewModel.openScanner() } }, 
                                         onDismissScanResult = { viewModel.dismissScanResult() },
