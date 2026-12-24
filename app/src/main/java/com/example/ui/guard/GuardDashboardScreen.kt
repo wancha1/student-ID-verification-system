@@ -417,6 +417,7 @@ fun GuardDashboardScreen(
             } else {
                 items(scanLogs.take(10), key = { it.id }) { log ->
                     val isPolicyPending = log.decision == GateVerificationDecision.POLICY_PENDING
+                    val isIdentityVerified = log.decision == GateVerificationDecision.IDENTITY_VERIFIED
                     val timeStr = remember(log.timestamp) {
                         SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(log.timestamp))
                     }
@@ -436,13 +437,13 @@ fun GuardDashboardScreen(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(when { isPolicyPending -> PendingAmberLight; log.isApproved -> ApprovedGreenLight; else -> RejectedRedLight }),
+                                    .background(when { isPolicyPending -> PendingAmberLight; isIdentityVerified || log.isApproved -> ApprovedGreenLight; else -> RejectedRedLight }),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = when { isPolicyPending -> Icons.Default.Warning; log.isApproved -> Icons.Default.CheckCircle; else -> Icons.Default.Close },
+                                    imageVector = when { isPolicyPending -> Icons.Default.Warning; isIdentityVerified || log.isApproved -> Icons.Default.CheckCircle; else -> Icons.Default.Close },
                                     contentDescription = null,
-                                    tint = when { isPolicyPending -> PendingAmber; log.isApproved -> ApprovedGreen; else -> RejectedRed },
+                                    tint = when { isPolicyPending -> PendingAmber; isIdentityVerified || log.isApproved -> ApprovedGreen; else -> RejectedRed },
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -457,7 +458,7 @@ fun GuardDashboardScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${log.studentNumber ?: "Badge"} • $timeStr",
+                                    text = "${log.studentNumber ?: "Badge"} • ${log.gateDirection?.name ?: "UNKNOWN"} • $timeStr",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontFamily = MonoFontFamily,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -466,11 +467,11 @@ fun GuardDashboardScreen(
 
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = when { isPolicyPending -> PendingAmberLight; log.isApproved -> ApprovedGreenLight; else -> RejectedRedLight }
+                                color = when { isPolicyPending -> PendingAmberLight; isIdentityVerified || log.isApproved -> ApprovedGreenLight; else -> RejectedRedLight }
                             ) {
                                 Text(
-                                    text = when { isPolicyPending -> "PENDING"; log.isApproved -> "APPROVED"; else -> "DENIED" },
-                                    color = when { isPolicyPending -> PendingAmber; log.isApproved -> ApprovedGreenText; else -> RejectedRedText },
+                                    text = when { isPolicyPending -> "PENDING"; isIdentityVerified -> "VERIFIED"; log.isApproved -> "LEGACY APPROVED"; else -> "CREDENTIAL ISSUE" },
+                                    color = when { isPolicyPending -> PendingAmber; isIdentityVerified || log.isApproved -> ApprovedGreenText; else -> RejectedRedText },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
