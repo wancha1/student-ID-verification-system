@@ -1940,7 +1940,7 @@ class MainViewModel(
                             )
                         }
                         context?.let {
-                            if (result.isPolicyPending) FeedbackHelper.playVerifiedSoundAndHaptic(it)
+                            if (result.department == ScanDepartment.GATE || result.isPolicyPending) FeedbackHelper.playVerifiedSoundAndHaptic(it)
                             else FeedbackHelper.playFeedback(it, result.isAllowed)
                         }
                     }
