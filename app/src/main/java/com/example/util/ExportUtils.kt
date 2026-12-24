@@ -26,8 +26,17 @@ object ExportUtils {
         for (log in logs) {
             val dateStr = dateFormatter.format(Date(log.timestamp))
             val timeStr = timeFormatter.format(Date(log.timestamp))
-            val verificationStatus = if (log.decision == GateVerificationDecision.IDENTITY_VERIFIED || log.decision == GateVerificationDecision.APPROVED) "IDENTITY VERIFIED" else "CREDENTIAL ISSUE"
-            val movementPermission = "NOT DECIDED BY SCHOLINK"
+            val verificationStatus = when (log.decision) {
+                GateVerificationDecision.IDENTITY_VERIFIED -> "IDENTITY VERIFIED"
+                GateVerificationDecision.APPROVED -> "LEGACY APPROVED (HISTORICAL)"
+                GateVerificationDecision.POLICY_PENDING -> "LEGACY POLICY PENDING"
+                else -> "CREDENTIAL ISSUE"
+            }
+            val movementPermission = when (log.decision) {
+                GateVerificationDecision.IDENTITY_VERIFIED -> "NOT DECIDED BY SCHOLINK"
+                GateVerificationDecision.APPROVED -> "LEGACY DECISION - SEMANTICS NOT RECLASSIFIED"
+                else -> "NOT GRANTED"
+            }
 
             sb.append(escapeCsv(log.id)).append(",")
             sb.append(escapeCsv(log.studentNumber ?: log.studentId ?: "N/A")).append(",")
@@ -61,7 +70,7 @@ object ExportUtils {
         val dayScholars = allStudents.count { it.isDayScholar }
         val boarders = totalStudents - dayScholars
         val totalScans = scanLogs.size
-        val approvedScans = scanLogs.count { it.decision == GateVerificationDecision.IDENTITY_VERIFIED || it.decision == GateVerificationDecision.APPROVED }
+        val approvedScans = scanLogs.count { it.decision == GateVerificationDecision.IDENTITY_VERIFIED }
         val deniedScans = scanLogs.count { it.decision != GateVerificationDecision.IDENTITY_VERIFIED && it.decision != GateVerificationDecision.APPROVED && it.decision != GateVerificationDecision.POLICY_PENDING }
         val uniqueStudentsScanned = scanLogs.mapNotNull { it.studentNumber ?: it.studentId }.distinct().size
 
@@ -83,7 +92,11 @@ object ExportUtils {
         sb.append("📋 RECENT GATE ACTIVITY HIGHLIGHTS (LAST 10):\n")
         scanLogs.take(10).forEachIndexed { index, log ->
             val time = timeFormatter.format(Date(log.timestamp))
-            val outcome = if (log.decision == GateVerificationDecision.IDENTITY_VERIFIED || log.decision == GateVerificationDecision.APPROVED) "✅ [IDENTITY VERIFIED]" else "⚠️ [${log.decision.name}]"
+            val outcome = when (log.decision) {
+                GateVerificationDecision.IDENTITY_VERIFIED -> "✅ [IDENTITY VERIFIED]"
+                GateVerificationDecision.APPROVED -> "ℹ️ [LEGACY APPROVED]"
+                else -> "⚠️ [${log.decision.name}]"
+            }
             sb.append("${index + 1}. $time - ${log.studentName} (${log.studentNumber ?: "ID"}) -> $outcome\n   Reason: ${log.reason}\n")
         }
 
