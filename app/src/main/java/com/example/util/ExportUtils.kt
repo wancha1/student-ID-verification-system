@@ -21,19 +21,22 @@ object ExportUtils {
     fun generateGateLogsCsv(logs: List<ScanLog>): String {
         val sb = StringBuilder()
         // Header
-        sb.append("Log ID,Student Number,Student Name,Grade / Class,Decision,Approval Status,Timestamp,Date,Time,Guard Name,Gate Terminal,Card ID,Reason,Day Scholar,Fee Status\n")
+        sb.append("Log ID,Student Number,Student Name,Grade / Class,Verification Result,Movement Direction,Movement Permission,Timestamp,Date,Time,Guard Name,Gate Terminal,Card ID,Reason,Day Scholar,Fee Status\n")
 
         for (log in logs) {
             val dateStr = dateFormatter.format(Date(log.timestamp))
             val timeStr = timeFormatter.format(Date(log.timestamp))
-            val isApprovedStr = if (log.decision == GateVerificationDecision.APPROVED) "APPROVED" else "DENIED"
+            val verificationStatus = if (log.decision == GateVerificationDecision.IDENTITY_VERIFIED || log.decision == GateVerificationDecision.APPROVED) "IDENTITY VERIFIED" else "CREDENTIAL ISSUE"
+            val movementPermission = "NOT DECIDED BY SCHOLINK"
 
             sb.append(escapeCsv(log.id)).append(",")
             sb.append(escapeCsv(log.studentNumber ?: log.studentId ?: "N/A")).append(",")
             sb.append(escapeCsv(log.studentName)).append(",")
             sb.append(escapeCsv(log.gradeClass)).append(",")
             sb.append(escapeCsv(log.decision.name)).append(",")
-            sb.append(escapeCsv(isApprovedStr)).append(",")
+            sb.append(escapeCsv(verificationStatus)).append(",")
+            sb.append(escapeCsv(log.gateDirection?.name ?: "UNKNOWN")).append(",")
+            sb.append(escapeCsv(movementPermission)).append(",")
             sb.append(log.timestamp).append(",")
             sb.append(escapeCsv(dateStr)).append(",")
             sb.append(escapeCsv(timeStr)).append(",")
@@ -59,8 +62,8 @@ object ExportUtils {
         val dayScholars = allStudents.count { it.isDayScholar }
         val boarders = totalStudents - dayScholars
         val totalScans = scanLogs.size
-        val approvedScans = scanLogs.count { it.decision == GateVerificationDecision.APPROVED }
-        val deniedScans = scanLogs.count { it.decision != GateVerificationDecision.APPROVED }
+        val approvedScans = scanLogs.count { it.decision == GateVerificationDecision.IDENTITY_VERIFIED || it.decision == GateVerificationDecision.APPROVED }
+        val deniedScans = scanLogs.count { it.decision != GateVerificationDecision.IDENTITY_VERIFIED && it.decision != GateVerificationDecision.APPROVED && it.decision != GateVerificationDecision.POLICY_PENDING }
         val uniqueStudentsScanned = scanLogs.mapNotNull { it.studentNumber ?: it.studentId }.distinct().size
 
         val reportDate = SimpleDateFormat("EEEE, MMMM d, yyyy • HH:mm", Locale.getDefault()).format(Date())
@@ -75,13 +78,13 @@ object ExportUtils {
         sb.append("• Total Registered Students: $totalStudents (Day Scholars: $dayScholars, Boarders: $boarders)\n")
         sb.append("• Total Gate Scans Recorded: $totalScans\n")
         sb.append("• Unique Students Verified: $uniqueStudentsScanned\n")
-        sb.append("• Access Approved: $approvedScans (${if (totalScans > 0) (approvedScans * 100 / totalScans) else 0}%)\n")
-        sb.append("• Access Denied / Flagged: $deniedScans (${if (totalScans > 0) (deniedScans * 100 / totalScans) else 0}%)\n\n")
+        sb.append("• Identity Verified: $approvedScans (${if (totalScans > 0) (approvedScans * 100 / totalScans) else 0}%)\n")
+        sb.append("• Credential Issues: $deniedScans (${if (totalScans > 0) (deniedScans * 100 / totalScans) else 0}%)\n\n")
 
         sb.append("📋 RECENT GATE ACTIVITY HIGHLIGHTS (LAST 10):\n")
         scanLogs.take(10).forEachIndexed { index, log ->
             val time = timeFormatter.format(Date(log.timestamp))
-            val outcome = if (log.decision == GateVerificationDecision.APPROVED) "✅ [APPROVED]" else "❌ [DENIED - ${log.decision.name}]"
+            val outcome = if (log.decision == GateVerificationDecision.IDENTITY_VERIFIED || log.decision == GateVerificationDecision.APPROVED) "✅ [IDENTITY VERIFIED]" else "⚠️ [${log.decision.name}]"
             sb.append("${index + 1}. $time - ${log.studentName} (${log.studentNumber ?: "ID"}) -> $outcome\n   Reason: ${log.reason}\n")
         }
 
