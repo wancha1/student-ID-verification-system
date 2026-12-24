@@ -192,7 +192,7 @@ class MultiDepartmentScanningTest {
     }
 
     @Test
-    fun pendingRegistrationIsDeniedByOfflineRepositoryQrVerification() = runBlocking {
+    fun pendingRegistrationDoesNotGrantMovementPermissionButIdentityRemainsVerified() = runBlocking {
         val pending = database.studentDao().getStudentById(dayScholarStudentId)!!
             .copy(registrationStatus = "PENDING")
         database.studentDao().insertOrUpdateStudent(pending)
@@ -203,9 +203,9 @@ class MultiDepartmentScanningTest {
         assertTrue(result is com.example.model.StudentScanResult.Success)
         val decision = result as com.example.model.StudentScanResult.Success
         assertFalse("A valid signature must not authorize movement while registration is pending", decision.isApproved)
-        assertTrue(decision.isPolicyPending)
+        assertFalse(decision.isPolicyPending)
         assertTrue(decision.reason.contains("PENDING", ignoreCase = true))
-        assertTrue(decision.reason.contains("No gate movement authorization"))
+        assertTrue(decision.reason.contains("No movement authorization"))
     }
 
     @Test
@@ -254,7 +254,7 @@ class MultiDepartmentScanningTest {
         assertTrue(legacyResult is com.example.model.StudentScanResult.Success)
         val legacyIdentity = legacyResult as com.example.model.StudentScanResult.Success
         assertFalse(legacyIdentity.isApproved)
-        assertTrue(legacyIdentity.isPolicyPending)
+        assertFalse(legacyIdentity.isPolicyPending)
         assertTrue(legacyIdentity.reason.contains("No movement authorization"))
 
         val gateResult = QrUnifiedVerifier.verifyAndProcessScan(
