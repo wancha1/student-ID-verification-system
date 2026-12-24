@@ -65,11 +65,11 @@ fun GateAnalyticsCard(
     val clearanceSubtitle = if (totalStudents > 0) "$clearedCount/$totalStudents cleared" else "0 students"
 
     val totalScans = scanLogs.size
-    val approvedScans = scanLogs.count { it.decision == GateVerificationDecision.APPROVED }
-    val deniedScans = scanLogs.count { it.decision != GateVerificationDecision.APPROVED }
+    val approvedScans = scanLogs.count { it.decision == GateVerificationDecision.IDENTITY_VERIFIED || it.decision == GateVerificationDecision.APPROVED }
+    val deniedScans = scanLogs.count { it.decision != GateVerificationDecision.IDENTITY_VERIFIED && it.decision != GateVerificationDecision.APPROVED && it.decision != GateVerificationDecision.POLICY_PENDING }
     val approvalPct = if (totalScans > 0) (approvedScans * 100 / totalScans) else 0
     val approvalDisplay = if (totalScans > 0) "$approvalPct%" else "--"
-    val approvalSubtitle = if (totalScans > 0) "$approvedScans/$totalScans passed" else "0 scans"
+    val approvalSubtitle = if (totalScans > 0) "$approvedScans/$totalScans verified" else "0 scans"
 
     val hourlyData = remember(scanLogs) {
         val buckets = IntArray(13) { 0 }
@@ -122,12 +122,12 @@ fun GateAnalyticsCard(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Gate & Fee Pulse",
+                            text = "Gate activity",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Today's entry compliance",
+                            text = "Identity verification activity",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -142,7 +142,7 @@ fun GateAnalyticsCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MetricPill(
-                    title = "Pass Rate",
+                    title = "Identity checks",
                     value = approvalDisplay,
                     subtitle = approvalSubtitle,
                     icon = Icons.Default.CheckCircle,
@@ -240,7 +240,7 @@ fun GateAnalyticsCard(
 
             Text(
                 text = if (totalScans > 0) {
-                    "$approvedScans approved • $deniedScans denied"
+                    "$approvedScans identity checks • $deniedScans credential issues"
                 } else {
                     "No gate scans logged yet"
                 },
