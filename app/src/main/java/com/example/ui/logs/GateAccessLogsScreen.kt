@@ -463,7 +463,7 @@ fun GateLogItemCard(
             ) {
                 Icon(
                     imageVector = when (log.decision) {
-                        GateVerificationDecision.IDENTITY_VERIFIED -> Icons.Default.Verified
+                        GateVerificationDecision.IDENTITY_VERIFIED -> Icons.Default.CheckCircle
                         GateVerificationDecision.APPROVED -> Icons.Default.CheckCircle
                         GateVerificationDecision.NOT_APPROVED -> Icons.Default.Close
                         GateVerificationDecision.CARD_INACTIVE -> Icons.Default.Block
