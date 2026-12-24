@@ -151,7 +151,7 @@ fun GateAnalyticsCard(
                     modifier = Modifier.weight(1f)
                 )
                 MetricPill(
-                    title = "Cleared",
+                    title = "Fee cleared",
                     value = clearanceDisplay,
                     subtitle = clearanceSubtitle,
                     icon = Icons.Default.CreditCard,
