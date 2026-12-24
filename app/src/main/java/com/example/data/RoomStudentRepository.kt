@@ -275,7 +275,8 @@ class RoomStudentRepository(
                     reason = reason,
                     isOfflineData = isOffline,
                     lastSyncTimestamp = lastSync,
-                    isPolicyPending = true
+                    isIdentityVerified = true,
+                    isPolicyPending = false
                 )
             }
         }
