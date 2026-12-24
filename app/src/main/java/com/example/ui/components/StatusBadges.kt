@@ -202,7 +202,7 @@ fun GateDecisionBadge(
             ApprovedGreen,
             ApprovedGreenDark,
             Icons.Default.CheckCircle,
-            "APPROVED"
+            "LEGACY APPROVED"
         )
         GateVerificationDecision.NOT_APPROVED -> Tuple5(
             RejectedRedLight,
