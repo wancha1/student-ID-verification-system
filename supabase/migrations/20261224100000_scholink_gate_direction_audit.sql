@@ -84,6 +84,7 @@ as $fn$
       'fee_status', p_row->'fee_status'
     ))
     when 'gate_logs' then jsonb_strip_nulls(jsonb_build_object(
+      'direction', p_row->'direction',
       'gate_direction', p_row->'gate_direction',
       'decision', p_row->'decision',
       'is_approved', p_row->'is_approved'
