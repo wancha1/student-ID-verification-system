@@ -110,3 +110,5 @@ as $fn$
     else '{}'::jsonb
   end;
 $fn$;
+
+revoke all on function private.audit_safe_snapshot(text, jsonb) from public, anon, authenticated;
