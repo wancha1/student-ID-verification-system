@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.AuthUser
+import com.example.model.GateDirection
 import com.example.model.GateVerificationDecision
 import com.example.model.ScanLog
 import com.example.model.Student
@@ -92,6 +93,8 @@ fun GuardDashboardScreen(
     scanError: String?,
     scanLogs: List<ScanLog>,
     syncInfo: SyncInfo,
+    gateDirection: GateDirection,
+    onSetGateDirection: (GateDirection) -> Unit,
     onManualLookup: (String) -> Unit,
     onOpenScanner: () -> Unit,
     onDismissScanResult: () -> Unit,
@@ -203,7 +206,7 @@ fun GuardDashboardScreen(
                                     )
                                     Spacer(Modifier.width(5.dp))
                                     Text(
-                                        text = "POLICY PENDING",
+                                        text = "IDENTITY AUDIT",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = PendingAmber
@@ -218,6 +221,45 @@ fun GuardDashboardScreen(
                             syncInfo = syncInfo,
                             onTriggerSync = onTriggerSync,
                             onToggleOnline = onToggleOnline
+                        )
+
+                        Text(
+                            text = "MOVEMENT DIRECTION",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            listOf(GateDirection.ENTRY, GateDirection.EXIT).forEach { direction ->
+                                val selected = gateDirection == direction
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onSetGateDirection(direction) }
+                                        .testTag("gate_direction_${direction.name.lowercase()}"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) roleTheme.primaryColor else MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, if (selected) roleTheme.primaryColor else MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = direction.name,
+                                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = "Direction is recorded for audit only. Scholink does not grant movement permission.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
