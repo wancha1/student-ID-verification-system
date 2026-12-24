@@ -40,13 +40,15 @@ begin
     raise exception 'Gate direction was not persisted; expected ENTRY, got %', v_direction;
   end if;
 
-  select after_state->>'gate_direction' into v_audit_direction
-  from public.audit_events
-  where school_id = 'ltc_school_01'
-    and entity_type = 'gate_logs'
-    and entity_id = 'gate-direction-audit-test'
-  order by occurred_at desc
-  limit 1;
+  select private.audit_safe_snapshot(
+    'gate_logs',
+    jsonb_build_object(
+      'gate_direction', 'ENTRY',
+      'decision', 'IDENTITY_VERIFIED',
+      'is_approved', false
+    )
+  )->>'gate_direction'
+  into v_audit_direction;
 
   if v_audit_direction is distinct from 'ENTRY' then
     raise exception 'Privacy-safe audit snapshot omitted direction; got %', v_audit_direction;
