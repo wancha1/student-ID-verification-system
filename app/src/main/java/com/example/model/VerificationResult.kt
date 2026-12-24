@@ -4,7 +4,7 @@ package com.example.model
  * Distinct credential-verification outcomes recorded by the school gate.
  */
 enum class GateVerificationDecision(val title: String) {
-    APPROVED("ENTRY APPROVED"),
+    APPROVED("LEGACY APPROVED"),
     NOT_APPROVED("ENTRY NOT APPROVED"),
     POLICY_PENDING("GATE POLICY PENDING"),
     IDENTITY_VERIFIED("IDENTITY VERIFIED"),
