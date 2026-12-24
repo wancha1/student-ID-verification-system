@@ -192,7 +192,7 @@ fun GuardDashboardScreen(
                             }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = PendingAmberLight
+                                color = roleTheme.primaryColor.copy(alpha = 0.12f)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -202,14 +202,14 @@ fun GuardDashboardScreen(
                                         modifier = Modifier
                                             .size(7.dp)
                                             .clip(CircleShape)
-                                            .background(PendingAmber)
+                                            .background(roleTheme.primaryColor)
                                     )
                                     Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = "IDENTITY AUDIT",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = PendingAmber
+                                        color = roleTheme.primaryColor
                                     )
                                 }
                             }
