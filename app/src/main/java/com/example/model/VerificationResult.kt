@@ -24,7 +24,8 @@ sealed class StudentScanResult {
         val reason: String,
         val isOfflineData: Boolean,
         val lastSyncTimestamp: Long = System.currentTimeMillis(),
-        val isPolicyPending: Boolean = false
+        val isPolicyPending: Boolean = false,
+        val isIdentityVerified: Boolean = false
     ) : StudentScanResult()
 
     data class CardInactive(
