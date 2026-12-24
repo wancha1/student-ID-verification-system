@@ -183,12 +183,19 @@ fun GateDecisionBadge(
     isLarge: Boolean = false
 ) {
     val (bgColor, borderColor, contentColor, icon, text) = when (decision) {
+        GateVerificationDecision.IDENTITY_VERIFIED -> Tuple5(
+            ApprovedGreenLight,
+            ApprovedGreen,
+            ApprovedGreenDark,
+            Icons.Default.CheckCircle,
+            "IDENTITY VERIFIED"
+        )
         GateVerificationDecision.POLICY_PENDING -> Tuple5(
             PendingAmberLight,
             PendingAmber,
             Color(0xFF92400E),
             Icons.Default.Warning,
-            "POLICY PENDING"
+            "LEGACY POLICY PENDING"
         )
         GateVerificationDecision.APPROVED -> Tuple5(
             ApprovedGreenLight,
@@ -224,13 +231,6 @@ fun GateDecisionBadge(
             Color(0xFF1F2937),
             Icons.Default.QrCodeScanner,
             "INVALID QR"
-        )
-        GateVerificationDecision.POLICY_PENDING -> Tuple5(
-            PendingAmberLight,
-            PendingAmber,
-            Color(0xFF92400E),
-            Icons.Default.Warning,
-            "POLICY PENDING"
         )
     }
 
