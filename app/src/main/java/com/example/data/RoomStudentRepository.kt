@@ -261,12 +261,12 @@ class RoomStudentRepository(
 
                 val student = studentEntity.toDomain()
 
-                // Gate policy is not approved/configured. This verifier confirms identity only;
-                // fee and boarding attributes must never authorize or deny gate movement.
+                // Gate V1 verifies identity and records direction only. Movement permission
+                // remains governed by the school's existing procedures, not this scan result.
                 val reason = if (student.registrationStatus != "APPROVED") {
-                    "Student identity and active card verified. Registration status is ${student.registrationStatus}; refer to Administration. No gate movement authorization was issued."
+                    "Student identity and active card verified. Registration status is ${student.registrationStatus}; refer to Administration. No movement authorization was issued."
                 } else {
-                    "Student identity and active card verified. Gate policy is pending school approval. No movement authorization was issued."
+                    "Student identity and active card verified. Follow the school's existing movement procedures. Scholink does not grant movement permission."
                 }
                 StudentScanResult.Success(
                     student = student,
