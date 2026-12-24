@@ -255,7 +255,7 @@ class MultiDepartmentScanningTest {
         val legacyIdentity = legacyResult as com.example.model.StudentScanResult.Success
         assertFalse(legacyIdentity.isApproved)
         assertFalse(legacyIdentity.isPolicyPending)
-        assertTrue(legacyIdentity.reason.contains("No movement authorization"))
+        assertTrue(legacyIdentity.reason.contains("No gate movement authorization"))
 
         val gateResult = QrUnifiedVerifier.verifyAndProcessScan(
             rawQrCode = boarderQrPayload,
