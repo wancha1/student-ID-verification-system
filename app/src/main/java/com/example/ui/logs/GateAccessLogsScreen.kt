@@ -100,14 +100,16 @@ fun GateAccessLogsScreen(
 
     val filteredLogs = remember(scanLogs, selectedFilter) {
         when (selectedFilter) {
-            "APPROVED" -> scanLogs.filter { it.decision == GateVerificationDecision.IDENTITY_VERIFIED || it.decision == GateVerificationDecision.APPROVED }
+            "VERIFIED" -> scanLogs.filter { it.decision == GateVerificationDecision.IDENTITY_VERIFIED }
+            "APPROVED" -> scanLogs.filter { it.decision == GateVerificationDecision.APPROVED }
             "DENIED" -> scanLogs.filter { it.decision != GateVerificationDecision.IDENTITY_VERIFIED && it.decision != GateVerificationDecision.APPROVED && it.decision != GateVerificationDecision.POLICY_PENDING }
             "PENDING" -> scanLogs.filter { it.decision == GateVerificationDecision.POLICY_PENDING }
             else -> scanLogs
         }
     }
 
-    val approvedCount = remember(scanLogs) { scanLogs.count { it.decision == GateVerificationDecision.IDENTITY_VERIFIED || it.decision == GateVerificationDecision.APPROVED } }
+    val verifiedCount = remember(scanLogs) { scanLogs.count { it.decision == GateVerificationDecision.IDENTITY_VERIFIED } }
+    val approvedCount = remember(scanLogs) { scanLogs.count { it.decision == GateVerificationDecision.APPROVED } }
     val deniedCount = remember(scanLogs) { scanLogs.count { it.decision != GateVerificationDecision.IDENTITY_VERIFIED && it.decision != GateVerificationDecision.APPROVED && it.decision != GateVerificationDecision.POLICY_PENDING } }
     val pendingCount = remember(scanLogs) { scanLogs.count { it.decision == GateVerificationDecision.POLICY_PENDING } }
     val context = LocalContext.current
@@ -211,9 +213,19 @@ fun GateAccessLogsScreen(
                 )
 
                 FilterChip(
+                    selected = selectedFilter == "VERIFIED",
+                    onClick = { selectedFilter = "VERIFIED" },
+                    label = { Text("Identity verified ($verifiedCount)") },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("filter_chip_identity_verified")
+                )
+
+                FilterChip(
                     selected = selectedFilter == "APPROVED",
                     onClick = { selectedFilter = "APPROVED" },
-                    label = { Text("Identity verified ($approvedCount)") },
+                    label = { Text("Legacy approved ($approvedCount)") },
                     shape = RoundedCornerShape(10.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = ApprovedGreenLight,
