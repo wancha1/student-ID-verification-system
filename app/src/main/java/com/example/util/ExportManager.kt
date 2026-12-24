@@ -231,6 +231,8 @@ object ExportManager {
                 th { background-color: #1E3A8A; color: white; padding: 8px; border: 1px solid #CBD5E1; }
                 td { padding: 6px 8px; border: 1px solid #E2E8F0; font-size: 11pt; }
                 .approved { color: #047857; font-weight: bold; }
+                .legacy { color: #475569; font-weight: bold; }
+                .pending { color: #B45309; font-weight: bold; }
                 .denied { color: #DC2626; font-weight: bold; }
             </style>
             </head>
@@ -262,7 +264,12 @@ object ExportManager {
                 else -> "CREDENTIAL ISSUE"
             }
             val permissionLabel = if (isVerified) "NOT DECIDED BY SCHOLINK" else "NOT GRANTED / LEGACY"
-            val decClass = if (isVerified) "approved" else "denied"
+            val decClass = when (log.decision) {
+                GateVerificationDecision.IDENTITY_VERIFIED -> "approved"
+                GateVerificationDecision.APPROVED -> "legacy"
+                GateVerificationDecision.POLICY_PENDING -> "pending"
+                else -> "denied"
+            }
             val timeStr = dateTimeFormatter.format(Date(log.timestamp))
             sb.append("""
                 <tr>
