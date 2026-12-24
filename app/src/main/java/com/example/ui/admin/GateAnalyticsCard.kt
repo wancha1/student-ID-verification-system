@@ -65,7 +65,7 @@ fun GateAnalyticsCard(
     val clearanceSubtitle = if (totalStudents > 0) "$clearedCount/$totalStudents cleared" else "0 students"
 
     val totalScans = scanLogs.size
-    val approvedScans = scanLogs.count { it.decision == GateVerificationDecision.IDENTITY_VERIFIED || it.decision == GateVerificationDecision.APPROVED }
+    val approvedScans = scanLogs.count { it.decision == GateVerificationDecision.IDENTITY_VERIFIED }
     val deniedScans = scanLogs.count { it.decision != GateVerificationDecision.IDENTITY_VERIFIED && it.decision != GateVerificationDecision.APPROVED && it.decision != GateVerificationDecision.POLICY_PENDING }
     val approvalPct = if (totalScans > 0) (approvedScans * 100 / totalScans) else 0
     val approvalDisplay = if (totalScans > 0) "$approvalPct%" else "--"
