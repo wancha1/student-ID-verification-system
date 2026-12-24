@@ -257,8 +257,9 @@ class RoleFeaturesAndBackendSyncTest {
 
             val newCardScan = secondTerminalRepository.verifyStudentByQr(newCard.qrPayload)
             assertTrue("New card must verify on the second terminal: $newCardScan", newCardScan is StudentScanResult.Success)
+            assertTrue((newCardScan as StudentScanResult.Success).isIdentityVerified)
             assertFalse((newCardScan as StudentScanResult.Success).isApproved)
-            assertTrue((newCardScan as StudentScanResult.Success).isPolicyPending)
+            assertFalse((newCardScan as StudentScanResult.Success).isPolicyPending)
 
             val oldCardScan = secondTerminalRepository.verifyStudentByQr(oldQrPayload)
             assertTrue("Replaced card must be rejected on the second terminal: $oldCardScan", oldCardScan is StudentScanResult.CardInactive)
@@ -276,7 +277,7 @@ class RoleFeaturesAndBackendSyncTest {
             )
             assertTrue("Gate scanner must recognize the synced new card: $gateScan", gateScan is DepartmentVerificationResult.Success)
             assertEquals(newCard.id, (gateScan as DepartmentVerificationResult.Success).card?.id)
-            assertFalse("Identity verification must not bypass the still-pending gate policy", gateScan.isAllowed)
+            assertTrue("A valid active card must pass Gate identity verification", gateScan.isAllowed)
 
             val mealUser = AuthUser(role = UserRole.MEAL_SERVING_STAFF, name = "Test Meal Staff", station = "Test Dining Hall")
             val mealScan = QrUnifiedVerifier.verifyAndProcessScan(
@@ -454,7 +455,7 @@ class RoleFeaturesAndBackendSyncTest {
     }
 
     @Test
-    fun gateStaffVerifiesQrLogsPendingDecisionAndCannotExportOrEditStudentsOrServeMeals() = runBlocking {
+    fun gateStaffVerifiesIdentityAndLogsDirectionWithoutGrantingMovementPermission() = runBlocking {
         viewModel.loginAs(UserRole.GATE_STAFF, "Guard Ocen")
         val guard = viewModel.currentUser.value!!
         assertFalse(guard.hasPermission(StaffPermission.EXPORT_DATA))
@@ -465,13 +466,14 @@ class RoleFeaturesAndBackendSyncTest {
         waitUntil { viewModel.activeScanResult.value != null && database.scanLogDao().getAllLogsFlow().first().isNotEmpty() }
         val result = viewModel.activeScanResult.value
         assertTrue(result is StudentScanResult.Success)
-        assertFalse((result as StudentScanResult.Success).isApproved)
-        assertTrue(result.isPolicyPending)
+        assertTrue((result as StudentScanResult.Success).isIdentityVerified)
+        assertFalse(result.isApproved)
+        assertFalse(result.isPolicyPending)
 
         val logs = database.scanLogDao().getAllLogsFlow().first()
         assertEquals(boardingStudentId, logs.first().studentId)
         assertEquals("Guard Ocen", logs.first().guardName)
-        assertEquals(GateVerificationDecision.POLICY_PENDING.name, logs.first().decision)
+        assertEquals(GateVerificationDecision.IDENTITY_VERIFIED.name, logs.first().decision)
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         // Denied meal serving
