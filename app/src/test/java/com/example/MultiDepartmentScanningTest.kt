@@ -238,7 +238,7 @@ class MultiDepartmentScanningTest {
         assertFalse(log.isApproved)
         assertEquals(null, log.feeStatus)
         assertEquals(CardStatus.ACTIVE.name, log.cardStatus)
-        assertTrue(log.reason.contains("registration status is PENDING"))
+        assertTrue(log.reason.contains("movement is not authorized by this app", ignoreCase = true))
     }
 
     @Test

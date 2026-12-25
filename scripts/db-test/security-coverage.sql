@@ -289,4 +289,105 @@ BEGIN
 END
 $actor_immutable$;
 
-SELECT 'PASS: finance read isolation, cross-school audit isolation, and membership actor attribution' AS result;
+
+-- Multi-school tenant regression: a second synthetic school and a distinct
+-- Admin must see only their own tenant across core operational tables.
+-- This runs only in the disposable PostgreSQL CI database.
+INSERT INTO auth.users(id)
+VALUES ('00000000-0000-0000-0000-000000000707')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.staff_memberships
+  (school_id,user_id,full_name,email,role,is_active,has_finance_access)
+VALUES
+  ('school-other','00000000-0000-0000-0000-000000000707',
+   'Synthetic Other-School Admin','other-school-admin@example.invalid','ADMIN',true,false);
+
+INSERT INTO public.students (id,school_id,student_number,name,grade_class,is_deleted)
+VALUES ('student-other-tenant','school-other','SYN-OTHER-001','Synthetic Other Tenant Student','Senior 1-A',false);
+
+INSERT INTO public.student_private (school_id,student_id,guardian_name)
+VALUES ('school-other','student-other-tenant','Synthetic Other Guardian');
+
+INSERT INTO public.trusted_issuers
+  (school_id,key_id,public_key_base64,label,enrolled_at_ms,is_revoked)
+VALUES ('school-other','other-tenant-key','c3ludGhldGlj','Synthetic Other Tenant Key',1700000000002,false);
+
+INSERT INTO public.gate_logs
+  (school_id,id,student_number,student_name,decision,gate_location,timestamp_ms)
+VALUES
+  ('school-test','multi-school-local-gate','SYN-LOCAL-001','Synthetic Local Student','ALLOW','CI',10),
+  ('school-other','multi-school-other-gate','SYN-OTHER-001','Synthetic Other Student','ALLOW','CI',11);
+
+INSERT INTO public.meals
+  (school_id,id,student_id,student_number,student_name,grade_class,meal_type,meal_date,status,serving_station,timestamp_ms)
+VALUES
+  ('school-test','multi-school-local-meal','student-test-1','SYN-001','Canonical Synthetic Student','Senior 1-A','LUNCH','2026-12-01','SERVED','CI',10),
+  ('school-other','multi-school-other-meal','student-other-tenant','SYN-OTHER-001','Synthetic Other Tenant Student','Senior 1-A','LUNCH','2026-12-01','SERVED','CI',11);
+
+INSERT INTO public.attendance_records
+  (school_id,id,student_id,student_number,student_name,grade_class,subject,session_name,lesson_date,timestamp_ms,teacher_name,is_present,updated_at_ms)
+VALUES
+  ('school-test','multi-school-local-attendance','student-test-1','SYN-001','Canonical Synthetic Student','Senior 1-A','Math','Morning','2026-12-01',10,'Synthetic Teacher',true,10),
+  ('school-other','multi-school-other-attendance','student-other-tenant','SYN-OTHER-001','Synthetic Other Tenant Student','Senior 1-A','Math','Morning','2026-12-01',11,'Synthetic Teacher',true,11);
+
+INSERT INTO public.exam_exceptions
+  (school_id,id,student_id,student_number,student_name,exam_code,requested_by_bursar,recommendation_reason,requested_at_ms,updated_at_ms)
+VALUES
+  ('school-test','multi-school-local-exam','student-test-1','SYN-001','Canonical Synthetic Student','SYN-LOCAL-EXAM','Synthetic Bursar','Synthetic local test',10,10),
+  ('school-other','multi-school-other-exam','student-other-tenant','SYN-OTHER-001','Synthetic Other Tenant Student','SYN-OTHER-EXAM','Synthetic Bursar','Synthetic other-school test',11,11);
+
+-- School-test Admin must not read any School-other records, while retaining
+-- visibility of its own sentinels.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000701',false);
+SET ROLE authenticated;
+DO $school_test_admin_isolation$
+BEGIN
+  IF (SELECT count(*) FROM public.students WHERE school_id='school-other') <> 0
+     OR (SELECT count(*) FROM public.student_private WHERE school_id='school-other') <> 0
+     OR (SELECT count(*) FROM public.trusted_issuers WHERE school_id='school-other') <> 0
+     OR (SELECT count(*) FROM public.gate_logs WHERE school_id='school-other') <> 0
+     OR (SELECT count(*) FROM public.meals WHERE school_id='school-other') <> 0
+     OR (SELECT count(*) FROM public.attendance_records WHERE school_id='school-other') <> 0
+     OR (SELECT count(*) FROM public.exam_exceptions WHERE school_id='school-other') <> 0
+     OR (SELECT count(*) FROM public.student_finances WHERE school_id='school-other') <> 0 THEN
+    RAISE EXCEPTION 'School-test Admin read records belonging to school-other';
+  END IF;
+  IF (SELECT count(*) FROM public.students WHERE school_id='school-test' AND id='student-test-1') <> 1
+     OR (SELECT count(*) FROM public.student_private WHERE school_id='school-test' AND student_id='student-test-1') <> 1
+     OR (SELECT count(*) FROM public.trusted_issuers WHERE school_id='school-test' AND key_id='baseline-key') <> 1 THEN
+    RAISE EXCEPTION 'School-test Admin lost access to permitted own-school records';
+  END IF;
+END
+$school_test_admin_isolation$;
+RESET ROLE;
+
+-- School-other Admin must see its own records and must not see School-test data.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000707',false);
+SET ROLE authenticated;
+DO $school_other_admin_isolation$
+BEGIN
+  IF (SELECT count(*) FROM public.students WHERE school_id='school-other' AND id='student-other-tenant') <> 1
+     OR (SELECT count(*) FROM public.student_private WHERE school_id='school-other' AND student_id='student-other-tenant') <> 1
+     OR (SELECT count(*) FROM public.trusted_issuers WHERE school_id='school-other' AND key_id='other-tenant-key') <> 1
+     OR (SELECT count(*) FROM public.gate_logs WHERE school_id='school-other' AND id='multi-school-other-gate') <> 1
+     OR (SELECT count(*) FROM public.meals WHERE school_id='school-other' AND id='multi-school-other-meal') <> 1
+     OR (SELECT count(*) FROM public.attendance_records WHERE school_id='school-other' AND id='multi-school-other-attendance') <> 1
+     OR (SELECT count(*) FROM public.exam_exceptions WHERE school_id='school-other' AND id='multi-school-other-exam') <> 1 THEN
+    RAISE EXCEPTION 'School-other Admin could not read its own tenant records';
+  END IF;
+  IF (SELECT count(*) FROM public.students WHERE school_id='school-test') <> 0
+     OR (SELECT count(*) FROM public.student_private WHERE school_id='school-test') <> 0
+     OR (SELECT count(*) FROM public.trusted_issuers WHERE school_id='school-test') <> 0
+     OR (SELECT count(*) FROM public.gate_logs WHERE school_id='school-test') <> 0
+     OR (SELECT count(*) FROM public.meals WHERE school_id='school-test') <> 0
+     OR (SELECT count(*) FROM public.attendance_records WHERE school_id='school-test') <> 0
+     OR (SELECT count(*) FROM public.exam_exceptions WHERE school_id='school-test') <> 0
+     OR (SELECT count(*) FROM public.student_finances WHERE school_id='school-test') <> 0 THEN
+    RAISE EXCEPTION 'School-other Admin read records belonging to school-test';
+  END IF;
+END
+$school_other_admin_isolation$;
+RESET ROLE;
+
+SELECT 'PASS: finance read isolation, multi-school operational isolation, cross-school audit isolation, and membership actor attribution' AS result;

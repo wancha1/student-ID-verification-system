@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.StudentRepository
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.MealResolutionAuditEntity
+import com.example.data.local.SchoolClassEntity
+import com.example.data.local.SchoolStreamEntity
 import com.example.data.auth.SupabaseClientFactory
 import com.example.data.auth.SupabaseStaffAuthenticator
 import com.example.model.AuthUser
@@ -18,6 +20,8 @@ import com.example.model.ExeatPass
 import com.example.model.FeeStatus
 import com.example.model.GateVerificationDecision
 import com.example.model.GuardianNotification
+import com.example.model.StaffNotification
+import com.example.model.StaffNotificationSeverity
 import com.example.model.NotificationType
 import com.example.model.ScanDepartment
 import com.example.model.GateDirection
@@ -140,6 +144,17 @@ class MainViewModel(
     val allStudents: StateFlow<List<Student>> = repository.studentsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Server-issued school catalogue IDs are cached in Room for offline registration.
+    val schoolClasses: StateFlow<List<SchoolClassEntity>> = (
+        repository.database?.schoolClassDao()?.observeClasses(BuildConfig.SCHOLINK_SCHOOL_ID)
+            ?: flowOf(emptyList())
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val schoolStreams: StateFlow<List<SchoolStreamEntity>> = (
+        repository.database?.schoolClassDao()?.observeAllStreams(BuildConfig.SCHOLINK_SCHOOL_ID)
+            ?: flowOf(emptyList())
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // Issued physical ID cards from Room repository (used for Batch CR80 Print Studio)
     val allCards: StateFlow<List<Card>> = (
         (repository as? com.example.data.RoomStudentRepository)?.allCardsFlow ?: flowOf(emptyList())
@@ -152,6 +167,48 @@ class MainViewModel(
     // Guardian SMS / Notification dispatch history
     val guardianNotifications: StateFlow<List<GuardianNotification>> = repository.guardianNotificationsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Staff notifications are persisted locally and queried only for the authenticated role.
+    val staffNotifications: StateFlow<List<StaffNotification>> = currentUser
+        .flatMapLatest { user ->
+            if (user == null) flowOf(emptyList()) else repository.observeStaffNotifications(user.role)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun publishStaffNotification(
+        category: String,
+        title: String,
+        message: String,
+        severity: StaffNotificationSeverity,
+        recipientRoles: Set<UserRole>
+    ) {
+        if (recipientRoles.isEmpty()) return
+        val eventId = UUID.randomUUID().toString()
+        viewModelScope.launch {
+            recipientRoles.forEach { role ->
+                val notification = StaffNotification(
+                    id = "$eventId-${role.name}",
+                    eventId = eventId,
+                    recipientRole = role,
+                    category = category,
+                    title = title,
+                    message = message,
+                    severity = severity
+                )
+                repository.saveStaffNotification(notification)
+            }
+        }
+    }
+
+    fun markStaffNotificationRead(notificationId: String) {
+        val role = _currentUser.value?.role ?: return
+        viewModelScope.launch { repository.markStaffNotificationRead(notificationId, role) }
+    }
+
+    fun markAllStaffNotificationsRead() {
+        val role = _currentUser.value?.role ?: return
+        viewModelScope.launch { repository.markAllStaffNotificationsRead(role) }
+    }
 
     // Student Exeat and Gate passes
     val exeatPasses: StateFlow<List<ExeatPass>> = repository.exeatPassesFlow
@@ -403,12 +460,24 @@ class MainViewModel(
         SecurityManager.saveActiveSession(context, user)
         dismissScanResult()
         _userFeedbackMessage.value = null
+        // A PIN-authenticated terminal must hydrate the latest roster and card snapshot.
+        syncInBackground()
         return true
     }
 
     fun syncInBackground() {
         viewModelScope.launch {
-            runCatching { repository.syncWithCloud() }
+            val attempt = runCatching { repository.syncWithCloud() }
+            val result = attempt.getOrNull()
+            if (result == null || result.isFailure) {
+                publishStaffNotification(
+                    category = "SYNC",
+                    title = "Initial synchronization needs attention",
+                    message = "This terminal could not complete its background synchronization. Records remain stored locally and will need another sync attempt.",
+                    severity = StaffNotificationSeverity.WARNING,
+                    recipientRoles = setOfNotNull(_currentUser.value?.role, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                )
+            }
         }
     }
 
@@ -474,7 +543,36 @@ class MainViewModel(
         }
         viewModelScope.launch {
             _isScannerOpen.value = false
-            val verifiedResult = repository.verifyStudentByQr(rawCode)
+            var verifiedResult = repository.verifyStudentByQr(rawCode)
+            // Gate's legacy scanner path must refresh the authenticated issuer trust
+            // snapshot just like the unified Meals path when it sees an unknown V2 kid.
+            val parsedCredential = QrCodeUtils.parseQrCode(rawCode)
+            if (
+                verifiedResult is StudentScanResult.InvalidQr &&
+                parsedCredential is QrParseResult.ValidV2Card &&
+                !TrustedIssuerRegistry.isTrusted(parsedCredential.kid) &&
+                context != null
+            ) {
+                val trustRefresh = runCatching {
+                    IssuerEnrollmentCoordinator(context.applicationContext)
+                        .syncTrustedIssuerKeys(BuildConfig.SCHOLINK_SCHOOL_ID)
+                }
+                if (trustRefresh.isSuccess) {
+                    verifiedResult = repository.verifyStudentByQr(rawCode)
+                }
+            }
+            // A valid card may reach a terminal before its local roster/card snapshot.
+            // Refresh once online, then repeat the same fail-closed verifier.
+            if (verifiedResult is StudentScanResult.StudentNotFound && syncInfo.value.isOnline) {
+                val rosterRefresh = try {
+                    repository.syncWithCloud()
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+                if (rosterRefresh.isSuccess) {
+                    verifiedResult = repository.verifyStudentByQr(rawCode)
+                }
+            }
             val scanResult = if (verifiedResult is StudentScanResult.Success) {
                 val direction = _gateDirection.value.name
                 verifiedResult.copy(
@@ -486,6 +584,31 @@ class MainViewModel(
                 verifiedResult
             }
             _activeScanResult.value = scanResult
+
+            when (scanResult) {
+                is StudentScanResult.InvalidQr -> publishStaffNotification(
+                    category = "SCANNER_SECURITY",
+                    title = "Student ID could not be verified",
+                    message = "A QR code failed verification at the gate. Do not allow movement based on this scan; follow the school's verification procedure.",
+                    severity = StaffNotificationSeverity.CRITICAL,
+                    recipientRoles = setOf(UserRole.GATE_STAFF, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                )
+                is StudentScanResult.StudentNotFound -> publishStaffNotification(
+                    category = "SCANNER_ROSTER",
+                    title = "Student card not found on this terminal",
+                    message = "A scanned card did not match the local student and card records. Refresh the roster and verify the card with Administration.",
+                    severity = StaffNotificationSeverity.WARNING,
+                    recipientRoles = setOf(UserRole.GATE_STAFF, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                )
+                is StudentScanResult.CardInactive -> publishStaffNotification(
+                    category = "SCANNER_SECURITY",
+                    title = "Inactive student card presented",
+                    message = "An inactive or replaced student card was presented at the gate. Review the card record before taking further action.",
+                    severity = StaffNotificationSeverity.WARNING,
+                    recipientRoles = setOf(UserRole.GATE_STAFF, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                )
+                is StudentScanResult.Success -> Unit
+            }
 
             val guard = _currentUser.value?.name ?: "Security Guard"
 
@@ -532,7 +655,7 @@ class MainViewModel(
                     val card = scanResult.card
                     _currentScannedStudent.value = student
                     _currentScannedCard.value = card
-                    _scanError.value = scanResult.reason
+                    _scanError.value = "We could not find this student ID in the school's current records. The terminal refreshed its roster; ask Administration to check the card before proceeding."
 
                     // Record audit log for inactive card scan
                     repository.logVerificationScan(
@@ -706,8 +829,25 @@ class MainViewModel(
             if (result.isSuccess) {
                 val summary = result.getOrThrow()
                 _userFeedbackMessage.value = "Synced with central server! ${summary.logsUploaded} logs uploaded, ${summary.studentsUpdated} records updated."
+                if (summary.logsUploaded > 0 || summary.studentsUpdated > 0) {
+                    publishStaffNotification(
+                        category = "SYNC",
+                        title = "School data synchronized",
+                        message = "${summary.logsUploaded} event(s) uploaded and ${summary.studentsUpdated} student record(s) updated.",
+                        severity = StaffNotificationSeverity.INFO,
+                        recipientRoles = setOfNotNull(_currentUser.value?.role, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                    )
+                }
             } else {
-                _userFeedbackMessage.value = "Sync failed: ${result.exceptionOrNull()?.message ?: "Check connection"}"
+                val detail = result.exceptionOrNull()?.localizedMessage ?: "Check the internet connection and try again."
+                _userFeedbackMessage.value = "Sync failed: $detail"
+                publishStaffNotification(
+                    category = "SYNC",
+                    title = "Synchronization needs attention",
+                    message = "This terminal could not synchronize with the school server. Pending records remain saved on this device. $detail",
+                    severity = StaffNotificationSeverity.WARNING,
+                    recipientRoles = setOfNotNull(_currentUser.value?.role, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                )
             }
         }
     }
@@ -836,35 +976,15 @@ class MainViewModel(
         }
     }
 
-    fun decideStudentRegistration(
-        studentId: String,
-        decision: String,
-        reason: String? = null
-    ) {
-        if (!requireAdminRole("Approving or rejecting student registrations")) return
-        viewModelScope.launch {
-            val result = repository.decideStudentRegistration(studentId, decision, reason)
-            _userFeedbackMessage.value = if (result.isSuccess) {
-                if (decision == "APPROVE") {
-                    "Student registration approved. Sync other devices to refresh their offline roster."
-                } else {
-                    "Student registration rejected. The student remains blocked from cards, gate admission and meals."
-                }
-            } else {
-                "Registration decision was not applied: ${result.exceptionOrNull()?.localizedMessage ?: "Server confirmation failed"}"
-            }
-        }
-    }
-
     fun registerNewStudent(student: Student, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
         val role = _currentUser.value?.role
         if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
             onComplete(false, "Access Denied: Admin or Head Teacher role required.")
             return
         }
-        val submittedStudent = student.copy(
-            registrationStatus = if (role == UserRole.ADMINISTRATOR) "APPROVED" else "PENDING"
-        )
+        // Student-registration approval was removed from V1. Admin and Head Teacher
+        // registrations follow the same active-record workflow.
+        val submittedStudent = student.copy(registrationStatus = "APPROVED")
         viewModelScope.launch {
             try {
                 val result = repository.addStudent(submittedStudent)
@@ -897,16 +1017,16 @@ class MainViewModel(
                 }
                 val msg = if (syncResult.isSuccess) {
                     if (role == UserRole.HEAD_TEACHER_MANAGEMENT) {
-                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was submitted for Admin approval. Card issuance is locked until approval."
+                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was registered and synchronized. An authorized issuer device can now issue the ID card."
                     } else {
-                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved and synchronized." + cardNotice
+                        "Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was registered and synchronized." + cardNotice
                     }
                 } else {
                     val detail = syncResult.exceptionOrNull()?.localizedMessage
                         ?.takeIf { it.isNotBlank() }
                     buildString {
                         if (role == UserRole.HEAD_TEACHER_MANAGEMENT) {
-                            append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; submission to Admin is pending cloud synchronization. Card issuance is locked until approval.")
+                            append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; cloud synchronization is pending. The registration is active locally; sync before using another terminal.")
                         } else {
                             append("Student ${submittedStudent.fullName} (${submittedStudent.studentNumber}) was saved on this device; cloud synchronization is pending.")
                             append(cardNotice)
@@ -922,6 +1042,46 @@ class MainViewModel(
                 val msg = "Student registration failed safely: ${error.localizedMessage ?: error.javaClass.simpleName}. No success was reported."
                 _userFeedbackMessage.value = msg
                 onComplete(false, msg)
+            }
+        }
+    }
+
+    /** Admin-only atomic bulk registration. Card issuance remains a separate explicit action. */
+    fun registerStudentsBulk(students: List<Student>, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
+        if (_currentUser.value?.role != UserRole.ADMINISTRATOR) {
+            onComplete(false, "Only an Administrator can bulk-register students.")
+            return
+        }
+        if (students.isEmpty()) {
+            onComplete(false, "The import contains no valid student records.")
+            return
+        }
+        val numbers = students.map { it.studentNumber.trim().uppercase() }
+        if (numbers.any { it.isBlank() } || numbers.size != numbers.toSet().size) {
+            onComplete(false, "The import contains missing or duplicate admission numbers. Correct the file and preview it again.")
+            return
+        }
+        if (students.any { it.classId.isNullOrBlank() || it.streamId.isNullOrBlank() }) {
+            onComplete(false, "Every imported student must have a valid class and stream selection.")
+            return
+        }
+        viewModelScope.launch {
+            val saved = repository.addStudents(students.map { it.copy(registrationStatus = "APPROVED") })
+            if (saved.isFailure) {
+                val message = saved.exceptionOrNull()?.localizedMessage ?: "The student batch could not be saved."
+                _userFeedbackMessage.value = "No students were imported: $message"
+                onComplete(false, message)
+                return@launch
+            }
+            val sync = try { repository.syncWithCloud() } catch (error: Exception) { Result.failure(error) }
+            if (sync.isSuccess) {
+                val message = "${students.size} students were registered and synchronized. ID cards were not issued; issue cards separately after reviewing the roster."
+                _userFeedbackMessage.value = message
+                onComplete(true, message)
+            } else {
+                val message = "${students.size} students were saved on this device. Cloud synchronization is pending; sync again before using another terminal."
+                _userFeedbackMessage.value = message
+                onComplete(true, message)
             }
         }
     }
@@ -1392,7 +1552,7 @@ class MainViewModel(
                 _requirementsSearchQuery.value = student.studentNumber
                 _userFeedbackMessage.value = "Pulled up requirements record for ${student.fullName}."
             } else {
-                _userFeedbackMessage.value = "Student not found for scanned QR: $rawCode"
+                _userFeedbackMessage.value = "We could not find this student in the current school records. Please ask Administration to check the card."
             }
         }
     }
@@ -1538,11 +1698,11 @@ class MainViewModel(
         }
     }
 
-    // Issuer enrollment is leadership-only. Requesting approval does not enable signing.
+    // V1 issuer enrollment is direct for active leadership; signing activates only after proof-of-possession.
     fun setupAuthoritativeIssuerKey(preferStrongBox: Boolean = true) {
         val role = _currentUser.value?.role
         if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
-            _userFeedbackMessage.value = "Only an Admin or Head Teacher may request issuer enrollment."
+            _userFeedbackMessage.value = "Only an Admin or Head Teacher may enroll an issuer device."
             return
         }
         val context = appContext
@@ -1551,92 +1711,24 @@ class MainViewModel(
             return
         }
         viewModelScope.launch {
+            var requestId: String? = null
             try {
                 val coordinator = IssuerEnrollmentCoordinator(context)
-                val requestId = coordinator.requestEnrollment(
+                requestId = coordinator.requestEnrollment(
                     schoolId = BuildConfig.SCHOLINK_SCHOOL_ID,
                     deviceLabel = android.os.Build.MODEL.take(120),
                     preferStrongBox = preferStrongBox
                 )
-                _userFeedbackMessage.value =
-                    "Issuer enrollment request submitted. Request ID: $requestId. A different leadership role must approve it before proof-of-possession."
-            } catch (error: Exception) {
-                _userFeedbackMessage.value =
-                    "Issuer enrollment request failed: ${error.message ?: "Unknown error"}"
-            }
-        }
-    }
-
-    fun completeApprovedIssuerEnrollment(requestId: String, preferStrongBox: Boolean = true) {
-        val role = _currentUser.value?.role
-        if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
-            _userFeedbackMessage.value = "Only an Admin or Head Teacher may complete issuer enrollment."
-            return
-        }
-        val context = appContext
-        if (context == null) {
-            _userFeedbackMessage.value = "Issuer enrollment requires an Android application context."
-            return
-        }
-        viewModelScope.launch {
-            try {
-                val result = IssuerEnrollmentCoordinator(context).completeApprovedEnrollment(
+                val result = coordinator.completeEnrollmentProof(
                     requestId = requestId,
-                    deviceLabel = android.os.Build.MODEL.take(120),
-                    preferStrongBox = preferStrongBox
+                    deviceLabel = android.os.Build.MODEL.take(120)
                 )
                 _userFeedbackMessage.value =
-                    "Issuer key ${result.keyId} is enrolled and signing is enabled on this device."
+                    "This device is enrolled. Issuer key ${result.keyId} is verified and card signing is enabled."
             } catch (error: Exception) {
-                CardCryptoManager.clearIssuerPrivateKey()
+                val retry = requestId?.let { " Enrollment request $it is saved; retry proof on this same device." }.orEmpty()
                 _userFeedbackMessage.value =
-                    "Issuer proof-of-possession failed: ${error.message ?: "Unknown error"}. Signing remains disabled."
-            }
-        }
-    }
-
-    fun decideIssuerEnrollmentRequest(requestId: String, approve: Boolean, reason: String? = null) {
-        val role = _currentUser.value?.role
-        if (role != UserRole.ADMINISTRATOR && role != UserRole.HEAD_TEACHER_MANAGEMENT) {
-            _userFeedbackMessage.value = "Only an Admin or Head Teacher may decide issuer requests."
-            return
-        }
-        val context = appContext ?: run {
-            _userFeedbackMessage.value = "Issuer approval requires an Android application context."
-            return
-        }
-        viewModelScope.launch {
-            try {
-                IssuerEnrollmentCoordinator(context).decideEnrollmentRequest(
-                    requestId = requestId,
-                    decision = if (approve) "APPROVE" else "REJECT",
-                    reason = reason
-                )
-                _userFeedbackMessage.value =
-                    if (approve) "Issuer request approved. The requesting device must now complete cryptographic proof."
-                    else "Issuer request rejected and audited."
-            } catch (error: Exception) {
-                _userFeedbackMessage.value = "Issuer decision failed: ${error.message ?: "Unknown error"}"
-            }
-        }
-    }
-
-    fun emergencyApproveIssuerEnrollmentRequest(requestId: String, reason: String) {
-        if (_currentUser.value?.role != UserRole.ADMINISTRATOR) {
-            _userFeedbackMessage.value = "Only the requesting Admin may use the emergency single-Admin approval."
-            return
-        }
-        val context = appContext ?: run {
-            _userFeedbackMessage.value = "Issuer approval requires an Android application context."
-            return
-        }
-        viewModelScope.launch {
-            try {
-                IssuerEnrollmentCoordinator(context).emergencyApproveEnrollmentRequest(requestId, reason)
-                _userFeedbackMessage.value =
-                    "Emergency issuer approval recorded. This is a lower-assurance exception; the device must still prove key possession."
-            } catch (error: Exception) {
-                _userFeedbackMessage.value = "Emergency approval failed: ${error.message ?: "Unknown error"}"
+                    "Issuer enrollment did not complete. Signing remains disabled.$retry Details: ${error.message ?: "Unknown error"}"
             }
         }
     }
@@ -1690,7 +1782,7 @@ class MainViewModel(
             val syncMgr = repository.syncManagerInstance
 
             if (db != null && syncMgr != null) {
-                val result = QrUnifiedVerifier.verifyAndProcessScan(
+                var result = QrUnifiedVerifier.verifyAndProcessScan(
                     rawQrCode = rawCode,
                     department = _selectedDepartment.value,
                     currentUser = user,
@@ -1702,7 +1794,98 @@ class MainViewModel(
                     attendanceSubject = _selectedAttendanceSubject.value,
                     attendanceSessionName = _selectedAttendanceSession.value
                 )
+
+                // A scanner may stay signed in while Admin enrolls/rotates an issuer key.
+                // Refresh the authenticated school trust snapshot once for an unknown kid,
+                // then retry verification. Never accept a key from the QR itself.
+                val parsedCredential = QrCodeUtils.parseQrCode(rawCode)
+                if (
+                    result is DepartmentVerificationResult.InvalidCredential &&
+                    parsedCredential is QrParseResult.ValidV2Card &&
+                    !TrustedIssuerRegistry.isTrusted(parsedCredential.kid) &&
+                    context != null
+                ) {
+                    runCatching {
+                        IssuerEnrollmentCoordinator(context.applicationContext)
+                            .syncTrustedIssuerKeys(BuildConfig.SCHOLINK_SCHOOL_ID)
+                    }.onSuccess {
+                        result = QrUnifiedVerifier.verifyAndProcessScan(
+                            rawQrCode = rawCode,
+                            department = _selectedDepartment.value,
+                            currentUser = user,
+                            database = db,
+                            syncManager = syncMgr,
+                            gateDirection = _gateDirection.value,
+                            mealType = _activeMealType.value,
+                            examCode = "UNEB-UCE-2026",
+                            attendanceSubject = _selectedAttendanceSubject.value,
+                            attendanceSessionName = _selectedAttendanceSession.value
+                        )
+                    }
+                }
+                // A valid card can reach this terminal before its local card snapshot.
+                // Refresh once on an online not-found result, then retry the unchanged verifier.
+                if (result is DepartmentVerificationResult.StudentNotFound && syncMgr.syncInfo.value.isOnline) {
+                    val rosterRefresh = try {
+                        syncMgr.syncNow()
+                    } catch (error: Exception) {
+                        Result.failure(error)
+                    }
+                    if (rosterRefresh.isSuccess) {
+                        result = QrUnifiedVerifier.verifyAndProcessScan(
+                            rawQrCode = rawCode,
+                            department = _selectedDepartment.value,
+                            currentUser = user,
+                            database = db,
+                            syncManager = syncMgr,
+                            gateDirection = _gateDirection.value,
+                            mealType = _activeMealType.value,
+                            examCode = "UNEB-UCE-2026",
+                            attendanceSubject = _selectedAttendanceSubject.value,
+                            attendanceSessionName = _selectedAttendanceSession.value
+                        )
+                    }
+                }
                 _departmentScanResult.value = result
+
+                val notificationRecipients = when (_selectedDepartment.value) {
+                    ScanDepartment.GATE -> setOf(UserRole.GATE_STAFF, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                    ScanDepartment.MEALS -> setOf(UserRole.MEAL_SERVING_STAFF, UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                    else -> setOf(UserRole.ADMINISTRATOR, UserRole.HEAD_TEACHER_MANAGEMENT)
+                }
+                when (result) {
+                    is DepartmentVerificationResult.InvalidCredential -> publishStaffNotification(
+                        category = "SCANNER_SECURITY",
+                        title = "Student ID could not be verified",
+                        message = "A scanned ID failed security verification in the ${_selectedDepartment.value.title} area. Do not proceed on the basis of this scan; ask the student to contact Administration.",
+                        severity = StaffNotificationSeverity.CRITICAL,
+                        recipientRoles = notificationRecipients
+                    )
+                    is DepartmentVerificationResult.StudentNotFound -> publishStaffNotification(
+                        category = "SCANNER_ROSTER",
+                        title = "Student card not found on this terminal",
+                        message = "A verified card could not be matched to the local student roster in the ${_selectedDepartment.value.title} area. Refresh the roster and check with Administration.",
+                        severity = StaffNotificationSeverity.WARNING,
+                        recipientRoles = notificationRecipients
+                    )
+                    is DepartmentVerificationResult.CardInactive -> publishStaffNotification(
+                        category = "SCANNER_SECURITY",
+                        title = "Inactive student card presented",
+                        message = "An inactive or replaced card was presented in the ${_selectedDepartment.value.title} area. Review the card record before taking further action.",
+                        severity = StaffNotificationSeverity.WARNING,
+                        recipientRoles = notificationRecipients
+                    )
+                    is DepartmentVerificationResult.DuplicateAction -> if (_selectedDepartment.value == ScanDepartment.MEALS) {
+                        publishStaffNotification(
+                            category = "MEAL_SERVICE",
+                            title = "Duplicate meal scan blocked",
+                            message = "A second serving attempt was blocked by the school's meal policy. No duplicate serving was recorded.",
+                            severity = StaffNotificationSeverity.WARNING,
+                            recipientRoles = notificationRecipients
+                        )
+                    }
+                    else -> Unit
+                }
 
                 // Also update legacy state flows for backward compatibility with existing screens
                 when (result) {
@@ -1790,7 +1973,7 @@ class MainViewModel(
                         context?.let { FeedbackHelper.playDeniedSoundAndHaptic(it) }
                     }
                     is DepartmentVerificationResult.CardInactive -> {
-                        _scanError.value = result.reason
+                        _scanError.value = "We could not find this student ID in the school's current records. The scanner refreshed its roster; ask Administration to check the card before proceeding."
                         if (_selectedDepartment.value == ScanDepartment.MEALS) {
                             _mealScanOutcome.value = MealVerificationResult.BlockedNoClearance(
                                 student = result.student ?: Student(
@@ -1808,8 +1991,8 @@ class MainViewModel(
                     is DepartmentVerificationResult.InvalidCredential -> {
                         _scanError.value = result.errorReason
                         if (_selectedDepartment.value == ScanDepartment.MEALS) {
-                            _mealScanOutcome.value = MealVerificationResult.StudentNotFound(
-                                rawCode = result.rawCode
+                            _mealScanOutcome.value = MealVerificationResult.VerificationProblem(
+                                message = result.errorReason
                             )
                         }
                         context?.let { FeedbackHelper.playInvalidSoundAndHaptic(it) }

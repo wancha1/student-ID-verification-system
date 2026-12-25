@@ -5,6 +5,8 @@ import com.example.BuildConfig
 import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.local.CardEntity
+import com.example.data.local.GuardianNotificationEntity
+import com.example.data.local.StaffNotificationEntity
 import com.example.data.local.MealEligibilityEntity
 import com.example.data.local.PendingChangeEntity
 import com.example.data.local.ScanLogEntity
@@ -22,6 +24,9 @@ import com.example.model.DayScholarStatus
 import com.example.model.FeeStatus
 import com.example.model.GateVerificationDecision
 import com.example.model.ScanLog
+import com.example.model.GuardianNotification
+import com.example.model.StaffNotification
+import com.example.model.UserRole
 import com.example.model.Student
 import com.example.model.StudentScanResult
 import com.example.model.SyncInfo
@@ -64,8 +69,23 @@ class RoomStudentRepository(
     val allCardsFlow: Flow<List<Card>> = database.cardDao().getAllCardsFlow()
         .map { entities -> entities.map { it.toDomain() } }
 
-    private val _guardianNotifications = kotlinx.coroutines.flow.MutableStateFlow<List<com.example.model.GuardianNotification>>(emptyList())
-    override val guardianNotificationsFlow: Flow<List<com.example.model.GuardianNotification>> = _guardianNotifications
+    override val guardianNotificationsFlow: Flow<List<GuardianNotification>> =
+        database.guardianNotificationDao().observeAll().map { rows -> rows.map { it.toDomain() } }
+
+    override fun observeStaffNotifications(role: UserRole): Flow<List<StaffNotification>> =
+        database.staffNotificationDao().observeForRole(role.name).map { rows -> rows.map { it.toDomain() } }
+
+    override suspend fun saveStaffNotification(notification: StaffNotification): Result<Unit> = withContext(ioDispatcher) {
+        runCatching { database.staffNotificationDao().insert(StaffNotificationEntity.fromDomain(notification)) }
+    }
+
+    override suspend fun markStaffNotificationRead(id: String, role: UserRole): Result<Unit> = withContext(ioDispatcher) {
+        runCatching { database.staffNotificationDao().markRead(id, role.name) }
+    }
+
+    override suspend fun markAllStaffNotificationsRead(role: UserRole): Result<Unit> = withContext(ioDispatcher) {
+        runCatching { database.staffNotificationDao().markAllRead(role.name) }
+    }
 
     private val _exeatPasses = kotlinx.coroutines.flow.MutableStateFlow<List<com.example.model.ExeatPass>>(emptyList())
     override val exeatPassesFlow: Flow<List<com.example.model.ExeatPass>> = _exeatPasses
@@ -127,13 +147,13 @@ class RoomStudentRepository(
             is QrParseResult.Invalid -> {
                 StudentScanResult.InvalidQr(
                     rawScannedString = rawQrCode,
-                    errorReason = parseResult.reason
+                    errorReason = "This QR code could not be read. Make sure the full student ID is visible and try again. If it keeps failing, refer the student to Administration."
                 )
             }
             is QrParseResult.LegacyUnsigned -> {
                 StudentScanResult.InvalidQr(
                     rawScannedString = rawQrCode,
-                    errorReason = "Rejected: Legacy unsigned QR badge format (${parseResult.formatDescription}) is not permitted on the production gate verification path. Reissue to authenticated V2 badge required."
+                    errorReason = "This is an older student ID card that this scanner cannot accept. Please ask Administration to issue a new card."
                 )
             }
             is QrParseResult.ValidV2Card -> {
@@ -142,19 +162,19 @@ class RoomStudentRepository(
                     is ValidityCheckResult.NotYetValid -> {
                         return@withContext StudentScanResult.InvalidQr(
                             rawScannedString = rawQrCode,
-                            errorReason = "Card '${parseResult.cardId}' is not yet valid (valid from ${dateCheck.validFrom}). Access Denied."
+                            errorReason = "This student ID card is not active yet. Please ask Administration to confirm its validity."
                         )
                     }
                     is ValidityCheckResult.Expired -> {
                         return@withContext StudentScanResult.InvalidQr(
                             rawScannedString = rawQrCode,
-                            errorReason = "Card '${parseResult.cardId}' expired on ${dateCheck.validUntil}. Access Denied. Please report to administration for renewal."
+                            errorReason = "This student ID card has expired. Please refer the student to Administration for renewal."
                         )
                     }
                     is ValidityCheckResult.MalformedDates -> {
                         return@withContext StudentScanResult.InvalidQr(
                             rawScannedString = rawQrCode,
-                            errorReason = "Card '${parseResult.cardId}' has invalid validity dates: ${dateCheck.reason}"
+                            errorReason = "This student ID card has invalid validity information. Please refer the student to Administration."
                         )
                     }
                     is ValidityCheckResult.Valid -> { /* Valid date range */ }
@@ -171,9 +191,9 @@ class RoomStudentRepository(
                 if (!isAuthentic) {
                     val isUntrustedIssuer = !TrustedIssuerRegistry.isTrusted(parseResult.kid)
                     val errorReason = if (isUntrustedIssuer) {
-                        "Untrusted issuer key '${parseResult.kid}'. Card was issued by an unrecognized or revoked key authority."
+                        "This student ID was issued by a device this scanner does not recognize. Ask the administrator to refresh this scanner's security keys, then scan again. Do not proceed until the ID is verified."
                     } else {
-                        "Cryptographic signature verification failed for card '${parseResult.cardId}'. Potential forgery, tampering, or invalid signature."
+                        "This student ID could not be verified. The code may be damaged or altered. Ask the student to present another ID or contact the administrator."
                     }
                     return@withContext StudentScanResult.InvalidQr(
                         rawScannedString = rawQrCode,
@@ -188,7 +208,7 @@ class RoomStudentRepository(
                 if (cardEntity == null) {
                     return@withContext StudentScanResult.StudentNotFound(
                         parsedIdentifier = parseResult.cardId,
-                        reason = "Card '${parseResult.cardId}' is cryptographically authentic but not registered in the school database.",
+                        reason = "We could not find this student ID in the school's current records. The terminal has refreshed its roster; ask Administration to check the card before proceeding.",
                         isOfflineData = isOffline,
                         lastSyncTimestamp = lastSync
                     )
@@ -501,6 +521,35 @@ class RoomStudentRepository(
         }
     }
 
+    override suspend fun addStudents(students: List<Student>): Result<Unit> = withContext(ioDispatcher) {
+        if (students.isEmpty()) return@withContext Result.failure(IllegalArgumentException("No student records were supplied."))
+        val now = System.currentTimeMillis()
+        val timestamped = students.map { it.copy(updatedAt = now) }
+        val entities = timestamped.map { StudentEntity.fromDomain(it) }
+        val changes = timestamped.map { student ->
+            PendingChangeEntity(
+                changeId = UUID.randomUUID().toString(),
+                entityType = SyncEntityType.STUDENT,
+                recordId = student.id,
+                operationType = SyncOperationType.CREATE,
+                createdAt = now
+            )
+        }
+        try {
+            database.withTransaction {
+                // ABORT semantics protect existing admission numbers; any collision rolls back the entire batch.
+                entities.forEach { database.studentDao().insertStudent(it) }
+                database.studentProfileDao().insertOrUpdateProfiles(timestamped.map { StudentProfileEntity.fromStudent(it) })
+                database.pendingChangeDao().enqueueChanges(changes)
+                testFailureInterceptor?.invoke("addStudents_afterLocalWrites")
+            }
+            // The caller performs one cloud sync for the complete batch.
+            Result.success(Unit)
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
     override suspend fun updateStudent(student: Student): Result<Unit> = withContext(ioDispatcher) {
         val now = System.currentTimeMillis()
         val studentWithTimestamp = student.copy(updatedAt = now)
@@ -530,37 +579,6 @@ class RoomStudentRepository(
         } catch (e: Exception) {
             Result.failure(e)
         }
-    }
-
-    override suspend fun decideStudentRegistration(
-        studentId: String,
-        decision: String,
-        reason: String?
-    ): Result<Unit> = withContext(ioDispatcher) {
-        val normalizedDecision = decision.trim().uppercase()
-        if (normalizedDecision !in setOf("APPROVE", "REJECT")) {
-            return@withContext Result.failure(IllegalArgumentException("Choose APPROVE or REJECT."))
-        }
-        if (normalizedDecision == "REJECT" && reason.orEmpty().trim().length < 10) {
-            return@withContext Result.failure(IllegalArgumentException("A rejection reason of at least 10 characters is required."))
-        }
-        val current = database.studentDao().getStudentById(studentId)
-            ?: return@withContext Result.failure(NoSuchElementException("Student registration not found on this device."))
-        if (current.registrationStatus != "PENDING") {
-            return@withContext Result.failure(IllegalStateException("Only pending registrations can be decided."))
-        }
-
-        // The server RPC is authoritative. Never queue a local status change while offline.
-        val remote = remoteCloudDataSource.decideStudentRegistration(studentId, normalizedDecision, reason?.trim())
-        if (remote.isFailure) return@withContext Result.failure(
-            remote.exceptionOrNull() ?: IllegalStateException("The server did not confirm the decision.")
-        )
-        val confirmedStatus = remote.getOrThrow()
-        if (confirmedStatus !in setOf("APPROVED", "REJECTED")) {
-            return@withContext Result.failure(IllegalStateException("The server returned an unknown registration status."))
-        }
-        database.studentDao().updateRegistrationStatus(studentId, confirmedStatus, System.currentTimeMillis())
-        Result.success(Unit)
     }
 
     override suspend fun deleteStudent(studentId: String): Result<Unit> = withContext(ioDispatcher) {
@@ -1018,7 +1036,7 @@ class RoomStudentRepository(
             timestamp = System.currentTimeMillis(),
             isDelivered = false
         )
-        _guardianNotifications.value = listOf(notif) + _guardianNotifications.value
+        database.guardianNotificationDao().insert(GuardianNotificationEntity.fromDomain(notif))
         Result.success(Unit)
     }
 
@@ -1030,7 +1048,7 @@ class RoomStudentRepository(
     }
 
     override suspend fun sendGuardianNotification(notification: com.example.model.GuardianNotification): Result<Unit> = withContext(ioDispatcher) {
-        _guardianNotifications.value = listOf(notification) + _guardianNotifications.value
+        database.guardianNotificationDao().insert(GuardianNotificationEntity.fromDomain(notification))
         Result.success(Unit)
     }
 
@@ -1049,7 +1067,7 @@ class RoomStudentRepository(
         database.studentProfileDao().clearAllProfiles()
         database.cardDao().clearAllCards()
         database.scanLogDao().clearAllLogs()
-        _guardianNotifications.value = emptyList()
+        database.guardianNotificationDao().clearAll()
         _exeatPasses.value = emptyList()
 
         if (remoteCloudDataSource is InMemoryCloudBackend) {

@@ -41,6 +41,8 @@ diagnose_emulator() {
   adb -s "$serial" shell service list || true
   echo "Recent emulator log:"
   adb -s "$serial" logcat -d -t 1000 || true
+  mkdir -p app/build/diagnostics
+  adb -s "$serial" logcat -d -v threadtime > app/build/diagnostics/android-emulator-logcat.txt 2>&1 || true
 }
 
 if [[ "$consecutive_ready" -lt 6 ]]; then

@@ -94,8 +94,8 @@ object QrUnifiedVerifier {
         val parseResult = QrCodeUtils.parseQrCode(rawQrCode)
         if (parseResult !is QrParseResult.ValidV2Card) {
             val errorReason = when (parseResult) {
-                is QrParseResult.LegacyUnsigned -> "Rejected: Legacy unsigned QR format (${parseResult.formatDescription}) is prohibited. Authenticated V2 badge required."
-                is QrParseResult.Invalid -> parseResult.reason
+                is QrParseResult.LegacyUnsigned -> "This is an older student ID card that this scanner cannot accept. Please ask Administration to issue a new card."
+                is QrParseResult.Invalid -> "This QR code could not be read. Make sure the full student ID is visible and try again. If it keeps failing, refer the student to Administration."
                 else -> "Unrecognized QR format."
             }
             return@withContext DepartmentVerificationResult.InvalidCredential(
@@ -109,19 +109,19 @@ object QrUnifiedVerifier {
             is ValidityCheckResult.NotYetValid -> {
                 return@withContext DepartmentVerificationResult.InvalidCredential(
                     rawCode = rawQrCode,
-                    errorReason = "Card '${parseResult.cardId}' is not yet valid (valid from ${dateCheck.validFrom}). Access Denied."
+                    errorReason = "This student ID card is not active yet. Please ask Administration to confirm its validity."
                 )
             }
             is ValidityCheckResult.Expired -> {
                 return@withContext DepartmentVerificationResult.InvalidCredential(
                     rawCode = rawQrCode,
-                    errorReason = "Card '${parseResult.cardId}' expired on ${dateCheck.validUntil}. Access Denied. Please report to administration for renewal."
+                    errorReason = "This student ID card has expired. Please refer the student to Administration for renewal."
                 )
             }
             is ValidityCheckResult.MalformedDates -> {
                 return@withContext DepartmentVerificationResult.InvalidCredential(
                     rawCode = rawQrCode,
-                    errorReason = "Card '${parseResult.cardId}' has invalid dates: ${dateCheck.reason}"
+                    errorReason = "This student ID card has invalid validity information. Please refer the student to Administration."
                 )
             }
             is ValidityCheckResult.Valid -> { /* Valid range */ }
@@ -138,9 +138,9 @@ object QrUnifiedVerifier {
         if (!isAuthentic) {
             val isUntrustedIssuer = !TrustedIssuerRegistry.isTrusted(parseResult.kid)
             val errorReason = if (isUntrustedIssuer) {
-                "Untrusted issuer key '${parseResult.kid}'. Card was issued by an unrecognized or revoked key authority."
+                "This student ID was issued by a device this scanner does not recognize. Ask the administrator to refresh this scanner's security keys, then scan again. Do not proceed until the ID is verified."
             } else {
-                "Cryptographic signature verification failed for card '${parseResult.cardId}'. Potential forgery, tampering, or invalid signature."
+                "This student ID could not be verified. The code may be damaged or altered. Ask the student to present another ID or contact the administrator."
             }
             return@withContext DepartmentVerificationResult.InvalidCredential(
                 rawCode = rawQrCode,
@@ -154,7 +154,7 @@ object QrUnifiedVerifier {
         if (cardEntity == null) {
             return@withContext DepartmentVerificationResult.StudentNotFound(
                 cardId = parseResult.cardId,
-                reason = "Card '${parseResult.cardId}' is cryptographically authentic but not registered in the school database."
+                reason = "We could not find this student ID in the school's current records. The terminal has refreshed its roster; ask Administration to check the card before proceeding."
             )
         }
         val card = cardEntity.toDomain()
@@ -185,65 +185,15 @@ object QrUnifiedVerifier {
         if (studentEntity == null || studentEntity.isDeleted) {
             return@withContext DepartmentVerificationResult.StudentNotFound(
                 cardId = parseResult.cardId,
-                reason = "Associated student record (${card.studentNumber}) was not found or has been deactivated/deleted."
+                reason = "This card is valid, but the student's record is missing or inactive. Ask Administration to check the student's record before proceeding."
             )
         }
         val student = studentEntity.toDomain()
 
-        // Registration approval is a separate hard gate from fee/access status.
-        // Enforce it locally as well as in Supabase so offline terminals deny safely.
-        if (student.registrationStatus != "APPROVED") {
-            if (department == ScanDepartment.GATE) {
-                val registrationReviewReason =
-                    "Student identity and active card recognized; registration status is ${student.registrationStatus}. No gate movement authorization was issued."
-                database.scanLogDao().insertScanLog(
-                    ScanLogEntity(
-                        id = UUID.randomUUID().toString(),
-                        studentId = student.id,
-                        studentNumber = student.studentNumber,
-                        studentName = student.fullName,
-                        gradeClass = student.gradeClass,
-                        cardId = card.id,
-                        cardIdentifier = card.cardIdentifier,
-                        qrPayload = card.qrPayload,
-                        timestamp = System.currentTimeMillis(),
-                        decision = "POLICY_PENDING",
-                        feeStatus = null,
-                        cardStatus = card.status.name,
-                        isDayScholar = student.isDayScholar,
-                        isApproved = false,
-                        reason = registrationReviewReason,
-                        isOfflineDecision = isOffline,
-                        dataSyncTimestampAtScan = lastSync,
-                        guardName = currentUser.name,
-                        deviceIdentifier = currentUser.station,
-                        gateLocation = currentUser.station,
-                        isSyncedToCloud = false
-                    )
-                )
-                syncManager.notifyLocalLogAdded()
-            }
-            return@withContext DepartmentVerificationResult.Success(
-                student = student,
-                card = card,
-                department = department,
-                isAllowed = false,
-                statusHeadline = if (department == ScanDepartment.GATE) "GATE POLICY PENDING" else "REGISTRATION REVIEW PENDING",
-                statusDetail = if (department == ScanDepartment.GATE) {
-                    "Student identity and active card are recognized; registration status is ${student.registrationStatus}. Refer to Administration for record review. No movement authorization was issued."
-                } else if (student.registrationStatus == "REJECTED") {
-                    "This student registration was rejected by an Administrator. No meal was recorded; refer to Administration."
-                } else {
-                    "This student registration is awaiting Admin approval. No meal was recorded; refer to Administration."
-                },
-                isOffline = isOffline,
-                syncTimestamp = lastSync,
-                mealType = if (department == ScanDepartment.MEALS) mealType else null,
-                mealStatus = if (department == ScanDepartment.MEALS) MealServingStatus.POLICY_PENDING else null,
-                isPolicyPending = true
-            )
-        }
-
+        // V1 has no separate student-registration approval workflow.
+        // A registered active student with a valid signed card proceeds to the
+        // department's own policy checks; legacy PENDING status is not a denial.
+        
         val todayStr = dateFormat.format(Date())
         val now = System.currentTimeMillis()
 

@@ -17,7 +17,7 @@ SELECT set_config('test.staff_role', 'ADMIN', false);
 SELECT set_config('test.staff_school_id', 'ltc_school_01', false);
 SET ROLE authenticated;
 SELECT public.scholink_set_meal_eligibility(
-  'ltc_school_01', ARRAY['reg-card-approved']::text[], 'DINNER', true,
+  'ltc_school_01', ARRAY['reg-direct-admin']::text[], 'DINNER', true,
   private.scholink_local_date(), NULL
 );
 "
@@ -35,7 +35,7 @@ BEGIN;
 SELECT public.scholink_insert_meal_with_receipt(jsonb_build_object(
   'school_id', 'ltc_school_01',
   'id', 'meal-receipt-concurrent-event-001',
-  'student_id', 'reg-card-approved',
+  'student_id', 'reg-direct-admin',
   'meal_type', 'BREAKFAST',
   'meal_date', private.scholink_local_date()::text,
   'status', 'SERVED',
@@ -76,7 +76,7 @@ SET ROLE authenticated;
 SELECT public.scholink_insert_meal_once(jsonb_build_object(
   'school_id', 'ltc_school_01',
   'id', 'meal-receipt-concurrent-event-001',
-  'student_id', 'reg-card-approved',
+  'student_id', 'reg-direct-admin',
   'meal_type', 'DINNER',
   'meal_date', private.scholink_local_date()::text,
   'status', 'SERVED',
@@ -95,8 +95,8 @@ SET ROLE authenticated;
 SELECT public.scholink_insert_meal_with_receipt(jsonb_build_object(
   'school_id', 'ltc_school_01',
   'id', 'meal-receipt-concurrent-event-001',
-  'student_id', 'reg-card-approved',
-  'meal_type', 'LUNCH',
+  'student_id', 'reg-direct-admin',
+  'meal_type', 'DINNER',
   'meal_date', private.scholink_local_date()::text,
   'status', 'SERVED',
   'serving_station', 'Concurrency Test B',

@@ -64,6 +64,7 @@ sealed class MealVerificationResult {
     data class StudentNotFound(val rawCode: String) : MealVerificationResult() {
         val scannedCode: String get() = rawCode
     }
+    data class VerificationProblem(val message: String) : MealVerificationResult()
     data class BlockedNoClearance(val student: Student, val reason: String) : MealVerificationResult()
     data class PolicyPending(val student: Student, val reason: String) : MealVerificationResult()
 }

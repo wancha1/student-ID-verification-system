@@ -29,6 +29,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.UUID
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -360,6 +363,114 @@ class RoomStudentProfileDatabaseTest {
         val result = repository.issueCard(student.id)
         assertTrue("Pending registrations must be blocked from issuance", result.isFailure)
         assertTrue(repository.getCardsForStudent(student.id).isEmpty())
+    }
+
+
+
+    @Test
+    fun bulkRegistrationPersistsOneThousandStudentsAndOutboxEntriesInOneBatch() = runBlocking {
+        val repository = RoomStudentRepository(database)
+        repository.setNetworkOnline(false)
+        val students = (1..1_000).map { index ->
+            Student(
+                id = "bulk-student-$index",
+                studentNumber = "LTC-BULK-${index.toString().padStart(4, '0')}",
+                firstName = "Student$index",
+                lastName = "Synthetic$index",
+                gradeClass = "S1-A",
+                classId = "class-s1",
+                streamId = "stream-s1-a"
+            )
+        }
+
+        val result = repository.addStudents(students)
+
+        assertTrue("The 1,000-student local batch should save: ${result.exceptionOrNull()}", result.isSuccess)
+        assertEquals(1_000, database.studentDao().getTotalStudentCount())
+        assertEquals(1_000, database.pendingChangeDao().getPendingChanges().count {
+            it.entityType == com.example.data.local.SyncEntityType.STUDENT
+        })
+        assertNotNull(database.studentProfileDao().getProfileById("bulk-student-1000"))
+    }
+
+    @Test
+    fun bulkRegistrationRollsBackStudentsProfilesAndOutboxWhenLocalTransactionFails() = runBlocking {
+        val repository = RoomStudentRepository(database)
+        repository.setNetworkOnline(false)
+        repository.testFailureInterceptor = { operation ->
+            if (operation == "addStudents_afterLocalWrites") error("Synthetic transaction failure")
+        }
+        val students = (1..5).map { index ->
+            Student(
+                id = "rollback-student-$index",
+                studentNumber = "LTC-ROLLBACK-$index",
+                firstName = "Rollback",
+                lastName = "Student$index",
+                gradeClass = "S1-A",
+                classId = "class-s1",
+                streamId = "stream-s1-a"
+            )
+        }
+
+        val result = repository.addStudents(students)
+
+        assertTrue(result.isFailure)
+        assertEquals(0, database.studentDao().getTotalStudentCount())
+        assertTrue(database.pendingChangeDao().getPendingChanges().none {
+            it.entityType == com.example.data.local.SyncEntityType.STUDENT
+        })
+        assertEquals(0, database.studentDao().getActiveCount())
+    }
+
+    @Test
+    fun migration16To17PreservesStudentsAndAddsNotificationAndClassSchemas() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "scholink-migration-v16-${UUID.randomUUID()}.db"
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(databaseName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(16) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE `students` (`id` TEXT NOT NULL, PRIMARY KEY(`id`))")
+                    db.execSQL("INSERT INTO `students` (`id`) VALUES ('existing-student')")
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    error("Unexpected automatic upgrade from $oldVersion to $newVersion")
+                }
+            })
+            .build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        try {
+            val db = helper.writableDatabase
+            AppDatabase.MIGRATION_16_17.migrate(db)
+
+            fun hasTable(name: String): Boolean =
+                db.query(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+                    arrayOf(name)
+                ).use { it.moveToFirst() }
+
+            assertTrue(hasTable("guardian_notifications"))
+            assertTrue(hasTable("staff_notifications"))
+            assertTrue(hasTable("school_classes_local"))
+            assertTrue(hasTable("school_streams_local"))
+
+            val studentColumns = mutableSetOf<String>()
+            db.query("PRAGMA table_info(`students`)").use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                while (cursor.moveToNext()) studentColumns += cursor.getString(nameIndex)
+            }
+            assertTrue("classId must be added by the migration", "classId" in studentColumns)
+            assertTrue("streamId must be added by the migration", "streamId" in studentColumns)
+            assertTrue(
+                "Existing student data must survive the migration",
+                db.query("SELECT id FROM `students` WHERE id = ?", arrayOf("existing-student"))
+                    .use { it.moveToFirst() }
+            )
+        } finally {
+            helper.close()
+            context.deleteDatabase(databaseName)
+        }
     }
 
 

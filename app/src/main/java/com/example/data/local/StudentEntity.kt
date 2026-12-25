@@ -19,7 +19,8 @@ import com.example.model.Student
         Index(value = ["studentNumber"], unique = true),
         Index(value = ["accessStatus"]),
         Index(value = ["name"]),
-        Index(value = ["isDeleted"])
+        Index(value = ["isDeleted"]),
+        Index(value = ["classId", "streamId"])
     ]
 )
 data class StudentEntity(
@@ -51,7 +52,9 @@ data class StudentEntity(
     val updatedAt: Long,
     val isDeleted: Boolean = false,
     @ColumnInfo(defaultValue = "APPROVED")
-    val registrationStatus: String = "APPROVED"
+    val registrationStatus: String = "APPROVED",
+    val classId: String? = null,
+    val streamId: String? = null
 ) {
     fun toDomain(): Student {
         val parsedFeeStatus = try {
@@ -80,6 +83,8 @@ data class StudentEntity(
             firstName = firstName,
             lastName = lastName,
             gradeClass = gradeClass,
+            classId = classId,
+            streamId = streamId,
             isDayScholar = isDayScholar,
             dayScholarType = parsedDayScholarType,
             transportRoute = transportRoute,
@@ -113,6 +118,8 @@ data class StudentEntity(
                 photoUrl = student.photoUrl,
                 accessStatus = student.accessStatus.name,
                 gradeClass = student.gradeClass,
+                classId = student.classId,
+                streamId = student.streamId,
                 isDayScholar = student.isDayScholar,
                 dayScholarType = student.dayScholarType.name,
                 transportRoute = student.transportRoute,

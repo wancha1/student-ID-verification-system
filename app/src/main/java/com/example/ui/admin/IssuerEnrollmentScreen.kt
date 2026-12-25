@@ -17,10 +17,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +43,6 @@ fun IssuerEnrollmentScreen(
     val scope = rememberCoroutineScope()
     val coordinator = remember(context) { IssuerEnrollmentCoordinator(context) }
     var requestId by rememberSaveable { mutableStateOf("") }
-    var reason by rememberSaveable { mutableStateOf("") }
     var statusMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
@@ -60,7 +57,7 @@ fun IssuerEnrollmentScreen(
             try {
                 statusMessage = action()
             } catch (error: Exception) {
-                statusMessage = error.message ?: "Issuer enrollment action failed."
+                statusMessage = error.message ?: "Issuer enrollment failed."
             } finally {
                 busy = false
             }
@@ -90,19 +87,19 @@ fun IssuerEnrollmentScreen(
             fontWeight = FontWeight.Bold
         )
         Text(
-            "A trusted issuer device signs student QR cards. Its private key stays inside Android Keystore. " +
-                "The device must be approved before it can issue cards.",
+            "An active Admin or Head Teacher can enroll this device directly. The private signing key stays in Android Keystore. " +
+                "The server must verify a one-time cryptographic proof before card signing is enabled.",
             style = MaterialTheme.typography.bodyMedium
         )
 
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("1. Request this device", fontWeight = FontWeight.SemiBold)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Enroll this device", fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Generate or reuse this device's Keystore key and submit its public-key fingerprint for approval. " +
-                        "The approval is bound to this exact key."
+                    "This device creates or reuses its Keystore key, submits the public key to the school server, " +
+                        "then signs a short-lived challenge. No second leadership approval is required."
                 )
                 Button(
                     onClick = {
@@ -112,102 +109,49 @@ fun IssuerEnrollmentScreen(
                                 deviceLabel = Build.MODEL.take(120)
                             )
                             requestId = id
-                            "Request submitted. Share this request ID with the other leadership approver: $id"
+                            val enrolled = coordinator.completeEnrollmentProof(
+                                requestId = id,
+                                deviceLabel = Build.MODEL.take(120)
+                            )
+                            "This device is enrolled. Key ID: ${enrolled.keyId}. Card signing is enabled."
                         }
                     },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Request issuer approval")
+                    Text("Enroll and verify this device")
                 }
             }
         }
 
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("2. Approve or reject a request", fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Enter the request ID supplied by the requesting device. An Admin request must be decided by a Head Teacher; " +
-                        "a Head Teacher request must be decided by an Admin."
-                )
-                OutlinedTextField(
-                    value = requestId,
-                    onValueChange = { requestId = it.trim() },
-                    label = { Text("Issuer request ID") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = reason,
-                    onValueChange = { reason = it },
-                    label = { Text("Decision reason (required for rejection / emergency)") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (requestId.isNotBlank()) {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Proof retry", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "If the network interrupted proof verification, retry on this same device. " +
+                            "The server request is bound to this device's Keystore public key."
+                    )
+                    Text(
+                        "Request ID: $requestId",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Button(
                         onClick = {
                             runAction {
-                                coordinator.decideEnrollmentRequest(requestId, "APPROVE", reason.takeIf { it.isNotBlank() })
-                                "Request approved. The requesting device must complete proof-of-possession."
+                                val enrolled = coordinator.completeEnrollmentProof(
+                                    requestId = requestId,
+                                    deviceLabel = Build.MODEL.take(120)
+                                )
+                                "This device is enrolled. Key ID: ${enrolled.keyId}. Card signing is enabled."
                             }
                         },
-                        enabled = !busy && requestId.isNotBlank(),
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Approve") }
-                    TextButton(
-                        onClick = {
-                            runAction {
-                                require(reason.trim().length >= 10) {
-                                    "A rejection reason of at least 10 characters is required."
-                                }
-                                coordinator.decideEnrollmentRequest(requestId, "REJECT", reason)
-                                "Request rejected and audited."
-                            }
-                        },
-                        enabled = !busy && requestId.isNotBlank(),
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Reject") }
-                }
-                if (userRole == UserRole.ADMINISTRATOR) {
-                    TextButton(
-                        onClick = {
-                            runAction {
-                                coordinator.emergencyApproveEnrollmentRequest(requestId, reason)
-                                "Emergency single-Admin approval recorded. This is a lower-assurance exception."
-                            }
-                        },
-                        enabled = !busy && requestId.isNotBlank() && reason.trim().length >= 20,
+                        enabled = !busy,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Emergency approve (Admin exception)")
+                        Text("Retry proof on this device")
                     }
-                }
-            }
-        }
-
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("3. Complete device proof", fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Use this action on the same physical device that submitted the request. " +
-                        "The server issues a 120-second one-time challenge; the Keystore key signs it. " +
-                        "Only a successful server response activates card signing."
-                )
-                Button(
-                    onClick = {
-                        runAction {
-                            val enrolled = coordinator.completeApprovedEnrollment(
-                                requestId = requestId,
-                                deviceLabel = Build.MODEL.take(120)
-                            )
-                            "Issuer enrolled. Key ID: " + enrolled.keyId + ". Card signing is enabled on this device."
-                        }
-                    },
-                    enabled = !busy && requestId.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Prove key possession and enable card issuance")
                 }
             }
         }
@@ -215,7 +159,7 @@ fun IssuerEnrollmentScreen(
         if (busy) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CircularProgressIndicator()
-                Text("Processing issuer enrollment…")
+                Text("Verifying issuer device…")
             }
         }
         statusMessage?.let { message ->

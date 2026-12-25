@@ -204,7 +204,42 @@ class SyncManager(
                 // snapshot cannot overwrite a local change that has not yet been uploaded.
                 val queueAttemptTime = System.currentTimeMillis()
                 val pendingChanges = database.pendingChangeDao().getPendingChanges() // Includes PENDING and FAILED for retry
-                for (change in pendingChanges) {
+                val batchedStudentChanges = pendingChanges.filter {
+                    it.entityType == SyncEntityType.STUDENT && it.operationType != SyncOperationType.DELETE
+                }
+                val handledStudentChangeIds = batchedStudentChanges.map { it.changeId }.toSet()
+                val studentChangesById = batchedStudentChanges.groupBy { it.recordId }
+                // Upload student registrations in bounded batches instead of one network request per student.
+                for (group in studentChangesById.entries.chunked(100)) {
+                    val studentsToUpload = mutableListOf<com.example.data.local.StudentEntity>()
+                    val changesForUpload = mutableListOf<PendingChangeEntity>()
+                    for ((studentId, changes) in group) {
+                        val student = database.studentDao().getStudentById(studentId)
+                        if (student == null) {
+                            changes.forEach { change ->
+                                database.pendingChangeDao().recordFailure(change.changeId, "Queued student $studentId is missing locally", queueAttemptTime)
+                            }
+                        } else {
+                            studentsToUpload.add(student)
+                            changesForUpload.addAll(changes)
+                        }
+                    }
+                    if (studentsToUpload.isNotEmpty()) {
+                        val dispatchResult = remoteCloudDataSource.pushStudentChanges(studentsToUpload)
+                        changesForUpload.forEach { change ->
+                            if (dispatchResult.isSuccess) {
+                                database.pendingChangeDao().markSynced(change.changeId, queueAttemptTime)
+                            } else {
+                                database.pendingChangeDao().recordFailure(
+                                    change.changeId,
+                                    dispatchResult.exceptionOrNull()?.localizedMessage ?: "Remote student batch upload failed",
+                                    queueAttemptTime
+                                )
+                            }
+                        }
+                    }
+                }
+                for (change in pendingChanges.filterNot { it.changeId in handledStudentChangeIds }) {
                     val dispatchResult = dispatchPendingChange(change)
                     if (dispatchResult.isSuccess) {
                         database.pendingChangeDao().markSynced(change.changeId, queueAttemptTime)
@@ -232,6 +267,21 @@ class SyncManager(
                         }
                     }
                 }
+
+                // Refresh the school catalogue before roster records so registration can use
+                // server-issued permanent IDs while offline.
+                val classCatalogueResult = remoteCloudDataSource.fetchSchoolClasses()
+                if (classCatalogueResult.isFailure) {
+                    throw classCatalogueResult.exceptionOrNull() ?: IllegalStateException("Failed to fetch school classes")
+                }
+                val streamCatalogueResult = remoteCloudDataSource.fetchSchoolStreams()
+                if (streamCatalogueResult.isFailure) {
+                    throw streamCatalogueResult.exceptionOrNull() ?: IllegalStateException("Failed to fetch school streams")
+                }
+                val classCatalogue = classCatalogueResult.getOrThrow()
+                val streamCatalogue = streamCatalogueResult.getOrThrow()
+                if (classCatalogue.isNotEmpty()) database.schoolClassDao().upsertClasses(classCatalogue)
+                if (streamCatalogue.isNotEmpty()) database.schoolClassDao().upsertStreams(streamCatalogue)
 
                 // 5. Fetch modified student records from cloud (since last sync time)
                 val fetchStudentsResult = remoteCloudDataSource.fetchStudentsUpdatedSince((lastSuccessfulSyncTime - 5000).coerceAtLeast(-1L))

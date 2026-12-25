@@ -9,19 +9,28 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
-val scholinkSchoolId = providers.gradleProperty("scholink.schoolId")
-  .orElse("staging_school_01")
-  .get()
-require(Regex("^[A-Za-z0-9_-]+$").matches(scholinkSchoolId)) {
-  "Invalid scholink.schoolId Gradle property."
+val releaseBuildRequested = gradle.startParameter.taskNames.any {
+  it.contains("release", ignoreCase = true)
 }
+val scholinkSchoolId = providers.gradleProperty("scholink.schoolId").orNull
+  ?: if (releaseBuildRequested) error("Release builds must set -Pscholink.schoolId=<school_id>.") else "staging_school_01"
+val scholinkSchoolName = providers.gradleProperty("scholink.schoolName").orNull
+  ?: if (releaseBuildRequested) error("Release builds must set -Pscholink.schoolName=<school_name>.") else "Scholink Staging School"
+
+require(Regex("^[A-Za-z0-9_-]{2,64}$").matches(scholinkSchoolId)) {
+  "Invalid scholink.schoolId. Use 2-64 letters, numbers, underscores or hyphens."
+}
+require(Regex("^[\\p{L}\\p{N}][\\p{L}\\p{N} .&'()_-]{1,79}$").matches(scholinkSchoolName)) {
+  "Invalid scholink.schoolName. Use 2-80 letters, numbers, spaces or . & ' ( ) _ -."
+}
+val escapedSchoolName = scholinkSchoolName.replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.studentaccess.xpkz"
+    applicationId = "com.scholink.app"
     // Supabase Kotlin Android client requires API 26 (Android 8.0) or newer.
     minSdk = 26
     targetSdk = 36
@@ -30,7 +39,13 @@ android {
     versionName = System.getenv("VERSION_NAME") ?: "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    // The first ML Kit invocation cold-loads native/TFLite code on software
+    // emulators. Keep AndroidJUnitRunner from killing the process at its
+    // default per-test watchdog window before the explicit test timeout.
+    testInstrumentationRunnerArguments["timeout_msec"] = "300000"
     buildConfigField("String", "SCHOLINK_SCHOOL_ID", "\"$scholinkSchoolId\"")
+    buildConfigField("String", "SCHOLINK_SCHOOL_NAME", "\"$escapedSchoolName\"")
+    manifestPlaceholders["scholinkAppLabel"] = scholinkSchoolName
   }
 
   signingConfigs {
@@ -91,7 +106,7 @@ secrets {
 }
 
 // Some unused dependencies are commented out below instead of being removed.
-// This makes it easy to add them back in the future if needed.
+// Keeping them here makes it easier to restore them without changing build logic.
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.supabase.bom))

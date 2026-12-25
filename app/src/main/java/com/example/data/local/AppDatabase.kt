@@ -19,9 +19,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AttendanceRecordEntity::class,
         ExamExceptionEntity::class,
         MealEligibilityEntity::class,
-        MealResolutionAuditEntity::class
+        MealResolutionAuditEntity::class,
+        GuardianNotificationEntity::class,
+        StaffNotificationEntity::class,
+        SchoolClassEntity::class,
+        SchoolStreamEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -37,6 +41,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun examExceptionDao(): ExamExceptionDao
     abstract fun mealEligibilityDao(): MealEligibilityDao
     abstract fun mealResolutionAuditDao(): MealResolutionAuditDao
+    abstract fun guardianNotificationDao(): GuardianNotificationDao
+    abstract fun staffNotificationDao(): StaffNotificationDao
+    abstract fun schoolClassDao(): SchoolClassDao
 
     companion object {
         @Volatile
@@ -271,6 +278,63 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+
+        /** Persists guardian alert history and role-scoped staff notifications without discarding v16 data. */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `guardian_notifications` (
+                        `id` TEXT NOT NULL, `studentId` TEXT NOT NULL, `studentNumber` TEXT NOT NULL,
+                        `studentName` TEXT NOT NULL, `guardianName` TEXT NOT NULL, `guardianPhone` TEXT NOT NULL,
+                        `type` TEXT NOT NULL, `channel` TEXT NOT NULL, `message` TEXT NOT NULL,
+                        `timestamp` INTEGER NOT NULL, `isDelivered` INTEGER NOT NULL, `gateLocation` TEXT NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_guardian_notifications_timestamp` ON `guardian_notifications` (`timestamp`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_guardian_notifications_studentId` ON `guardian_notifications` (`studentId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_guardian_notifications_type` ON `guardian_notifications` (`type`)")
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `staff_notifications` (
+                        `id` TEXT NOT NULL, `eventId` TEXT NOT NULL, `recipientRole` TEXT NOT NULL,
+                        `category` TEXT NOT NULL, `title` TEXT NOT NULL, `message` TEXT NOT NULL,
+                        `severity` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `isRead` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_staff_notifications_recipientRole_createdAt` ON `staff_notifications` (`recipientRole`, `createdAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_staff_notifications_recipientRole_isRead` ON `staff_notifications` (`recipientRole`, `isRead`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_staff_notifications_eventId` ON `staff_notifications` (`eventId`)")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS school_classes_local (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        schoolId TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        academicLevel TEXT NOT NULL,
+                        isActive INTEGER NOT NULL DEFAULT 1,
+                        updatedAt INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_school_classes_local_schoolId_name ON school_classes_local (schoolId, name)")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS school_streams_local (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        schoolId TEXT NOT NULL,
+                        classId TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        isActive INTEGER NOT NULL DEFAULT 1,
+                        updatedAt INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_school_streams_local_schoolId_classId_name ON school_streams_local (schoolId, classId, name)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_school_streams_local_classId_isActive ON school_streams_local (classId, isActive)")
+                db.execSQL("ALTER TABLE students ADD COLUMN classId TEXT")
+                db.execSQL("ALTER TABLE students ADD COLUMN streamId TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_students_classId_streamId ON students (classId, streamId)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -278,7 +342,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "oakridge_student_access.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
                     .build()
                 INSTANCE = instance
                 instance
@@ -290,7 +354,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java
             )
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
                 .allowMainThreadQueries()
                 .build()
         }

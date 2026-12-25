@@ -14,9 +14,10 @@ on:
         default: false
 
 concurrency:
-  # Keep push and pull_request runs separate; both events fire for PR branch pushes.
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Keep push and pull_request runs separate; newer commits supersede stale runs
+  # of the same event so the latest release candidate is never queued behind old work.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}-release-v2
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -25,7 +26,7 @@ jobs:
   android:
     name: Android compile and unit tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
@@ -53,6 +54,7 @@ jobs:
           bash -n scripts/android-device-smoke.sh
           bash -n scripts/tests/android-device-smoke-test.sh
           bash -n scripts/tests/staging-target-guard-test.sh
+          ruby -e 'require "yaml"; Dir.glob(".github/workflows/*.{yml,yaml}").each { |file| YAML.parse_file(file) }'
           node --check scripts/issuer-enrollment-staging-smoke.mjs
           bash scripts/tests/staging-target-guard-test.sh
           bash scripts/tests/android-device-smoke-test.sh
@@ -112,7 +114,7 @@ jobs:
           KEYSTORE_PATH="$GITHUB_WORKSPACE/release-ci.keystore" \
             STORE_PASSWORD="$STORE_PASSWORD" \
             KEY_PASSWORD="$STORE_PASSWORD" \
-            gradle --no-daemon --no-build-cache -Pscholink.schoolId=staging_school_01 assembleDebug assembleRelease
+            gradle --no-daemon --no-build-cache -Pscholink.schoolId=staging_school_01 "-Pscholink.schoolName=Scholink Staging School" assembleDebug assembleRelease
       - name: Verify compiled APK backend and tenant
         shell: bash
         run: |
@@ -124,6 +126,15 @@ jobs:
             grep -Fq "SUPABASE_URL = \"$expected_url\";" "$config"
             grep -Fq 'SCHOLINK_SCHOOL_ID = "staging_school_01";' "$config"
             echo "Verified compiled $variant BuildConfig targets isolated Scholink staging."
+          done
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          build_tools="$(find "$sdk_root/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -x "$build_tools/aapt"
+          for variant in debug release; do
+            apk="app/build/outputs/apk/$variant/app-$variant.apk"
+            test -s "$apk"
+            "$build_tools/aapt" dump badging "$apk" | grep -F "package: name='com.scholink.app'"
+            echo "Verified $variant APK package identity is com.scholink.app."
           done
       - name: Prefetch Robolectric Android 14 runtime
         shell: bash
@@ -156,14 +167,26 @@ jobs:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 34
-          target: google_apis
+          # ML Kit barcode-scanning bundles its model; avoid the heavier Google APIs image.
+          target: default
           arch: x86_64
           emulator-boot-timeout: 900
-          ram-size: 3072M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 2
-          disable-animations: false
+          # Instrumentation runs ML Kit and Compose; avoid starving Android system services.
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 4
+          disable-animations: true
           # Run the smoke script as one command; multiline control flow is split by the action.
           script: bash scripts/android-device-smoke.sh
+      - name: Upload Android instrumentation test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-reports
+          path: |
+            app/build/reports/androidTests/connected/debug/
+            app/build/outputs/androidTest-results/connected/debug/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Require at least one instrumentation test result
         run: |
           python3 - <<'PY'
@@ -295,11 +318,11 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/meal-eligibility.sql
-      - name: Prepare synthetic registration approval fixtures
+      - name: Prepare synthetic V1 direct-registration fixtures
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-approval-fixture.sql
-      - name: Apply student registration approval migration
+      - name: Apply initial registration audit schema
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205100000_scholink_student_registration_approval.sql
@@ -419,14 +442,41 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261217001500_scholink_issuer_approval_membership_lock.sql
-
+      # Direct issuer enrollment is tested by the full-schema replay and dedicated issuer-guards workflow.
       - name: Apply new-student fee default
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261219090000_scholink_default_new_student_fee_outstanding.sql
+      - name: Apply V1 direct student registration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221104503_scholink_v1_direct_student_registration.sql
+      - name: Retire V1 issuer approval RPCs
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221113034_scholink_v1_retire_issuer_approval.sql
+      - name: Permit default fee status on direct Head Teacher registration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261221120000_scholink_direct_registration_fee_guard.sql
 
 
-      - name: Verify student registration approval security boundaries
+      - name: Apply normalized school class and stream migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261222100000_scholink_school_classes_and_streams.sql
+      - name: Require permanent class and stream IDs for new registrations
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223180000_scholink_require_class_stream_for_new_students.sql
+      # The focused PostgreSQL harness has a deliberately partial policy schema;
+      # the canonical full-migration replay validates this cleanup migration.
+      - name: Verify school class and stream integrity
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/school-class-stream-integrity.sql
+
+      - name: Verify V1 direct student registration and class/stream boundaries
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/student-registration-approval.sql
@@ -445,8 +495,8 @@ jobs:
 
 
   supabase-authenticated-role-tests:
-    name: Authenticated Supabase role-boundary tests (staging; manual opt-in)
-    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.allow_staging_writes == 'true' }}
+    name: Authenticated Supabase role-boundary tests (isolated staging)
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.allow_staging_writes == 'true') || (github.event_name == 'push' && github.ref == 'refs/heads/integration/scholink-v1-release-candidate') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

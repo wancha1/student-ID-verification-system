@@ -44,6 +44,10 @@ common_node=(
   TEST_ADMIN_PASSWORD=not-a-real-password
   TEST_HEAD_TEACHER_EMAIL=head@example.invalid
   TEST_HEAD_TEACHER_PASSWORD=not-a-real-password
+  TEST_GATE_OFFICER_EMAIL=gate@example.invalid
+  TEST_GATE_OFFICER_PASSWORD=not-a-real-password
+  TEST_MEAL_STAFF_EMAIL=meal@example.invalid
+  TEST_MEAL_STAFF_PASSWORD=not-a-real-password
 )
 expect_rejected "issuer smoke rejects non-staging project" "${common_node[@]}" SUPABASE_URL=https://example.supabase.co TEST_SCHOOL_ID=staging_school_01 node "$node_script"
 expect_rejected "issuer smoke rejects non-staging tenant" "${common_node[@]}" SUPABASE_URL=https://jzsjdybruowhlqzfqoej.supabase.co TEST_SCHOOL_ID=ltc_school_01 node "$node_script"

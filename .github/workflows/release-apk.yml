@@ -2,6 +2,15 @@ name: Production APK
 
 on:
   workflow_dispatch:
+    inputs:
+      school_id:
+        description: "Provisioned school ID in the shared production Supabase project"
+        required: true
+        type: string
+      school_name:
+        description: "School display name shown in the installed APK"
+        required: true
+        type: string
   push:
     tags:
       - "v*"
@@ -11,7 +20,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ltc-production-release
+  group: scholink-production-release
   cancel-in-progress: false
 
 jobs:
@@ -20,6 +29,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: production
+    env:
+      SCHOLINK_SCHOOL_ID: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.school_id || vars.SCHOLINK_RELEASE_SCHOOL_ID }}
+      SCHOLINK_SCHOOL_NAME: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.school_name || vars.SCHOLINK_RELEASE_SCHOOL_NAME }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -37,6 +49,22 @@ jobs:
             echo "::error::Production APKs may only be dispatched from main or release/* branches."
             exit 1
           fi
+
+      - name: Validate requested school configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "${SCHOLINK_SCHOOL_ID:-}" =~ ^[A-Za-z0-9_-]{2,64}$ ]]; then
+            echo "::error::Provide a valid provisioned school ID. Tag releases require SCHOLINK_RELEASE_SCHOOL_ID repository variable."
+            exit 1
+          fi
+          school_name_regex="^[[:alnum:]][[:alnum:] .&'()_-]{1,79}$"
+          if [[ ! "${SCHOLINK_SCHOOL_NAME:-}" =~ $school_name_regex ]]; then
+            echo "::error::Provide a valid school name. Tag releases require SCHOLINK_RELEASE_SCHOOL_NAME repository variable."
+            exit 1
+          fi
+          echo "Building Scholink for school ID: $SCHOLINK_SCHOOL_ID"
+          echo "Building branded APK for: $SCHOLINK_SCHOOL_NAME"
 
       - name: Require successful CI for this exact commit
         shell: bash
@@ -107,11 +135,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon -Pscholink.schoolId=staging_school_01 generateDebugBuildConfig
+          gradle --no-daemon -Pscholink.schoolId=staging_school_01 -Pscholink.schoolName='Scholink Staging School' generateDebugBuildConfig
           config="app/build/generated/source/buildConfig/debug/com/example/BuildConfig.java"
           test -s "$config"
           grep -Fq 'SUPABASE_URL = "https://jzsjdybruowhlqzfqoej.supabase.co";' "$config"
           grep -Fq 'SCHOLINK_SCHOOL_ID = "staging_school_01";' "$config"
+          grep -Fq 'SCHOLINK_SCHOOL_NAME = "Scholink Staging School";' "$config"
 
       - name: Validate and load permanent signing key
         env:
@@ -128,7 +157,7 @@ jobs:
               exit 1
             fi
           done
-          KEYSTORE_PATH="$RUNNER_TEMP/ltc-release.jks"
+          KEYSTORE_PATH="$RUNNER_TEMP/scholink-release.jks"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
           test -s "$KEYSTORE_PATH"
@@ -183,8 +212,9 @@ jobs:
           api-level: 34
           arch: x86_64
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          disable-animations: false
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -cores 4
+          disable-animations: true
           script: gradle --no-daemon -Pscholink.schoolId=staging_school_01 connectedDebugAndroidTest
 
       - name: Configure production Supabase backend for release variant only
@@ -199,11 +229,11 @@ jobs:
 
       - name: Build production release APK
         env:
-          KEYSTORE_PATH: ${{ runner.temp }}/ltc-release.jks
+          KEYSTORE_PATH: ${{ runner.temp }}/scholink-release.jks
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: gradle --no-daemon --no-build-cache -Pscholink.schoolId=ltc_school_01 assembleRelease
+        run: gradle --no-daemon --no-build-cache "-Pscholink.schoolId=$SCHOLINK_SCHOOL_ID" "-Pscholink.schoolName=$SCHOLINK_SCHOOL_NAME" assembleRelease
 
       - name: Verify compiled release backend and tenant
         shell: bash
@@ -212,8 +242,9 @@ jobs:
           config="app/build/generated/source/buildConfig/release/com/example/BuildConfig.java"
           test -s "$config"
           grep -Fq 'SUPABASE_URL = "https://uobhtoqbenrgpzlwbsco.supabase.co";' "$config"
-          grep -Fq 'SCHOLINK_SCHOOL_ID = "ltc_school_01";' "$config"
-          echo "Verified production release BuildConfig targets the LTC production tenant."
+          grep -Fq "SCHOLINK_SCHOOL_ID = \"$SCHOLINK_SCHOOL_ID\";" "$config"
+          grep -Fq "SCHOLINK_SCHOOL_NAME = \"$SCHOLINK_SCHOOL_NAME\";" "$config"
+          echo "Verified production release BuildConfig targets the requested school tenant."
       - name: Verify APK alignment, package identity, and signature
         shell: bash
         env:
@@ -237,13 +268,13 @@ jobs:
             exit 1
           fi
           echo "APK certificate fingerprint matches the protected expected value."
-          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -F "package: name='com.aistudio.studentaccess.xpkz'"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -F "package: name='com.scholink.app'"
           sha256sum "$APK"
 
       - name: Upload signed production APK
         uses: actions/upload-artifact@v4
         with:
-          name: ltc-student-access-production-apk
+          name: scholink-${{ env.SCHOLINK_SCHOOL_ID }}-production-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30

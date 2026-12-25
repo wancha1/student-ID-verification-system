@@ -1,5 +1,5 @@
 -- Synthetic-only integration tests for durable server-side meal rejection receipts.
--- Requires bootstrap, student registration approval fixtures/migration, and the
+-- Requires bootstrap, V1 direct student registration fixtures/migrations, and the
 -- rejected-meal receipt migration. No production records are used.
 \set ON_ERROR_STOP on
 
@@ -48,7 +48,7 @@ DECLARE
   v_receipt uuid;
   v_payload jsonb := jsonb_build_object(
     'school_id','ltc_school_01','id','receipt-meal-not-eligible-001',
-    'student_id','reg-card-approved','student_number','CLIENT-FORGED',
+    'student_id','reg-direct-ht','student_number','CLIENT-FORGED',
     'student_name','Client Forged Name','grade_class','Forged Class',
     'meal_type','LUNCH','meal_date',private.scholink_local_date()::text,
     'status','SERVED','notes','synthetic receipt test',
@@ -87,7 +87,7 @@ DECLARE v_result jsonb;
 BEGIN
   v_result := public.scholink_insert_meal_with_receipt(jsonb_build_object(
     'school_id','ltc_school_01','id','receipt-invalid-timestamp-001',
-    'student_id','reg-card-approved','meal_type','LUNCH',
+    'student_id','reg-direct-ht','meal_type','LUNCH',
     'meal_date',private.scholink_local_date()::text,'status','SERVED',
     'serving_station','Test Kitchen','timestamp_ms','999999999999999999999999999999'
   ));
@@ -104,7 +104,7 @@ DO $cross_school$
 DECLARE v_payload jsonb;
 BEGIN
   v_payload := jsonb_build_object('school_id','another_school','id','receipt-cross-school-001',
-    'student_id','reg-card-approved','meal_type','LUNCH','meal_date',private.scholink_local_date()::text,
+    'student_id','reg-direct-ht','meal_type','LUNCH','meal_date',private.scholink_local_date()::text,
     'status','SERVED','serving_station','Test Kitchen','timestamp_ms',1700000000000);
   BEGIN
     PERFORM public.scholink_insert_meal_with_receipt(v_payload);
@@ -125,15 +125,15 @@ BEGIN
 END
 $not_a_meal$;
 
-SELECT public.scholink_set_meal_eligibility('ltc_school_01', ARRAY['reg-card-approved']::text[], 'DINNER', true, private.scholink_local_date(), NULL);
-SELECT public.scholink_set_meal_eligibility('ltc_school_01', ARRAY['reg-card-approved']::text[], 'LUNCH', true, private.scholink_local_date(), NULL);
+SELECT public.scholink_set_meal_eligibility('ltc_school_01', ARRAY['reg-direct-ht']::text[], 'DINNER', true, private.scholink_local_date(), NULL);
+SELECT public.scholink_set_meal_eligibility('ltc_school_01', ARRAY['reg-direct-ht']::text[], 'LUNCH', true, private.scholink_local_date(), NULL);
 
 DO $legacy_receipt_guard$
 BEGIN
   BEGIN
     PERFORM public.scholink_insert_meal_once(jsonb_build_object(
       'school_id','ltc_school_01','id','receipt-meal-not-eligible-001',
-      'student_id','reg-card-approved','meal_type','LUNCH',
+      'student_id','reg-direct-ht','meal_type','LUNCH',
       'meal_date',private.scholink_local_date()::text,'status','SERVED',
       'notes','legacy bypass attempt','serving_station','Legacy RPC Test','timestamp_ms',1700000000002
     ));
@@ -150,7 +150,7 @@ DO $accepted$
 DECLARE
   v_payload jsonb := jsonb_build_object(
     'school_id','ltc_school_01','id','receipt-meal-accepted-001',
-    'student_id','reg-card-approved','student_number','CLIENT-FORGED',
+    'student_id','reg-direct-ht','student_number','CLIENT-FORGED',
     'student_name','Client Forged Name','grade_class','Forged Class',
     'meal_type','DINNER','meal_date',private.scholink_local_date()::text,
     'status','SERVED','notes','accepted receipt test',
@@ -181,7 +181,7 @@ BEGIN
   IF public.scholink_insert_meal_with_receipt(v_payload)->>'status' <> 'DUPLICATE_CONFLICT' THEN
     RAISE EXCEPTION 'Accepted event ID reused for another serving was not a conflict';
   END IF;
-  IF (SELECT count(*) FROM public.meals WHERE school_id='ltc_school_01' AND student_id='reg-card-approved' AND meal_type='DINNER' AND meal_date=private.scholink_local_date()::text) <> 1 THEN
+  IF (SELECT count(*) FROM public.meals WHERE school_id='ltc_school_01' AND student_id='reg-direct-ht' AND meal_type='DINNER' AND meal_date=private.scholink_local_date()::text) <> 1 THEN
     RAISE EXCEPTION 'Accepted meal path violated one-serving uniqueness';
   END IF;
 END
