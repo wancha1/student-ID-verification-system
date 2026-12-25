@@ -145,17 +145,13 @@ class LtcSystemVerificationTest {
         val source = RGBLuminanceSource(width, height, pixels)
         val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
         val reader = MultiFormatReader().apply {
-            // This test verifies that the generated bitmap contains the exact QR payload.
-            // Scholink's live camera path uses ML Kit (QrBarcodeAnalyzer), not ZXing's
-            // detector. Use ZXing's normal QR detector for this bitmap-level
-            // interoperability check. This does not claim camera/device acceptance.
+            // This is a bitmap interoperability check, not a camera simulation.
+            // Use ZXing's normal QR detector so the test validates finder-pattern
+            // detection and payload decoding on the generated production bitmap.
+            // Live camera/device acceptance through ML Kit remains a separate test.
             setHints(mapOf(
                 com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(com.google.zxing.BarcodeFormat.QR_CODE),
-                com.google.zxing.DecodeHintType.TRY_HARDER to true,
-                // This is a generated, clean QR bitmap: PURE_BARCODE samples its module grid
-                // directly and avoids camera-style finder-pattern localization. Physical
-                // camera acceptance remains a separate device test.
-                com.google.zxing.DecodeHintType.PURE_BARCODE to true
+                com.google.zxing.DecodeHintType.TRY_HARDER to true
             ))
         }
         val result = reader.decode(binaryBitmap)
