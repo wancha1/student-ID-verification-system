@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppDatabase
 import com.example.crypto.CardDateUtils
@@ -469,6 +470,82 @@ class RoomStudentProfileDatabaseTest {
             )
         } finally {
             helper.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+
+    @Test
+    fun registrationAndEditPersistAcrossDatabaseRestartWithDurableOutbox() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "scholink-registration-acceptance-${UUID.randomUUID()}.db"
+        val migrations = arrayOf(
+            AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6,
+            AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8,
+            AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10,
+            AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12,
+            AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14,
+            AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16,
+            AppDatabase.MIGRATION_16_17, AppDatabase.MIGRATION_17_18
+        )
+        var fileDatabase = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
+            .addMigrations(*migrations)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repository = RoomStudentRepository(fileDatabase)
+            repository.setNetworkOnline(false)
+            val original = Student(
+                id = "acceptance-registration-001",
+                studentNumber = "LTC-ACCEPT-2026-001",
+                firstName = "Amina",
+                lastName = "Okello",
+                gradeClass = "S1-A",
+                classId = "class-s1",
+                streamId = "stream-s1-a",
+                academicYear = "2026/2027"
+            )
+
+            assertTrue("Registration must save locally: ${repository.addStudent(original).exceptionOrNull()}", repository.addStudent(original).isSuccess)
+            assertTrue("Registration must not issue an ID card", repository.getCardsForStudent(original.id).isEmpty())
+
+            val edited = original.copy(
+                firstName = "Amina Grace",
+                lastName = "Okello",
+                gradeClass = "S2-B",
+                classId = "class-s2",
+                streamId = "stream-s2-b",
+                notes = "Edited during acceptance test"
+            )
+            assertTrue("Student edit must save locally: ${repository.updateStudent(edited).exceptionOrNull()}", repository.updateStudent(edited).isSuccess)
+
+            fileDatabase.close()
+            fileDatabase = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
+                .addMigrations(*migrations)
+                .allowMainThreadQueries()
+                .build()
+
+            val persisted = fileDatabase.studentDao().getStudentById(original.id)
+            assertNotNull("Student must survive database restart", persisted)
+            assertEquals("Amina Grace", persisted?.firstName)
+            assertEquals("S2-B", persisted?.gradeClass)
+            assertEquals("class-s2", persisted?.classId)
+            assertEquals("stream-s2-b", persisted?.streamId)
+            assertEquals("Edited during acceptance test", persisted?.notes)
+
+            val profile = fileDatabase.studentProfileDao().getProfileById(original.id)
+            assertNotNull("Student profile must survive database restart", profile)
+            assertEquals("Amina Grace Okello", profile?.name)
+            assertEquals("LTC-ACCEPT-2026-001", profile?.studentNumber)
+
+            val changes = fileDatabase.pendingChangeDao().getPendingChanges()
+                .filter { it.recordId == original.id && it.entityType == com.example.data.local.SyncEntityType.STUDENT }
+            assertEquals("Create and edit must both remain durably queued offline", 2, changes.size)
+            assertTrue(changes.any { it.operationType == com.example.data.local.SyncOperationType.CREATE })
+            assertTrue(changes.any { it.operationType == com.example.data.local.SyncOperationType.UPDATE })
+            assertTrue("No card should be created by registration or editing", fileDatabase.cardDao().getCardsForStudent(original.id).isEmpty())
+        } finally {
+            fileDatabase.close()
             context.deleteDatabase(databaseName)
         }
     }
