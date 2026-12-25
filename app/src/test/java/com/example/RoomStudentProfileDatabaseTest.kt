@@ -518,7 +518,8 @@ class RoomStudentProfileDatabaseTest {
                 streamId = "stream-s2-b",
                 notes = "Edited during acceptance test"
             )
-            assertTrue("Student edit must save locally: ${repository.updateStudent(edited).exceptionOrNull()}", repository.updateStudent(edited).isSuccess)
+            val editResult = repository.updateStudent(edited)
+            assertTrue("Student edit must save locally: ${editResult.exceptionOrNull()}", editResult.isSuccess)
 
             fileDatabase.close()
             fileDatabase = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
