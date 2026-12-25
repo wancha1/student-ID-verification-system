@@ -369,6 +369,66 @@ class RoomStudentProfileDatabaseTest {
 
 
     @Test
+    fun registrationPersistsStudentProfileAndCreateOutboxIndependently() = runBlocking {
+        val repository = RoomStudentRepository(database)
+        repository.setNetworkOnline(false)
+        val student = Student(
+            id = "registration-persistence-student",
+            studentNumber = "LTC-REG-TEST-001",
+            firstName = "Registration",
+            lastName = "Synthetic",
+            gradeClass = "S1-A",
+            classId = "class-s1",
+            streamId = "stream-s1-a"
+        )
+
+        val result = repository.addStudent(student)
+
+        assertTrue("Registration should save: ${result.exceptionOrNull()}", result.isSuccess)
+        val stored = database.studentDao().getStudentById(student.id)
+        assertNotNull(stored)
+        assertEquals("LTC-REG-TEST-001", stored?.studentNumber)
+        assertEquals("Registration Synthetic", stored?.name)
+        assertEquals(student.id, database.studentProfileDao().getProfileById(student.id)?.id)
+        val outbox = database.pendingChangeDao().getPendingChanges().filter {
+            it.entityType == com.example.data.local.SyncEntityType.STUDENT && it.recordId == student.id
+        }
+        assertEquals(1, outbox.size)
+        assertEquals(com.example.data.local.SyncOperationType.CREATE, outbox.single().operationType)
+    }
+
+    @Test
+    fun editPersistsUpdatedStudentProfileAndUpdateOutboxIndependently() = runBlocking {
+        val repository = RoomStudentRepository(database)
+        repository.setNetworkOnline(false)
+        val original = Student(
+            id = "edit-persistence-student",
+            studentNumber = "LTC-EDIT-TEST-001",
+            firstName = "Before",
+            lastName = "Edit",
+            gradeClass = "S1-A",
+            classId = "class-s1",
+            streamId = "stream-s1-a"
+        )
+        database.studentDao().insertOrUpdateStudent(StudentEntity.fromDomain(original))
+        database.studentProfileDao().insertOrUpdateProfile(StudentProfileEntity.fromStudent(original))
+
+        val updated = original.copy(firstName = "After", lastName = "Update")
+        val result = repository.updateStudent(updated)
+
+        assertTrue("Edit should save: ${result.exceptionOrNull()}", result.isSuccess)
+        val stored = database.studentDao().getStudentById(original.id)
+        assertNotNull(stored)
+        assertEquals("After Update", stored?.name)
+        assertEquals("After Update", database.studentProfileDao().getProfileById(original.id)?.name)
+        val outbox = database.pendingChangeDao().getPendingChanges().filter {
+            it.entityType == com.example.data.local.SyncEntityType.STUDENT && it.recordId == original.id
+        }
+        assertEquals(1, outbox.size)
+        assertEquals(com.example.data.local.SyncOperationType.UPDATE, outbox.single().operationType)
+    }
+
+    @Test
     fun bulkRegistrationPersistsOneThousandStudentsAndOutboxEntriesInOneBatch() = runBlocking {
         val repository = RoomStudentRepository(database)
         repository.setNetworkOnline(false)
