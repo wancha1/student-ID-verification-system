@@ -506,7 +506,8 @@ class RoomStudentProfileDatabaseTest {
                 academicYear = "2026/2027"
             )
 
-            assertTrue("Registration must save locally: ${repository.addStudent(original).exceptionOrNull()}", repository.addStudent(original).isSuccess)
+            val registrationResult = repository.addStudent(original)
+            assertTrue("Registration must save locally: ${registrationResult.exceptionOrNull()}", registrationResult.isSuccess)
             assertTrue("Registration must not issue an ID card", repository.getCardsForStudent(original.id).isEmpty())
 
             val edited = original.copy(
