@@ -1,0 +1,79 @@
+name: Android ANR and DataTransport diagnostics
+
+on:
+  push:
+    branches: ["diagnostic/**"]
+  pull_request:
+    branches: ["feature/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-anr-diagnostics:
+    name: Dependency, manifest, ANR and isolated form tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Generate CI-only debug keystore
+        run: |
+          keytool -genkeypair -v -keystore debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+      - name: Resolve DataTransport dependency path
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          gradle --no-daemon :app:dependencyInsight \
+            --configuration debugRuntimeClasspath \
+            --dependency com.google.android.datatransport:transport-runtime \
+            --console=plain 2>&1 | tee diagnostics/transport-runtime-dependency-insight.txt
+          gradle --no-daemon :app:dependencies \
+            --configuration debugRuntimeClasspath --console=plain \
+            > diagnostics/debug-runtime-dependencies.txt
+      - name: Capture merged manifest and merger provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :app:processDebugMainManifest
+          find app/build/intermediates -type f -name AndroidManifest.xml \
+            | grep -E 'merged_manifest|merged_manifests' \
+            | while read -r file; do
+                mkdir -p "diagnostics/merged-manifests/$(dirname "$file")"
+                cp "$file" "diagnostics/merged-manifests/$file"
+              done
+          find app/build/outputs/logs -type f -iname '*manifest*' -print -exec cp {} diagnostics/ \; 2>/dev/null || true
+          grep -RniE 'JobInfoSchedulerService|com.google.android.datatransport' \
+            diagnostics/merged-manifests diagnostics/*manifest* \
+            > diagnostics/manifest-service-matches.txt || true
+      - name: Run Android instrumentation suites separately and together
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          emulator-boot-timeout: 900
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -wipe-data -noaudio -no-boot-anim -camera-back none -cores 4
+          disable-animations: true
+          script: bash scripts/diagnostics/run-android-anr-tests.sh
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-anr-datatransport-diagnostics
+          path: diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
