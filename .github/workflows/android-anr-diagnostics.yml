@@ -82,10 +82,16 @@ jobs:
               label="$1"
               selector="$2"
               collect_anr "before-${label}"
-              gradle --no-daemon -Pscholink.schoolId=staging_school_01 \
-                -Pandroid.testInstrumentationRunnerArguments.class="${selector}" \
-                connectedDebugAndroidTest --stacktrace \
-                > "diagnostics/${label}-test.log" 2>&1
+              if [[ -n "$selector" ]]; then
+                gradle --no-daemon -Pscholink.schoolId=staging_school_01 \
+                  -Pandroid.testInstrumentationRunnerArguments.class="${selector}" \
+                  connectedDebugAndroidTest --stacktrace \
+                  > "diagnostics/${label}-test.log" 2>&1
+              else
+                gradle --no-daemon -Pscholink.schoolId=staging_school_01 \
+                  connectedDebugAndroidTest --stacktrace \
+                  > "diagnostics/${label}-test.log" 2>&1
+              fi
               code=$?
               echo "$code" > "diagnostics/${label}-exit-code.txt"
               collect_anr "after-${label}"
@@ -94,7 +100,7 @@ jobs:
             run_case registration-form 'com.example.StudentFormDialogOpenTest#registrationFormOpensAndRendersWithoutSaving'
             run_case edit-form 'com.example.StudentFormDialogOpenTest#editFormOpensAndRendersWithoutSaving'
             run_case qr-mlkit 'com.example.QrMlKitInstrumentedTest'
-            run_case combined 'com.example'
+            run_case combined ''
             exit 0
       - name: Upload diagnostics
         if: always()
