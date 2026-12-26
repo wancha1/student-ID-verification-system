@@ -192,7 +192,7 @@ class MultiDepartmentScanningTest {
     }
 
     @Test
-    fun pendingRegistrationIsDeniedByOfflineRepositoryQrVerification() = runBlocking {
+    fun pendingRegistrationDoesNotGrantMovementPermissionButIdentityRemainsVerified() = runBlocking {
         val pending = database.studentDao().getStudentById(dayScholarStudentId)!!
             .copy(registrationStatus = "PENDING")
         database.studentDao().insertOrUpdateStudent(pending)
@@ -203,13 +203,13 @@ class MultiDepartmentScanningTest {
         assertTrue(result is com.example.model.StudentScanResult.Success)
         val decision = result as com.example.model.StudentScanResult.Success
         assertFalse("A valid signature must not authorize movement while registration is pending", decision.isApproved)
-        assertTrue(decision.isPolicyPending)
+        assertFalse(decision.isPolicyPending)
         assertTrue(decision.reason.contains("PENDING", ignoreCase = true))
-        assertTrue(decision.reason.contains("No gate movement authorization"))
+        assertTrue(decision.reason.contains("No movement authorization"))
     }
 
     @Test
-    fun pendingRegistrationGateScanIsAuditedAsPolicyPending() = runBlocking {
+    fun pendingRegistrationGateScanIsAuditedAsIdentityVerified() = runBlocking {
         val pending = database.studentDao().getStudentById(dayScholarStudentId)!!
             .copy(registrationStatus = "PENDING")
         database.studentDao().insertOrUpdateStudent(pending)
@@ -228,21 +228,22 @@ class MultiDepartmentScanningTest {
         )
         assertTrue(result is DepartmentVerificationResult.Success)
         val pendingResult = result as DepartmentVerificationResult.Success
-        assertFalse(pendingResult.isAllowed)
-        assertTrue(pendingResult.isPolicyPending)
-        assertTrue(pendingResult.statusDetail.contains("No movement authorization"))
+        assertTrue(pendingResult.isAllowed)
+        assertFalse(pendingResult.isPolicyPending)
+        assertTrue(pendingResult.statusDetail.contains("does not grant movement permission"))
 
         val logs = database.scanLogDao().getAllLogsFlow().first()
         val log = logs.first { it.studentId == dayScholarStudentId }
-        assertEquals("POLICY_PENDING", log.decision)
+        assertEquals("IDENTITY_VERIFIED", log.decision)
+        assertEquals(GateDirection.ENTRY.name, log.gateDirection)
         assertFalse(log.isApproved)
         assertEquals(null, log.feeStatus)
         assertEquals(CardStatus.ACTIVE.name, log.cardStatus)
-        assertTrue(log.reason.contains("movement is not authorized by this app", ignoreCase = true))
+        assertTrue(log.reason.contains("movement permission remains governed by LTC procedures", ignoreCase = true))
     }
 
     @Test
-    fun gatePolicyRemainsPendingForBoarderWithOutstandingFees() = runBlocking {
+    fun gateIdentityVerificationIsIndependentOfBoardingAndFees() = runBlocking {
         val gateGuard = AuthUser(
             role = UserRole.GATE_STAFF,
             name = "Officer James",
@@ -253,8 +254,8 @@ class MultiDepartmentScanningTest {
         assertTrue(legacyResult is com.example.model.StudentScanResult.Success)
         val legacyIdentity = legacyResult as com.example.model.StudentScanResult.Success
         assertFalse(legacyIdentity.isApproved)
-        assertTrue(legacyIdentity.isPolicyPending)
-        assertTrue(legacyIdentity.reason.contains("No movement authorization"))
+        assertFalse(legacyIdentity.isPolicyPending)
+        assertTrue(legacyIdentity.reason.contains("does not grant movement permission"))
 
         val gateResult = QrUnifiedVerifier.verifyAndProcessScan(
             rawQrCode = boarderQrPayload,
@@ -266,14 +267,15 @@ class MultiDepartmentScanningTest {
         )
         assertTrue(gateResult is DepartmentVerificationResult.Success)
         val pending = gateResult as DepartmentVerificationResult.Success
-        assertFalse(pending.isAllowed)
-        assertTrue(pending.isPolicyPending)
-        assertTrue(pending.statusDetail.contains("No movement authorization"))
+        assertTrue(pending.isAllowed)
+        assertFalse(pending.isPolicyPending)
+        assertTrue(pending.statusDetail.contains("does not grant movement permission"))
         assertFalse(pending.statusDetail.contains("fee", ignoreCase = true))
         assertFalse(pending.statusDetail.contains("boarder", ignoreCase = true))
 
         val gateLog = database.scanLogDao().getAllLogsFlow().first().first { it.studentId == boarderStudentId }
-        assertEquals("POLICY_PENDING", gateLog.decision)
+        assertEquals("IDENTITY_VERIFIED", gateLog.decision)
+        assertEquals(GateDirection.ENTRY.name, gateLog.gateDirection)
         assertFalse(gateLog.isApproved)
         assertEquals(null, gateLog.feeStatus)
     }
@@ -298,9 +300,9 @@ class MultiDepartmentScanningTest {
 
         assertTrue(entryResult is DepartmentVerificationResult.Success)
         val successEntry = entryResult as DepartmentVerificationResult.Success
-        assertFalse("Valid card identity alone must not authorize entry while policy is pending", successEntry.isAllowed)
-        assertTrue(successEntry.isPolicyPending)
-        assertTrue(successEntry.statusHeadline.contains("PENDING", ignoreCase = true))
+        assertTrue("Valid signed identity should be verified independently of movement permission", successEntry.isAllowed)
+        assertFalse(successEntry.isPolicyPending)
+        assertEquals("IDENTITY VERIFIED", successEntry.statusHeadline)
         assertEquals(GateDirection.ENTRY, successEntry.gateDirection)
 
         // 2. Exit scan
@@ -315,15 +317,16 @@ class MultiDepartmentScanningTest {
 
         assertTrue(exitResult is DepartmentVerificationResult.Success)
         val successExit = exitResult as DepartmentVerificationResult.Success
-        assertFalse("Exit must not be authorized before LTC approves exit policy", successExit.isAllowed)
-        assertTrue(successExit.isPolicyPending)
-        assertTrue(successExit.statusHeadline.contains("PENDING", ignoreCase = true))
+        assertTrue("Exit identity check must succeed without deciding movement permission", successExit.isAllowed)
+        assertFalse(successExit.isPolicyPending)
+        assertEquals("IDENTITY VERIFIED", successExit.statusHeadline)
         assertEquals(GateDirection.EXIT, successExit.gateDirection)
 
         // 3. Both directions are audit records, not authorization decisions.
         val logs = database.scanLogDao().getAllLogsFlow().first()
         assertEquals(2, logs.size)
-        assertTrue(logs.all { it.decision == "POLICY_PENDING" && !it.isApproved })
+        assertTrue(logs.all { it.decision == "IDENTITY_VERIFIED" && !it.isApproved })
+        assertEquals(setOf("ENTRY", "EXIT"), logs.mapNotNull { it.gateDirection }.toSet())
         assertTrue(logs.all { it.gateLocation == "Main Gate 1" })
     }
 
@@ -554,14 +557,15 @@ class MultiDepartmentScanningTest {
 
             assertTrue("A valid signed identity should be recognized for $feeStatus", result is DepartmentVerificationResult.Success)
             val pending = result as DepartmentVerificationResult.Success
-            assertFalse("Fee status must not authorize gate movement ($feeStatus)", pending.isAllowed)
-            assertTrue("Gate policy must remain pending ($feeStatus)", pending.isPolicyPending)
+            assertTrue("Identity verification must not depend on fee status ($feeStatus)", pending.isAllowed)
+            assertFalse("Gate identity verification is not policy pending ($feeStatus)", pending.isPolicyPending)
 
             val log = database.scanLogDao().getAllLogsFlow().first()
                 .filter { it.studentId == dayScholarStudentId }
                 .maxByOrNull { it.timestamp }
                 ?: throw AssertionError("Gate audit record missing for $feeStatus")
-            assertEquals("POLICY_PENDING", log.decision)
+            assertEquals("IDENTITY_VERIFIED", log.decision)
+            assertEquals(GateDirection.ENTRY.name, log.gateDirection)
             assertFalse(log.isApproved)
             assertEquals("Gate audit must not copy student fee status", null, log.feeStatus)
             assertTrue("Gate audit reason must not derive a decision from fees", !log.reason.contains("fee", ignoreCase = true))

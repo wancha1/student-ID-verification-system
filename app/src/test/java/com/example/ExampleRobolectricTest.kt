@@ -9,6 +9,7 @@ import com.example.testutil.MainDispatcherRule
 import com.example.model.CardStatus
 import com.example.model.DayScholarStatus
 import com.example.model.FeeStatus
+import com.example.model.GateDirection
 import com.example.model.GateVerificationDecision
 import com.example.model.ScanLog
 import com.example.model.Student
@@ -255,7 +256,7 @@ class ExampleRobolectricTest {
             viewModel.activeScanResult.first { it is StudentScanResult.Success && it.student.id == s1.id }
         }
         assertNotNull(clearedResult)
-        assertTrue(clearedResult is StudentScanResult.Success && !clearedResult.isApproved && clearedResult.isPolicyPending)
+        assertTrue(clearedResult is StudentScanResult.Success && !clearedResult.isApproved && !clearedResult.isPolicyPending && clearedResult.isIdentityVerified)
         assertNull(viewModel.scanError.value)
 
         // Scan outstanding student
@@ -264,7 +265,7 @@ class ExampleRobolectricTest {
             viewModel.activeScanResult.first { it is StudentScanResult.Success && it.student.id == s2.id }
         }
         assertNotNull(outstandingResult)
-        assertTrue(outstandingResult is StudentScanResult.Success && !outstandingResult.isApproved && outstandingResult.isPolicyPending)
+        assertTrue(outstandingResult is StudentScanResult.Success && !outstandingResult.isApproved && !outstandingResult.isPolicyPending && outstandingResult.isIdentityVerified)
 
         // Scan invalid barcode format
         viewModel.handleBarcodeScan("NON_SCHOOL_BARCODE_XYZ")
@@ -278,7 +279,9 @@ class ExampleRobolectricTest {
         val logs = repository.scanLogsFlow.first()
         assertEquals(3, logs.size)
         assertEquals(GateVerificationDecision.INVALID_QR, logs[0].decision)
-        assertEquals(GateVerificationDecision.POLICY_PENDING, logs[1].decision)
-        assertEquals(GateVerificationDecision.POLICY_PENDING, logs[2].decision)
+        assertEquals(GateVerificationDecision.IDENTITY_VERIFIED, logs[1].decision)
+        assertEquals(GateDirection.ENTRY, logs[1].gateDirection)
+        assertEquals(GateVerificationDecision.IDENTITY_VERIFIED, logs[2].decision)
+        assertEquals(GateDirection.ENTRY, logs[2].gateDirection)
     }
 }

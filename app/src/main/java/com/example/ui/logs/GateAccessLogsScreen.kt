@@ -100,15 +100,17 @@ fun GateAccessLogsScreen(
 
     val filteredLogs = remember(scanLogs, selectedFilter) {
         when (selectedFilter) {
+            "VERIFIED" -> scanLogs.filter { it.decision == GateVerificationDecision.IDENTITY_VERIFIED }
             "APPROVED" -> scanLogs.filter { it.decision == GateVerificationDecision.APPROVED }
-            "DENIED" -> scanLogs.filter { it.decision != GateVerificationDecision.APPROVED && it.decision != GateVerificationDecision.POLICY_PENDING }
+            "DENIED" -> scanLogs.filter { it.decision != GateVerificationDecision.IDENTITY_VERIFIED && it.decision != GateVerificationDecision.APPROVED && it.decision != GateVerificationDecision.POLICY_PENDING }
             "PENDING" -> scanLogs.filter { it.decision == GateVerificationDecision.POLICY_PENDING }
             else -> scanLogs
         }
     }
 
+    val verifiedCount = remember(scanLogs) { scanLogs.count { it.decision == GateVerificationDecision.IDENTITY_VERIFIED } }
     val approvedCount = remember(scanLogs) { scanLogs.count { it.decision == GateVerificationDecision.APPROVED } }
-    val deniedCount = remember(scanLogs) { scanLogs.count { it.decision != GateVerificationDecision.APPROVED && it.decision != GateVerificationDecision.POLICY_PENDING } }
+    val deniedCount = remember(scanLogs) { scanLogs.count { it.decision != GateVerificationDecision.IDENTITY_VERIFIED && it.decision != GateVerificationDecision.APPROVED && it.decision != GateVerificationDecision.POLICY_PENDING } }
     val pendingCount = remember(scanLogs) { scanLogs.count { it.decision == GateVerificationDecision.POLICY_PENDING } }
     val context = LocalContext.current
 
@@ -211,9 +213,19 @@ fun GateAccessLogsScreen(
                 )
 
                 FilterChip(
+                    selected = selectedFilter == "VERIFIED",
+                    onClick = { selectedFilter = "VERIFIED" },
+                    label = { Text("Identity verified ($verifiedCount)") },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("filter_chip_identity_verified")
+                )
+
+                FilterChip(
                     selected = selectedFilter == "APPROVED",
                     onClick = { selectedFilter = "APPROVED" },
-                    label = { Text("Approved ($approvedCount)") },
+                    label = { Text("Legacy approved ($approvedCount)") },
                     shape = RoundedCornerShape(10.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = ApprovedGreenLight,
@@ -344,6 +356,8 @@ fun GateAccessLogsScreen(
                     Spacer(Modifier.height(8.dp))
                     LogDetailLine(label = "Timestamp", value = fullDateFormat.format(Date(log.timestamp)))
                     Spacer(Modifier.height(8.dp))
+                    LogDetailLine(label = "Movement direction", value = log.gateDirection?.label ?: "Unknown (legacy record)")
+                    Spacer(Modifier.height(8.dp))
                     LogDetailLine(label = "Officer & Gate", value = "${log.guardName} • ${log.gateLocation}")
                     Spacer(Modifier.height(10.dp))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -419,7 +433,7 @@ fun GateLogItemCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isApproved = log.decision == GateVerificationDecision.APPROVED
+    val isApproved = log.decision == GateVerificationDecision.APPROVED || log.decision == GateVerificationDecision.IDENTITY_VERIFIED
     val isPending = log.decision == GateVerificationDecision.POLICY_PENDING
     val timeFormatter = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
     val formattedTime = remember(log.timestamp) { timeFormatter.format(Date(log.timestamp)) }
@@ -449,6 +463,7 @@ fun GateLogItemCard(
             ) {
                 Icon(
                     imageVector = when (log.decision) {
+                        GateVerificationDecision.IDENTITY_VERIFIED -> Icons.Default.CheckCircle
                         GateVerificationDecision.APPROVED -> Icons.Default.CheckCircle
                         GateVerificationDecision.NOT_APPROVED -> Icons.Default.Close
                         GateVerificationDecision.CARD_INACTIVE -> Icons.Default.Block

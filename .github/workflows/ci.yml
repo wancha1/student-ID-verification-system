@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "release/**", "integration/**"]
+    branches: [main, "release/**", "integration/**", "feature/**"]
   pull_request:
     branches: [main, "fix/**", "feat/**", "release/**", "security/**", "integration/**"]
   workflow_dispatch:
@@ -469,6 +469,15 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223180000_scholink_require_class_stream_for_new_students.sql
+      - name: Apply V1 Gate direction and append-only RPC migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261224100000_scholink_gate_direction_audit.sql
+      - name: Verify Gate direction persistence and append-only retry semantics
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d scholink_test -v ON_ERROR_STOP=1 -f scripts/db-test/gate-direction-audit.sql
+
       # The focused PostgreSQL harness has a deliberately partial policy schema;
       # the canonical full-migration replay validates this cleanup migration.
       - name: Verify school class and stream integrity

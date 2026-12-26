@@ -574,11 +574,12 @@ class MainViewModel(
                 }
             }
             val scanResult = if (verifiedResult is StudentScanResult.Success) {
-                val direction = _gateDirection.value.name
+                val direction = _gateDirection.value
                 verifiedResult.copy(
                     isApproved = false,
-                    reason = "Identity and active card verified. Gate policy is pending school approval. No movement authorization was issued.",
-                    isPolicyPending = true
+                    reason = "Student identity and active card verified. ${direction.name} recorded for audit. Scholink does not decide movement permission; follow LTC's current gate procedures.",
+                    isPolicyPending = false,
+                    isIdentityVerified = true
                 )
             } else {
                 verifiedResult
@@ -630,7 +631,13 @@ class MainViewModel(
                             cardId = card?.id,
                             cardIdentifier = card?.cardIdentifier ?: "CRD-UNKNOWN",
                             qrPayload = card?.qrPayload ?: rawCode,
-                            decision = if (scanResult.isPolicyPending) GateVerificationDecision.POLICY_PENDING else if (scanResult.isApproved) GateVerificationDecision.APPROVED else GateVerificationDecision.NOT_APPROVED,
+                            decision = when {
+                                scanResult.isIdentityVerified -> GateVerificationDecision.IDENTITY_VERIFIED
+                                scanResult.isPolicyPending -> GateVerificationDecision.POLICY_PENDING
+                                scanResult.isApproved -> GateVerificationDecision.APPROVED
+                                else -> GateVerificationDecision.NOT_APPROVED
+                            },
+                            gateDirection = if (scanResult.isIdentityVerified) _gateDirection.value else null,
                             feeStatus = null,
                             cardStatus = card?.status ?: CardStatus.ACTIVE,
                             isDayScholar = student.isDayScholar,
@@ -645,7 +652,7 @@ class MainViewModel(
                     )
 
                     context?.let { ctx ->
-                        if (scanResult.isPolicyPending) FeedbackHelper.playVerifiedSoundAndHaptic(ctx)
+                        if (scanResult.isIdentityVerified || scanResult.isPolicyPending) FeedbackHelper.playVerifiedSoundAndHaptic(ctx)
                         else FeedbackHelper.playFeedback(ctx, scanResult.isApproved)
                     }
                 }
@@ -1933,7 +1940,7 @@ class MainViewModel(
                             )
                         }
                         context?.let {
-                            if (result.isPolicyPending) FeedbackHelper.playVerifiedSoundAndHaptic(it)
+                            if (result.department == ScanDepartment.GATE || result.isPolicyPending) FeedbackHelper.playVerifiedSoundAndHaptic(it)
                             else FeedbackHelper.playFeedback(it, result.isAllowed)
                         }
                     }

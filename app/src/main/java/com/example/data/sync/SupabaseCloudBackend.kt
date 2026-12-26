@@ -843,6 +843,7 @@ class SupabaseCloudBackend(
         @SerialName("card_identifier") val cardIdentifier: String? = null,
         @SerialName("qr_payload") val qrPayload: String? = null,
         val decision: String,
+        @SerialName("gate_direction") val gateDirection: String? = null,
         @SerialName("gate_location") val gateLocation: String? = null,
         @SerialName("timestamp_ms") val timestamp: Long,
         @SerialName("fee_status") val feeStatus: String? = null,
@@ -865,6 +866,7 @@ class SupabaseCloudBackend(
             cardIdentifier = cardIdentifier,
             qrPayload = qrPayload.orEmpty(),
             decision = decision,
+            gateDirection = gateDirection,
             feeStatus = feeStatus,
             cardStatus = cardStatus,
             isDayScholar = isDayScholar ?: true,
@@ -882,7 +884,7 @@ class SupabaseCloudBackend(
         companion object {
             fun from(l: ScanLogEntity, school: String) = GateLogRow(
                 school, l.id, l.studentId, l.studentNumber ?: "UNKNOWN", l.studentName,
-                l.cardId, l.cardIdentifier, l.qrPayload, l.decision, l.gateLocation,
+                l.cardId, l.cardIdentifier, l.qrPayload, l.decision, l.gateDirection, l.gateLocation,
                 l.timestamp, l.feeStatus, l.cardStatus, l.isDayScholar, l.isApproved,
                 l.reason, l.isOfflineDecision, l.dataSyncTimestampAtScan, l.guardName, l.deviceIdentifier
             )

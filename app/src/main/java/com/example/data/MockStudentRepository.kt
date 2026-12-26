@@ -512,7 +512,10 @@ class MockStudentRepository : StudentRepository {
             _syncInfo.update { it.copy(pendingLogsCount = it.pendingLogsCount + 1, status = SyncStatus.OFFLINE) }
         }
 
-        // Auto-generate Guardian Notification for live gate updates
+        // Identity verification is not proof of arrival or movement permission.
+        if (log.decision == GateVerificationDecision.IDENTITY_VERIFIED) return
+
+        // Auto-generate Guardian Notification for legacy movement decisions.
         val student = if (log.studentId != null) getStudentById(log.studentId) else if (log.studentNumber != null) getStudentByStudentNumber(log.studentNumber) else null
         if (student != null) {
             val isApproved = log.decision == GateVerificationDecision.APPROVED

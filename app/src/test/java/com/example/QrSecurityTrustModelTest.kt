@@ -168,8 +168,8 @@ class QrSecurityTrustModelTest {
         assertTrue("Scan result must be Success", scanResult is StudentScanResult.Success)
         val success = scanResult as StudentScanResult.Success
         assertFalse("A valid card confirms identity, not gate movement permission", success.isApproved)
-        assertTrue("Gate policy remains pending until approved by the school", success.isPolicyPending)
-        assertTrue(success.reason.contains("No movement authorization"))
+        assertFalse("Gate V1 verifies identity without granting movement permission", success.isPolicyPending)
+        assertTrue(success.reason.contains("does not grant movement permission"))
         assertEquals("Julius Okot", success.student.fullName)
         assertEquals(cardId1, success.card?.cardIdentifier)
     }
@@ -197,11 +197,11 @@ class QrSecurityTrustModelTest {
             assertTrue(result is StudentScanResult.Success)
             val identity = result as StudentScanResult.Success
             assertFalse(identity.isApproved)
-            assertTrue(identity.isPolicyPending)
+            assertFalse(identity.isPolicyPending)
             assertEquals(student.id, identity.student.id)
             assertFalse(identity.reason.contains("fees", ignoreCase = true))
             assertFalse(identity.reason.contains("boarding", ignoreCase = true))
-            assertTrue(identity.reason.contains("No movement authorization"))
+            assertTrue(identity.reason.contains("does not grant movement permission"))
         }
     }
 

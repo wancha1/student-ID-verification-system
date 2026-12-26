@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppDatabase
 import com.example.crypto.CardDateUtils
@@ -368,6 +369,66 @@ class RoomStudentProfileDatabaseTest {
 
 
     @Test
+    fun registrationPersistsStudentProfileAndCreateOutboxIndependently() = runBlocking {
+        val repository = RoomStudentRepository(database)
+        repository.setNetworkOnline(false)
+        val student = Student(
+            id = "registration-persistence-student",
+            studentNumber = "LTC-REG-TEST-001",
+            firstName = "Registration",
+            lastName = "Synthetic",
+            gradeClass = "S1-A",
+            classId = "class-s1",
+            streamId = "stream-s1-a"
+        )
+
+        val result = repository.addStudent(student)
+
+        assertTrue("Registration should save: ${result.exceptionOrNull()}", result.isSuccess)
+        val stored = database.studentDao().getStudentById(student.id)
+        assertNotNull(stored)
+        assertEquals("LTC-REG-TEST-001", stored?.studentNumber)
+        assertEquals("Registration Synthetic", stored?.name)
+        assertEquals(student.id, database.studentProfileDao().getProfileById(student.id)?.id)
+        val outbox = database.pendingChangeDao().getPendingChanges().filter {
+            it.entityType == com.example.data.local.SyncEntityType.STUDENT && it.recordId == student.id
+        }
+        assertEquals(1, outbox.size)
+        assertEquals(com.example.data.local.SyncOperationType.CREATE, outbox.single().operationType)
+    }
+
+    @Test
+    fun editPersistsUpdatedStudentProfileAndUpdateOutboxIndependently() = runBlocking {
+        val repository = RoomStudentRepository(database)
+        repository.setNetworkOnline(false)
+        val original = Student(
+            id = "edit-persistence-student",
+            studentNumber = "LTC-EDIT-TEST-001",
+            firstName = "Before",
+            lastName = "Edit",
+            gradeClass = "S1-A",
+            classId = "class-s1",
+            streamId = "stream-s1-a"
+        )
+        database.studentDao().insertOrUpdateStudent(StudentEntity.fromDomain(original))
+        database.studentProfileDao().insertOrUpdateProfile(StudentProfileEntity.fromStudent(original))
+
+        val updated = original.copy(firstName = "After", lastName = "Update")
+        val result = repository.updateStudent(updated)
+
+        assertTrue("Edit should save: ${result.exceptionOrNull()}", result.isSuccess)
+        val stored = database.studentDao().getStudentById(original.id)
+        assertNotNull(stored)
+        assertEquals("After Update", stored?.name)
+        assertEquals("After Update", database.studentProfileDao().getProfileById(original.id)?.name)
+        val outbox = database.pendingChangeDao().getPendingChanges().filter {
+            it.entityType == com.example.data.local.SyncEntityType.STUDENT && it.recordId == original.id
+        }
+        assertEquals(1, outbox.size)
+        assertEquals(com.example.data.local.SyncOperationType.UPDATE, outbox.single().operationType)
+    }
+
+    @Test
     fun bulkRegistrationPersistsOneThousandStudentsAndOutboxEntriesInOneBatch() = runBlocking {
         val repository = RoomStudentRepository(database)
         repository.setNetworkOnline(false)
@@ -469,6 +530,84 @@ class RoomStudentProfileDatabaseTest {
             )
         } finally {
             helper.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+
+    @Test
+    fun registrationAndEditPersistAcrossDatabaseRestartWithDurableOutbox() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "scholink-registration-acceptance-${UUID.randomUUID()}.db"
+        val migrations = arrayOf(
+            AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6,
+            AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8,
+            AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10,
+            AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12,
+            AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14,
+            AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16,
+            AppDatabase.MIGRATION_16_17, AppDatabase.MIGRATION_17_18
+        )
+        var fileDatabase = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
+            .addMigrations(*migrations)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repository = RoomStudentRepository(fileDatabase)
+            repository.setNetworkOnline(false)
+            val original = Student(
+                id = "acceptance-registration-001",
+                studentNumber = "LTC-ACCEPT-2026-001",
+                firstName = "Amina",
+                lastName = "Okello",
+                gradeClass = "S1-A",
+                classId = "class-s1",
+                streamId = "stream-s1-a",
+                academicYear = "2026/2027"
+            )
+
+            val registrationResult = repository.addStudent(original)
+            assertTrue("Registration must save locally: ${registrationResult.exceptionOrNull()}", registrationResult.isSuccess)
+            assertTrue("Registration must not issue an ID card", repository.getCardsForStudent(original.id).isEmpty())
+
+            val edited = original.copy(
+                firstName = "Amina Grace",
+                lastName = "Okello",
+                gradeClass = "S2-B",
+                classId = "class-s2",
+                streamId = "stream-s2-b",
+                notes = "Edited during acceptance test"
+            )
+            val editResult = repository.updateStudent(edited)
+            assertTrue("Student edit must save locally: ${editResult.exceptionOrNull()}", editResult.isSuccess)
+
+            fileDatabase.close()
+            fileDatabase = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
+                .addMigrations(*migrations)
+                .allowMainThreadQueries()
+                .build()
+
+            val persisted = fileDatabase.studentDao().getStudentById(original.id)
+            assertNotNull("Student must survive database restart", persisted)
+            assertEquals("Amina Grace", persisted?.firstName)
+            assertEquals("S2-B", persisted?.gradeClass)
+            assertEquals("class-s2", persisted?.classId)
+            assertEquals("stream-s2-b", persisted?.streamId)
+            assertEquals("Edited during acceptance test", persisted?.notes)
+
+            val profile = fileDatabase.studentProfileDao().getProfileById(original.id)
+            assertNotNull("Student profile must survive database restart", profile)
+            assertEquals("Amina Grace Okello", profile?.name)
+            assertEquals("LTC-ACCEPT-2026-001", profile?.studentNumber)
+
+            val changes = fileDatabase.pendingChangeDao().getPendingChanges()
+                .filter { it.recordId == original.id && it.entityType == com.example.data.local.SyncEntityType.STUDENT }
+            assertEquals("Create and edit must both remain durably queued offline", 2, changes.size)
+            assertTrue(changes.any { it.operationType == com.example.data.local.SyncOperationType.CREATE })
+            assertTrue(changes.any { it.operationType == com.example.data.local.SyncOperationType.UPDATE })
+            assertTrue("No card should be created by registration or editing", fileDatabase.cardDao().getCardsForStudent(original.id).isEmpty())
+        } finally {
+            fileDatabase.close()
             context.deleteDatabase(databaseName)
         }
     }

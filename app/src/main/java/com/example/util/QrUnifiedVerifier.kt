@@ -200,11 +200,10 @@ object QrUnifiedVerifier {
         // Step 8: Apply Department Workflows
         when (department) {
             ScanDepartment.GATE -> {
-                // Neither entry nor exit is authorized until LTC approves and configures
-                // direction-aware gate policy. A valid identity is not movement permission.
-                val directionLabel = gateDirection.name
+                // Gate V1 verifies identity and records movement direction. It does not
+                // decide whether the student is institutionally permitted to leave or enter.
                 val decisionReason =
-                    "Identity and active card verified. $directionLabel movement is not authorized by this app until LTC approves the gate policy."
+                    "Identity and active card verified. ${gateDirection.name} recorded for audit. Movement permission remains governed by LTC procedures."
                 val logEntity = ScanLogEntity(
                     id = UUID.randomUUID().toString(),
                     studentId = student.id,
@@ -215,7 +214,8 @@ object QrUnifiedVerifier {
                     cardIdentifier = card.cardIdentifier,
                     qrPayload = card.qrPayload,
                     timestamp = now,
-                    decision = "POLICY_PENDING",
+                    decision = "IDENTITY_VERIFIED",
+                    gateDirection = gateDirection.name,
                     feeStatus = null,
                     cardStatus = card.status.name,
                     isDayScholar = student.isDayScholar,
@@ -235,13 +235,13 @@ object QrUnifiedVerifier {
                     student = student,
                     card = card,
                     department = ScanDepartment.GATE,
-                    isAllowed = false,
-                    statusHeadline = "$directionLabel POLICY DECISION PENDING",
-                    statusDetail = "Identity and active card verified. No movement authorization was issued. Follow the school's approved procedure; this scan is recorded for audit only.",
+                    isAllowed = true,
+                    statusHeadline = "IDENTITY VERIFIED",
+                    statusDetail = "Student identity and active card verified. ${gateDirection.name} recorded. This app does not grant movement permission; follow LTC's current gate procedures.",
                     isOffline = isOffline,
                     syncTimestamp = lastSync,
                     gateDirection = gateDirection,
-                    isPolicyPending = true
+                    isPolicyPending = false
                 )
             }
 

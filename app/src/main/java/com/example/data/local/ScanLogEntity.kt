@@ -5,6 +5,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.model.CardStatus
 import com.example.model.FeeStatus
+import com.example.model.GateDirection
 import com.example.model.GateVerificationDecision
 import com.example.model.ScanLog
 
@@ -31,6 +32,7 @@ data class ScanLogEntity(
     val qrPayload: String,
     val timestamp: Long,
     val decision: String,
+    val gateDirection: String? = null,
     val feeStatus: String?,
     val cardStatus: String?,
     val isDayScholar: Boolean,
@@ -66,6 +68,8 @@ data class ScanLogEntity(
             }
         }
 
+        val parsedGateDirection = gateDirection?.let { value -> runCatching { GateDirection.valueOf(value) }.getOrNull() }
+
         return ScanLog(
             id = id,
             studentId = studentId,
@@ -77,6 +81,7 @@ data class ScanLogEntity(
             qrPayload = qrPayload,
             timestamp = timestamp,
             decision = parsedDecision,
+            gateDirection = parsedGateDirection,
             feeStatus = parsedFeeStatus,
             cardStatus = parsedCardStatus,
             isDayScholar = isDayScholar,
@@ -104,6 +109,7 @@ data class ScanLogEntity(
                 qrPayload = log.qrPayload,
                 timestamp = log.timestamp,
                 decision = log.decision.name,
+                gateDirection = log.gateDirection?.name,
                 feeStatus = log.feeStatus?.name,
                 cardStatus = log.cardStatus?.name,
                 isDayScholar = log.isDayScholar,

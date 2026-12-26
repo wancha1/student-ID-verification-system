@@ -82,6 +82,7 @@ fun VerificationResultDisplay(
                 card = scanResult.card,
                 isApproved = scanResult.isApproved,
                 isPolicyPending = scanResult.isPolicyPending,
+                isIdentityVerified = scanResult.isIdentityVerified,
                 reason = scanResult.reason,
                 isOffline = scanResult.isOfflineData,
                 lastSyncTimestamp = scanResult.lastSyncTimestamp,
@@ -137,6 +138,7 @@ fun VerificationResultDisplay(
         card = null,
         isApproved = student.isEntryApproved,
         isPolicyPending = false,
+        isIdentityVerified = false,
         reason = "",
         isOffline = false,
         lastSyncTimestamp = System.currentTimeMillis(),
@@ -296,6 +298,7 @@ private fun StudentSuccessVerificationView(
     card: StudentCard?,
     isApproved: Boolean,
     isPolicyPending: Boolean,
+    isIdentityVerified: Boolean,
     reason: String,
     isOffline: Boolean,
     lastSyncTimestamp: Long,
@@ -312,12 +315,12 @@ private fun StudentSuccessVerificationView(
         modifier = modifier
     ) {
         DecisionHeroBanner(
-            testTag = when { isPolicyPending -> "banner_gate_policy_pending"; isApproved -> "banner_entry_approved"; else -> "banner_entry_not_approved" },
-            containerColor = when { isPolicyPending -> PendingAmber; isApproved -> ApprovedGreen; else -> RejectedRed },
-            icon = when { isPolicyPending -> Icons.Default.Warning; isApproved -> Icons.Default.CheckCircle; else -> Icons.Default.Block },
-            title = when { isPolicyPending -> "GATE POLICY PENDING"; isApproved -> "ENTRY APPROVED"; else -> "ENTRY NOT APPROVED" },
+            testTag = when { isIdentityVerified -> "banner_identity_verified"; isPolicyPending -> "banner_gate_policy_pending"; isApproved -> "banner_entry_approved"; else -> "banner_entry_not_approved" },
+            containerColor = when { isIdentityVerified || isApproved -> ApprovedGreen; isPolicyPending -> PendingAmber; else -> RejectedRed },
+            icon = when { isIdentityVerified || isApproved -> Icons.Default.CheckCircle; isPolicyPending -> Icons.Default.Warning; else -> Icons.Default.Block },
+            title = when { isIdentityVerified -> "IDENTITY VERIFIED"; isPolicyPending -> "GATE POLICY PENDING"; isApproved -> "ENTRY APPROVED"; else -> "ENTRY NOT APPROVED" },
             subtitle = reason.ifBlank {
-                when { isPolicyPending -> "Identity verified. No gate movement was authorized."; isApproved -> "School fees cleared • Access granted"; else -> "School fees outstanding • Entry restricted" }
+                when { isIdentityVerified -> "Identity and active card verified. Movement permission remains governed by LTC procedures."; isPolicyPending -> "Identity verified. No gate movement was authorized."; isApproved -> "Legacy movement decision recorded."; else -> "Credential verification failed." }
             },
             freshnessLabel = if (isOffline) "Offline cache (Synced $lastSyncStr)" else "Live verified ($currentTimeStr)",
             isOffline = isOffline
@@ -369,23 +372,23 @@ private fun StudentSuccessVerificationView(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isPolicyPending) PendingAmberLight else if (isApproved) ApprovedGreenLight else RejectedRedLight,
-                        border = BorderStroke(1.dp, if (isPolicyPending) PendingAmber else if (isApproved) ApprovedGreen else RejectedRed),
+                        color = if (isPolicyPending) PendingAmberLight else if (isIdentityVerified || isApproved) ApprovedGreenLight else RejectedRedLight,
+                        border = BorderStroke(1.dp, if (isPolicyPending) PendingAmber else if (isIdentityVerified || isApproved) ApprovedGreen else RejectedRed),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
-                                text = if (isPolicyPending) "GATE DECISION" else "FEES STATUS",
+                                text = when { isIdentityVerified -> "IDENTITY CHECK"; isPolicyPending -> "GATE POLICY"; else -> "FEES STATUS" },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isPolicyPending) PendingAmber else if (isApproved) ApprovedGreenDark else RejectedRedDark
+                                color = if (isPolicyPending) PendingAmber else if (isIdentityVerified || isApproved) ApprovedGreenDark else RejectedRedDark
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = if (isPolicyPending) "PENDING" else if (isApproved) "CLEARED" else "OUTSTANDING",
+                                text = when { isIdentityVerified -> "VERIFIED"; isPolicyPending -> "PENDING"; isApproved -> "CLEARED"; else -> "OUTSTANDING" },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isPolicyPending) PendingAmber else if (isApproved) ApprovedGreenText else RejectedRedText
+                                color = if (isPolicyPending) PendingAmber else if (isIdentityVerified || isApproved) ApprovedGreenText else RejectedRedText
                             )
                         }
                     }
@@ -425,26 +428,22 @@ private fun StudentSuccessVerificationView(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = if (isPolicyPending) Icons.Default.Warning else if (isApproved) Icons.Default.DirectionsBus else Icons.Default.ErrorOutline,
+                                imageVector = when { isIdentityVerified -> Icons.Default.CheckCircle; isPolicyPending -> Icons.Default.Warning; isApproved -> Icons.Default.DirectionsBus; else -> Icons.Default.ErrorOutline },
                                 contentDescription = null,
-                                tint = if (isPolicyPending) PendingAmber else if (isApproved) MaterialTheme.colorScheme.primary else RejectedRed,
+                                tint = if (isPolicyPending) PendingAmber else if (isIdentityVerified || isApproved) MaterialTheme.colorScheme.primary else RejectedRed,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (isPolicyPending) "Policy Status" else if (isApproved) "Access Instruction" else "Action Required",
+                                text = when { isIdentityVerified -> "Gate Instruction"; isPolicyPending -> "Policy Status"; isApproved -> "Access Instruction"; else -> "Action Required" },
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
                         Text(
-                            text = if (isApproved) {
-                                if (student.homeroomTeacher.isNotBlank()) {
-                                    "Allow entry through gate. Homeroom: ${student.homeroomTeacher}."
-                                } else {
-                                    "Allow entry through gate."
-                                }
-                            } else {
-                                reason.ifBlank { "Hold at gate and direct student to Administration." }
+                            text = when {
+                                isIdentityVerified -> "Identity verified only. Follow LTC's current gate procedures for any movement decision."
+                                isApproved -> "Legacy movement decision recorded. Homeroom: ${student.homeroomTeacher.ifBlank { "Not assigned" }}."
+                                else -> reason.ifBlank { "Hold at gate and direct student to Administration." }
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

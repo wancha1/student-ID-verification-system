@@ -17,6 +17,7 @@ data class ScanLog(
     val qrPayload: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val decision: GateVerificationDecision = GateVerificationDecision.APPROVED,
+    val gateDirection: GateDirection? = null,
     val feeStatus: FeeStatus? = null,
     val cardStatus: CardStatus? = null,
     val isDayScholar: Boolean = true,

@@ -152,17 +152,13 @@ class LtcSystemVerificationTest {
         val source = RGBLuminanceSource(width, height, pixels)
         val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
         val reader = MultiFormatReader().apply {
-            // This test verifies that the generated bitmap contains the exact QR payload.
-            // Scholink's live camera path uses ML Kit (QrBarcodeAnalyzer), not ZXing's
-            // detector. Use ZXing's normal QR detector for this bitmap-level
-            // interoperability check. This does not claim camera/device acceptance.
+            // This is a bitmap interoperability check, not a camera simulation.
+            // Use ZXing's normal QR detector so the test validates finder-pattern
+            // detection and payload decoding on the generated production bitmap.
+            // Live camera/device acceptance through ML Kit remains a separate test.
             setHints(mapOf(
                 com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(com.google.zxing.BarcodeFormat.QR_CODE),
-                com.google.zxing.DecodeHintType.TRY_HARDER to true,
-                // This is a generated, clean QR bitmap: PURE_BARCODE samples its module grid
-                // directly and avoids camera-style finder-pattern localization. Physical
-                // camera acceptance remains a separate device test.
-                com.google.zxing.DecodeHintType.PURE_BARCODE to true
+                com.google.zxing.DecodeHintType.TRY_HARDER to true
             ))
         }
         val result = reader.decode(binaryBitmap)
@@ -340,7 +336,7 @@ class LtcSystemVerificationTest {
     }
 
     @Test
-    fun testEmergencySupervisorOverrideWorkflow() {
+    fun testGateIdentityVerificationIgnoresFeesAndRejectsRevokedCards() {
         runBlocking {
             val repository = MockStudentRepository()
             val outstandingStudent = Student(
@@ -360,55 +356,29 @@ class LtcSystemVerificationTest {
 
             val viewModel = MainViewModel(repository)
             val context = ApplicationProvider.getApplicationContext<Context>()
-            SecurityManager.configureTestCredentials(context, adminPin = "7891", supervisorPin = "7891")
-
             viewModel.loginAs(UserRole.GATE_STAFF)
 
-            // Student with outstanding fees scanned via authentic V2 card
-            val studentNumber = outstandingStudent.studentNumber
             viewModel.handleBarcodeScan(card.qrPayload, context)
-
-            val initialScan = viewModel.activeScanResult.value
-            assertTrue(initialScan is StudentScanResult.Success)
-            assertFalse("Outstanding fee student must initially be denied", (initialScan as StudentScanResult.Success).isApproved)
-
-            // Even a valid supervisor PIN cannot bypass an unapproved gate policy.
-            viewModel.loginAs(UserRole.ADMINISTRATOR)
-            viewModel.handleBarcodeScan(card.qrPayload, context)
-            var validOverrideSuccess = false
-            viewModel.authorizeEmergencyOverride(
-                studentId = studentNumber,
-                supervisorName = "Mrs. Clara Nambi",
-                overridePin = "7891",
-                reason = "Attempt to bypass the pending gate policy",
-                context = context
-            ) { success, _ -> validOverrideSuccess = success }
-
-            assertFalse("Supervisor override must remain disabled until LTC approves gate policy", validOverrideSuccess)
-            val pendingResult = viewModel.activeScanResult.value
-            assertTrue(pendingResult is StudentScanResult.Success)
-            assertFalse((pendingResult as StudentScanResult.Success).isApproved)
-            assertTrue(pendingResult.isPolicyPending)
-            assertTrue(pendingResult.reason.contains("No movement authorization"))
+            val identityResult = viewModel.activeScanResult.value
+            assertTrue("A valid active card must verify identity despite outstanding fees", identityResult is StudentScanResult.Success)
+            val verified = identityResult as StudentScanResult.Success
+            assertTrue(verified.isIdentityVerified)
+            assertFalse("Identity verification is not movement permission", verified.isApproved)
+            assertFalse("Gate V1 does not create a policy-pending decision", verified.isPolicyPending)
 
             val logs = repository.scanLogsFlow.first()
-            assertTrue("No gate scan may be logged as approved while policy is pending", logs.none {
-                it.decision == GateVerificationDecision.APPROVED && it.studentId == outstandingStudent.id
+            assertTrue("Identity-only scans must be recorded with the distinct decision", logs.any {
+                it.studentId == outstandingStudent.id &&
+                    it.decision == GateVerificationDecision.IDENTITY_VERIFIED &&
+                    !it.isApproved
             })
 
-            // Inactive/revoked cards are not a fee exception and must never be overridden.
             assertTrue(repository.deactivateCard(outstandingStudent.id, card.id, "Test card revocation").isSuccess)
             viewModel.handleBarcodeScan(card.qrPayload, context)
-            assertTrue("Revoked card scan should be classified as inactive", viewModel.activeScanResult.value is StudentScanResult.CardInactive)
-            var inactiveOverrideSuccess = false
-            viewModel.authorizeEmergencyOverride(
-                studentId = studentNumber,
-                supervisorName = "Forged Supervisor Name",
-                overridePin = "7891",
-                reason = "Attempt to bypass revoked card",
-                context = context
-            ) { success, _ -> inactiveOverrideSuccess = success }
-            assertFalse("Inactive/revoked cards must not be overridden", inactiveOverrideSuccess)
+            assertTrue(
+                "Revoked cards must still fail closed",
+                viewModel.activeScanResult.value is StudentScanResult.CardInactive
+            )
         }
     }
 
@@ -1004,7 +974,7 @@ class LtcSystemVerificationTest {
 
             // 2. Open through Room with explicit grounded migrations MIGRATION_4_5 and MIGRATION_5_6
             val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17)
+                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17, AppDatabase.MIGRATION_17_18)
                 .allowMainThreadQueries()
                 .build()
 
@@ -1107,7 +1077,7 @@ class LtcSystemVerificationTest {
             roomDb.close()
 
             val reopenedDb = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17)
+                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17, AppDatabase.MIGRATION_17_18)
                 .allowMainThreadQueries()
                 .build()
 
@@ -1285,7 +1255,7 @@ class LtcSystemVerificationTest {
 
             // 2. Open with Room specifying MIGRATION_5_6
             val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17)
+                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17, AppDatabase.MIGRATION_17_18)
                 .allowMainThreadQueries()
                 .build()
 
@@ -1328,7 +1298,7 @@ class LtcSystemVerificationTest {
         var migrationException: Throwable? = null
         try {
             val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17)
+                .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17, AppDatabase.MIGRATION_17_18)
                 .allowMainThreadQueries()
                 .build()
 
@@ -1498,7 +1468,7 @@ class LtcSystemVerificationTest {
 
         // 2. Perform Room migration through current Version 8
         val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17)
+            .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17, AppDatabase.MIGRATION_17_18)
             .allowMainThreadQueries()
             .build()
 

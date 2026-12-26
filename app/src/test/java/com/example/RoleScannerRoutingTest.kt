@@ -179,9 +179,9 @@ class RoleScannerRoutingTest {
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertTrue("Expected a valid identity result, got: $scanResult", scanResult is StudentScanResult.Success)
         val result = scanResult as StudentScanResult.Success
-        assertFalse("A valid identity alone must not authorize gate movement", result.isApproved)
-        assertTrue("Gate movement must remain policy-pending", result.isPolicyPending)
-        assertTrue(result.reason.contains("No movement authorization was issued"))
+        assertTrue("A valid active QR must verify identity", result.isIdentityVerified)
+        assertFalse("Identity verification must not claim movement permission", result.isApproved)
+        assertFalse("Gate V1 must not create a policy-pending decision", result.isPolicyPending)
     }
 
     @Test
