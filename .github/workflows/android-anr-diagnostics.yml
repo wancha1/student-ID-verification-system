@@ -1,6 +1,8 @@
 name: Android ANR and DataTransport diagnostics
 
 on:
+  push:
+    branches: ["diagnostic/**"]
   pull_request:
     branches: ["feature/**"]
   workflow_dispatch:
