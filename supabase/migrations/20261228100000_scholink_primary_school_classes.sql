@@ -3,7 +3,8 @@
 
 alter table public.school_classes
   drop constraint if exists school_classes_academic_level_check,
-  drop constraint if exists school_classes_name_check;
+  drop constraint if exists school_classes_name_check,
+  drop constraint if exists school_classes_check;
 
 alter table public.school_classes
   add constraint school_classes_academic_level_check
