@@ -6,6 +6,16 @@ Scholink is being prepared for one shared Android codebase and one shared Supaba
 
 The current distribution mode is **one school-configured APK per school**, built from the same source repository. It is not a separate codebase or Supabase project per school.
 
+## Academic catalogues
+
+The class catalogue must support both Ugandan primary and secondary schools:
+
+- Primary: P1–P7, with stream labels configured by each school. A–D are seeded as a starting set; schools may use their own labels.
+- O-Level: S1–S4, streams A–D.
+- A-Level: S5–S6, streams Science 1, Science 2 and Arts.
+
+Class and stream UUIDs are school-scoped. The app must resolve student class/stream references from the authenticated school's catalogue; it must not infer authorization from a class name or school ID embedded in the APK.
+
 ## Build a school-specific APK
 
 Release builds must explicitly supply both the provisioned school ID and the school's display name. There is deliberately no production fallback to the staging tenant.
@@ -21,7 +31,7 @@ Example for another school after its tenant has been provisioned:
 ```bash
 ./gradlew assembleRelease \
   -Pscholink.schoolId=school_002 \
-  -Pscholink.schoolName="Example Secondary School"
+  -Pscholink.schoolName="Example Primary School"
 ```
 
 The school ID is embedded in `BuildConfig.SCHOLINK_SCHOOL_ID` and used by both staff membership validation and cloud data access. The display name is embedded in `BuildConfig.SCHOLINK_SCHOOL_NAME` and used as the installed Android app label. Debug builds without explicit properties use only the isolated `staging_school_01` tenant and the label `Scholink Staging School`.
@@ -41,9 +51,10 @@ A school-specific APK is not sufficient to create or authorize a tenant. Before 
 1. Create the school row in the shared Supabase project's `public.schools` table using a unique, permanent school ID.
 2. Provision the school's Admin and staff Auth accounts.
 3. Create active `staff_memberships` rows for those accounts, scoped to that exact school ID and approved roles.
-4. Configure the school's own issuer enrollment and complete cryptographic proof-of-possession on its device.
-5. Confirm the school is active and verify that each role can access only its own school's records.
-6. Record the subscription status in the platform's billing process. Subscription enforcement is not implemented by this build configuration.
+4. Create the school's academic catalogue (P1–P7 or S1–S6, plus its streams) in `school_classes` and `school_streams`. Existing migrations seed schools present at migration time; they do not automatically seed classes for tenants created later.
+5. Configure the school's own issuer enrollment and complete cryptographic proof-of-possession on its device.
+6. Confirm the school is active and verify that each role can access only its own school's records.
+7. Record the subscription status in the platform's billing process. Subscription enforcement is not implemented by this build configuration.
 
 Never put a Supabase service-role or secret key in the APK. The intended shared deployment uses one project URL and publishable key for all schools; PostgreSQL RLS and server-side membership checks remain the security boundary. The current production project URL is still the LTC-configured project, so this build configuration alone does not convert its production tenant setup or authorize onboarding.
 
