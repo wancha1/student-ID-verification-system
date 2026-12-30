@@ -7,6 +7,7 @@ serial="${ANDROID_SERIAL:-emulator-5554}"
 ready_attempts="${ANDROID_SMOKE_READY_ATTEMPTS:-36}"
 ready_interval="${ANDROID_SMOKE_READY_INTERVAL_SECONDS:-5}"
 adb_timeout="${ANDROID_SMOKE_ADB_TIMEOUT_SECONDS:-5}"
+diagnostic_timeout="${ANDROID_SMOKE_DIAGNOSTIC_TIMEOUT_SECONDS:-30}"
 
 # ADB can retain a device in "device" state while shell/property requests hang.
 # Bound every request so a broken emulator fails preflight instead of hanging CI.
@@ -49,10 +50,19 @@ diagnose_emulator() {
   adb_bounded shell getprop ro.build.version.sdk || true
   echo "Emulator services:"
   adb_bounded shell service list || true
-  echo "Recent emulator log:"
-  adb_bounded logcat -d -t 1000 || true
   mkdir -p app/build/diagnostics
-  timeout --foreground --signal=TERM --kill-after=2s "${adb_timeout}s" adb -s "$serial" logcat -d -v threadtime > app/build/diagnostics/android-emulator-logcat.txt 2>&1 || true
+  echo "Recent emulator log (all buffers):"
+  timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
+    adb -s "$serial" logcat -b all -d -t 20000 || true
+  timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
+    adb -s "$serial" logcat -b all -d -v threadtime \
+    > app/build/diagnostics/android-emulator-logcat-all.txt 2>&1 || true
+  timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
+    adb -s "$serial" shell dumpsys activity exit-info com.scholink.app \
+    > app/build/diagnostics/android-app-exit-info.txt 2>&1 || true
+  timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
+    adb -s "$serial" shell dumpsys meminfo com.scholink.app \
+    > app/build/diagnostics/android-app-meminfo.txt 2>&1 || true
 }
 
 if [[ "$consecutive_ready" -lt 6 ]]; then
