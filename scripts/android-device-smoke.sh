@@ -74,8 +74,20 @@ fi
 adb_bounded shell service check package
 adb_bounded shell service check activity
 
+# Run the previously unstable edit-form case alone first. This separates a form-level
+# failure from failures caused by preceding instrumentation tests or accumulated state.
+if ! gradle --no-daemon \
+  -Pscholink.schoolId=staging_school_01 \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.example.StudentFormDialogOpenTest\#editFormOpensAndRendersWithoutSaving \
+  connectedDebugAndroidTest; then
+  echo "Isolated edit-form instrumentation failed; collecting emulator diagnostics."
+  diagnose_emulator
+  exit 1
+fi
+
+# The isolated test passed; now run the complete mandatory instrumentation suite.
 if ! gradle --no-daemon -Pscholink.schoolId=staging_school_01 connectedDebugAndroidTest; then
-  echo "Connected Android instrumentation tests failed; collecting emulator diagnostics."
+  echo "Full Android instrumentation suite failed after isolated edit-form test passed; collecting emulator diagnostics."
   diagnose_emulator
   exit 1
 fi
