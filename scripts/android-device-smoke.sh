@@ -47,12 +47,25 @@ diagnose_emulator() {
   adb_bounded shell getprop sys.boot_completed || true
   echo "Android API level:"
   adb_bounded shell getprop ro.build.version.sdk || true
+  echo "Last Android ANR:"
+  adb_bounded shell dumpsys activity lastanr || true
+  echo "Scholink process memory:"
+  adb_bounded shell dumpsys meminfo com.scholink.app || true
+  echo "Device CPU load:"
+  adb_bounded shell dumpsys cpuinfo || true
+  app_pid="$(adb_bounded shell pidof com.scholink.app 2>/dev/null | tr -d '\r' || true)"
+  if [[ "$app_pid" =~ ^[0-9]+$ ]]; then
+    echo "Requesting Java thread dump for com.scholink.app (pid=$app_pid):"
+    adb_bounded shell kill -3 "$app_pid" || true
+  fi
   echo "Emulator services:"
   adb_bounded shell service list || true
   echo "Recent emulator log:"
-  adb_bounded logcat -d -t 1000 || true
+  adb_bounded logcat -d -t 3000 || true
   mkdir -p app/build/diagnostics
   timeout --foreground --signal=TERM --kill-after=2s "${adb_timeout}s" adb -s "$serial" logcat -d -v threadtime > app/build/diagnostics/android-emulator-logcat.txt 2>&1 || true
+  timeout --foreground --signal=TERM --kill-after=2s "${adb_timeout}s" adb -s "$serial" shell dumpsys activity lastanr > app/build/diagnostics/android-last-anr.txt 2>&1 || true
+  timeout --foreground --signal=TERM --kill-after=2s "${adb_timeout}s" adb -s "$serial" shell dumpsys meminfo com.scholink.app > app/build/diagnostics/scholink-process-meminfo.txt 2>&1 || true
 }
 
 if [[ "$consecutive_ready" -lt 6 ]]; then
