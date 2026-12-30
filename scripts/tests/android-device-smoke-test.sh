@@ -63,10 +63,10 @@ export ANDROID_SMOKE_READY_INTERVAL_SECONDS=0
 export ANDROID_SMOKE_ADB_TIMEOUT_SECONDS=1
 export FAKE_GRADLE_MARKER="$tmp/gradle-called"
 
-# Healthy API 34 emulator: six good probes, console preflight, then Gradle once.
+# Healthy API 34 emulator: isolated edit-form test, then the full suite.
 env FAKE_ADB_STATE=device FAKE_ANDROID_SDK=34 FAKE_EMULATOR_CONSOLE=available \
   bash "$repo_root/scripts/android-device-smoke.sh" >/dev/null
-test "$(wc -l < "$FAKE_GRADLE_MARKER")" -eq 1
+test "$(wc -l < "$FAKE_GRADLE_MARKER")" -eq 2
 
 # Offline emulator must fail before Gradle; it must not report a zero-test pass.
 rm -f "$FAKE_GRADLE_MARKER"
@@ -102,4 +102,4 @@ if env FAKE_ADB_STATE=device FAKE_ANDROID_SDK=34 FAKE_EMULATOR_CONSOLE=offline \
 fi
 test ! -e "$FAKE_GRADLE_MARKER"
 
-echo "PASS: API 34 readiness accepts a healthy emulator and blocks offline, low-API, hung-ADB, and console-unavailable devices."
+echo "PASS: API 34 readiness accepts a healthy emulator, invokes focused and full instrumentation, and blocks offline, low-API, hung-ADB, and console-unavailable devices."
