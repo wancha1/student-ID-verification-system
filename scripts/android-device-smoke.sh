@@ -51,6 +51,16 @@ diagnose_emulator() {
   echo "Emulator services:"
   adb_bounded shell service list || true
   mkdir -p app/build/diagnostics
+  # Preserve the ANR record and process state before Gradle/emulator teardown.
+  timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
+    adb -s "$serial" shell dumpsys activity lastanr \
+    > app/build/diagnostics/android-last-anr.txt 2>&1 || true
+  timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
+    adb -s "$serial" shell dumpsys activity processes \
+    > app/build/diagnostics/android-activity-processes.txt 2>&1 || true
+  timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
+    adb -s "$serial" shell dumpsys cpuinfo \
+    > app/build/diagnostics/android-cpuinfo.txt 2>&1 || true
   echo "Recent emulator log (all buffers):"
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" logcat -b all -d -t 20000 || true
