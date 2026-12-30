@@ -6,23 +6,33 @@ set -euo pipefail
 serial="${ANDROID_SERIAL:-emulator-5554}"
 ready_attempts="${ANDROID_SMOKE_READY_ATTEMPTS:-36}"
 ready_interval="${ANDROID_SMOKE_READY_INTERVAL_SECONDS:-5}"
+adb_timeout="${ANDROID_SMOKE_ADB_TIMEOUT_SECONDS:-5}"
+
+# ADB can retain a device in "device" state while shell/property requests hang.
+# Bound every request so a broken emulator fails preflight instead of hanging CI.
+adb_bounded() {
+  timeout --foreground --signal=TERM --kill-after=2s "${adb_timeout}s" adb -s "$serial" "$@"
+}
 
 consecutive_ready=0
+last_probe_error=""
+
 for attempt in $(seq 1 "$ready_attempts"); do
-  state="$(adb -s "$serial" get-state 2>/dev/null || true)"
-  boot_completed="$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null || true)"
-  api_level="$(adb -s "$serial" shell getprop ro.build.version.sdk 2>/dev/null || true)"
+  state="$(adb_bounded get-state 2>/dev/null || true)"
+  boot_completed="$(adb_bounded shell getprop sys.boot_completed 2>/dev/null || true)"
+  api_level="$(adb_bounded shell getprop ro.build.version.sdk 2>/dev/null || true)"
 
   if [[ "$state" == "device" && "$boot_completed" == "1" && "$api_level" =~ ^[0-9]+$ ]] \
     && (( api_level >= 34 )) \
-    && adb -s "$serial" shell cmd package list packages >/dev/null 2>&1 \
-    && adb -s "$serial" shell cmd activity get-current-user >/dev/null 2>&1; then
+    && adb_bounded shell cmd package list packages >/dev/null 2>&1 \
+    && adb_bounded shell cmd activity get-current-user >/dev/null 2>&1; then
     consecutive_ready=$((consecutive_ready + 1))
     if [[ "$consecutive_ready" -ge 6 ]]; then
       break
     fi
   else
     consecutive_ready=0
+    last_probe_error="attempt=$attempt state=${state:-empty} boot_completed=${boot_completed:-empty} api_level=${api_level:-empty}"
   fi
 
   sleep "$ready_interval"
@@ -30,38 +40,53 @@ done
 
 diagnose_emulator() {
   echo "ADB device inventory:"
-  adb devices -l || true
+  timeout --foreground --signal=TERM --kill-after=2s "${adb_timeout}s" adb devices -l || true
   echo "ADB state:"
-  adb -s "$serial" get-state || true
+  adb_bounded get-state || true
   echo "Boot completion:"
-  adb -s "$serial" shell getprop sys.boot_completed || true
+  adb_bounded shell getprop sys.boot_completed || true
   echo "Android API level:"
-  adb -s "$serial" shell getprop ro.build.version.sdk || true
+  adb_bounded shell getprop ro.build.version.sdk || true
+  echo "Last Android ANR:"
+  adb_bounded shell dumpsys activity lastanr || true
+  echo "Scholink process memory:"
+  adb_bounded shell dumpsys meminfo com.scholink.app || true
+  echo "Device CPU load:"
+  adb_bounded shell dumpsys cpuinfo || true
+  app_pid="$(adb_bounded shell pidof com.scholink.app 2>/dev/null | tr -d '\r' || true)"
+  if [[ "$app_pid" =~ ^[0-9]+$ ]]; then
+    echo "Requesting Java thread dump for com.scholink.app (pid=$app_pid):"
+    adb_bounded shell kill -3 "$app_pid" || true
+  fi
   echo "Emulator services:"
-  adb -s "$serial" shell service list || true
+  adb_bounded shell service list || true
   echo "Recent emulator log:"
-  adb -s "$serial" logcat -d -t 1000 || true
+  adb_bounded logcat -d -t 3000 || true
   mkdir -p app/build/diagnostics
-  adb -s "$serial" logcat -d -v threadtime > app/build/diagnostics/android-emulator-logcat.txt 2>&1 || true
+  timeout --foreground --signal=TERM --kill-after=2s "${adb_timeout}s" adb -s "$serial" logcat -d -v threadtime > app/build/diagnostics/android-emulator-logcat.txt 2>&1 || true
+  timeout --foreground --signal=TERM --kill-after=2s "${adb_timeout}s" adb -s "$serial" shell dumpsys activity lastanr > app/build/diagnostics/android-last-anr.txt 2>&1 || true
+  timeout --foreground --signal=TERM --kill-after=2s "${adb_timeout}s" adb -s "$serial" shell dumpsys meminfo com.scholink.app > app/build/diagnostics/scholink-process-meminfo.txt 2>&1 || true
 }
 
 if [[ "$consecutive_ready" -lt 6 ]]; then
-  echo "Android emulator did not remain online, fully booted, and API 34+ for six consecutive probes."
+  echo "Android emulator failed six consecutive readiness probes (API 34+ required)."
+  echo "Last failed probe: ${last_probe_error:-no successful probe}"
+  echo "Each ADB command timeout: ${adb_timeout}s"
   diagnose_emulator
   exit 1
 fi
 
 # UTP/Android Gradle Plugin uses the emulator console while installing split APKs.
-# Verify that console path before invoking Gradle, so an offline console cannot
-# produce a misleading API-level-1 installation error or a zero-test result.
-if ! adb -s "$serial" emu avd name; then
-  echo "Android emulator console is unavailable although ADB shell probes passed."
+# Verify that console path before invoking Gradle.
+if ! timeout --foreground --signal=TERM --kill-after=2s "${adb_timeout}s" adb -s "$serial" emu avd name; then
+  echo "Android emulator console is unavailable or unresponsive after ADB shell readiness passed."
   diagnose_emulator
   exit 1
 fi
 
-adb -s "$serial" shell service check package
-adb -s "$serial" shell service check activity
+adb_bounded shell service check package
+adb_bounded shell service check activity
+
 if ! gradle --no-daemon -Pscholink.schoolId=staging_school_01 connectedDebugAndroidTest; then
   echo "Connected Android instrumentation tests failed; collecting emulator diagnostics."
   diagnose_emulator
