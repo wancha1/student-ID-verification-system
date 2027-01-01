@@ -247,7 +247,7 @@ jobs:
               with socket.socket() as sock:
                   sock.bind(("127.0.0.1", 0))
                   ports.append(sock.getsockname()[1])
-          print(*ports, sep="\\n")
+          print(*ports, sep="\n")
           PY
           )
           test "${#ports[@]}" -eq 2
@@ -259,17 +259,17 @@ jobs:
           path = Path("supabase/config.toml")
           text = path.read_text()
           start = text.index("[db]")
-          end = text.find("\\n[", start + 1)
+          end = text.find("\n[", start + 1)
           if end == -1:
               end = len(text)
           section = text[start:end]
-          section, n1 = re.subn(r"(?m)^port\\s*=\\s*\\d+\\s*$", f"port = {sys.argv[1]}", section, count=1)
-          section, n2 = re.subn(r"(?m)^shadow_port\\s*=\\s*\\d+\\s*$", f"shadow_port = {sys.argv[2]}", section, count=1)
+          section, n1 = re.subn(r"(?m)^port\s*=\s*\d+\s*$", f"port = {sys.argv[1]}", section, count=1)
+          section, n2 = re.subn(r"(?m)^shadow_port\s*=\s*\d+\s*$", f"shadow_port = {sys.argv[2]}", section, count=1)
           if n1 != 1 or n2 != 1:
               raise SystemExit("Could not uniquely set Supabase db.port and db.shadow_port")
           path.write_text(text[:start] + section + text[end:])
           PY
-          grep -A8 '^\\[db\\]' supabase/config.toml
+          grep -A8 '^\[db\]' supabase/config.toml
       - name: Start disposable local Supabase stack
         run: supabase start
       - name: Replay every canonical migration from an empty database
