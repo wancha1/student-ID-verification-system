@@ -33,6 +33,9 @@ case "$args" in
     [[ "${FAKE_EMULATOR_CONSOLE:-available}" == "available" ]] || exit 1
     echo test
     ;;
+  *"shell dumpsys "* | *"shell ls -la /data/anr" | *"pull /data/anr/traces.txt" | *"bugreport "*)
+    echo "synthetic diagnostic response"
+    ;;
   *"service check package" | *"service check activity")
     echo "Service found"
     ;;
@@ -62,6 +65,7 @@ export ANDROID_SMOKE_READY_ATTEMPTS=6
 export ANDROID_SMOKE_READY_INTERVAL_SECONDS=0
 export ANDROID_SMOKE_ADB_TIMEOUT_SECONDS=1
 export FAKE_GRADLE_MARKER="$tmp/gradle-called"
+export ANDROID_SMOKE_DIAGNOSTICS_DIR="$tmp/diagnostics"
 
 # Healthy API 34 emulator: isolated edit-form test, then the full suite.
 env FAKE_ADB_STATE=device FAKE_ANDROID_SDK=34 FAKE_EMULATOR_CONSOLE=available \
@@ -101,5 +105,7 @@ if env FAKE_ADB_STATE=device FAKE_ANDROID_SDK=34 FAKE_EMULATOR_CONSOLE=offline \
   exit 1
 fi
 test ! -e "$FAKE_GRADLE_MARKER"
+test -d "$tmp/diagnostics"
+test ! -e "$repo_root/app/build/diagnostics"
 
 echo "PASS: API 34 readiness accepts a healthy emulator, invokes focused and full instrumentation, and blocks offline, low-API, hung-ADB, and console-unavailable devices."
