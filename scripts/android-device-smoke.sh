@@ -8,6 +8,7 @@ ready_attempts="${ANDROID_SMOKE_READY_ATTEMPTS:-36}"
 ready_interval="${ANDROID_SMOKE_READY_INTERVAL_SECONDS:-5}"
 adb_timeout="${ANDROID_SMOKE_ADB_TIMEOUT_SECONDS:-5}"
 diagnostic_timeout="${ANDROID_SMOKE_DIAGNOSTIC_TIMEOUT_SECONDS:-30}"
+diagnostics_dir="${ANDROID_SMOKE_DIAGNOSTICS_DIR:-app/build/diagnostics}"
 
 # ADB can retain a device in "device" state while shell/property requests hang.
 # Bound every request so a broken emulator fails preflight instead of hanging CI.
@@ -50,29 +51,44 @@ diagnose_emulator() {
   adb_bounded shell getprop ro.build.version.sdk || true
   echo "Emulator services:"
   adb_bounded shell service list || true
-  mkdir -p app/build/diagnostics
+  mkdir -p "$diagnostics_dir"
   # Preserve the ANR record and process state before Gradle/emulator teardown.
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" shell dumpsys activity lastanr \
-    > app/build/diagnostics/android-last-anr.txt 2>&1 || true
+    > $diagnostics_dir/android-last-anr.txt 2>&1 || true
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" shell dumpsys activity processes \
-    > app/build/diagnostics/android-activity-processes.txt 2>&1 || true
+    > $diagnostics_dir/android-activity-processes.txt 2>&1 || true
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" shell dumpsys cpuinfo \
-    > app/build/diagnostics/android-cpuinfo.txt 2>&1 || true
+    > $diagnostics_dir/android-cpuinfo.txt 2>&1 || true
   echo "Recent emulator log (all buffers):"
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" logcat -b all -d -t 20000 || true
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" logcat -b all -d -v threadtime \
-    > app/build/diagnostics/android-emulator-logcat-all.txt 2>&1 || true
+    > $diagnostics_dir/android-emulator-logcat-all.txt 2>&1 || true
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" shell dumpsys activity exit-info com.scholink.app \
-    > app/build/diagnostics/android-app-exit-info.txt 2>&1 || true
+    > $diagnostics_dir/android-app-exit-info.txt 2>&1 || true
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" shell dumpsys meminfo com.scholink.app \
-    > app/build/diagnostics/android-app-meminfo.txt 2>&1 || true
+    > $diagnostics_dir/android-app-meminfo.txt 2>&1 || true
+  # DropBox often retains the complete ANR trace after the app process exits.
+  timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
+    adb -s "$serial" shell dumpsys dropbox --print data_app_anr \
+    > "$diagnostics_dir/android-dropbox-data-app-anr.txt" 2>&1 || true
+  # Direct trace access is best-effort; Android may deny shell access.
+  timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
+    adb -s "$serial" shell ls -la /data/anr \
+    > "$diagnostics_dir/android-anr-directory.txt" 2>&1 || true
+  timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
+    adb -s "$serial" pull /data/anr/traces.txt "$diagnostics_dir/android-anr-traces.txt" \
+    > "$diagnostics_dir/android-anr-traces-pull.txt" 2>&1 || true
+  # Bugreport is a fallback when DropBox/direct trace access is unavailable.
+  timeout --foreground --signal=TERM --kill-after=2s 90s \
+    adb -s "$serial" bugreport "$diagnostics_dir/android-bugreport.zip" \
+    > "$diagnostics_dir/android-bugreport-command.txt" 2>&1 || true
 }
 
 if [[ "$consecutive_ready" -lt 6 ]]; then
