@@ -56,7 +56,7 @@ class QrSecurityTrustModelTest {
     private lateinit var cardId1: String
     private lateinit var validPayload1: String
     private val validFrom = "2026-01-01"
-    private val validUntil = "2026-12-31"
+    private val validUntil = "2099-12-31"
 
     @Before
     fun setup() {

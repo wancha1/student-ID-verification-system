@@ -119,7 +119,7 @@ class RoleScannerRoutingTest {
         qrPayload = CardCryptoManager.signCardPayload(
             cardId = cardId,
             validFrom = "2026-01-01",
-            validUntil = "2026-12-31",
+            validUntil = "2099-12-31",
         )
 
         val card = CardEntity(
