@@ -58,22 +58,22 @@ diagnose_emulator() {
     > "$diagnostics_dir/android-last-anr.txt" 2>&1 || true
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" shell dumpsys activity processes \
-    > $diagnostics_dir/android-activity-processes.txt 2>&1 || true
+    > "$diagnostics_dir/android-activity-processes.txt" 2>&1 || true
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" shell dumpsys cpuinfo \
-    > $diagnostics_dir/android-cpuinfo.txt 2>&1 || true
+    > "$diagnostics_dir/android-cpuinfo.txt" 2>&1 || true
   echo "Recent emulator log (all buffers):"
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" logcat -b all -d -t 20000 || true
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" logcat -b all -d -v threadtime \
-    > $diagnostics_dir/android-emulator-logcat-all.txt 2>&1 || true
+    > "$diagnostics_dir/android-emulator-logcat-all.txt" 2>&1 || true
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" shell dumpsys activity exit-info com.scholink.app \
-    > $diagnostics_dir/android-app-exit-info.txt 2>&1 || true
+    > "$diagnostics_dir/android-app-exit-info.txt" 2>&1 || true
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" shell dumpsys meminfo com.scholink.app \
-    > $diagnostics_dir/android-app-meminfo.txt 2>&1 || true
+    > "$diagnostics_dir/android-app-meminfo.txt" 2>&1 || true
   # DropBox often retains the complete ANR trace after the app process exits.
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" shell dumpsys dropbox --print data_app_anr \
