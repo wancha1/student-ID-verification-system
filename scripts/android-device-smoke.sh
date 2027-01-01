@@ -55,7 +55,7 @@ diagnose_emulator() {
   # Preserve the ANR record and process state before Gradle/emulator teardown.
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" shell dumpsys activity lastanr \
-    > $diagnostics_dir/android-last-anr.txt 2>&1 || true
+    > "$diagnostics_dir/android-last-anr.txt" 2>&1 || true
   timeout --foreground --signal=TERM --kill-after=2s "${diagnostic_timeout}s" \
     adb -s "$serial" shell dumpsys activity processes \
     > $diagnostics_dir/android-activity-processes.txt 2>&1 || true
